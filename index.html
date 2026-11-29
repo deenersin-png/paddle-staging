@@ -763,7 +763,7 @@ html,body{max-width:100%;overflow-x:clip}
 .seg-arrow { color:var(--dim);font-size:10px; }
 
 /* Scheduled miles: a column right before the piece's duration, and a total
-   line at the bottom (mi/hr under the bullets, total miles and service hours
+   line at the bottom (miles/pay hour under the bullets, total miles and service hours
    under the miles and durations). Fixed widths keep the columns aligned. */
 .seg-miles {
   font-family:var(--mono);
@@ -1218,6 +1218,8 @@ header { flex-wrap: wrap !important; }
       <option value="finish-asc">Earliest Finish</option>
       <option value="finish-desc">Latest Finish</option>
       <option value="swing-desc">Swing (Longest)</option>
+      <option value="mph-asc">Fewest Miles per Pay Hour</option>
+      <option value="mph-desc">Most Miles per Pay Hour</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2290,6 +2292,11 @@ function render() {
     else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
     else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
     else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
+    else if (sk === 'mph') {
+      // Runs with no mileage (not in the GTFS feed) always go last.
+      av = milesPerPayHour(a); bv = milesPerPayHour(b);
+      if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
+    }
     return sd === 'asc' ? av - bv : bv - av;
   });
 
@@ -2329,7 +2336,7 @@ function render() {
           <div class="seg-body">
             <div class="seg-top">
               ${blkTag}
-              ${STATE.miles ? `<span class="seg-miles">${mi ? mi.mi.toFixed(1) + ' mi' : (run['pot' + i] === run['pit' + i] ? '' : '&mdash;')}</span>` : ''}
+              ${STATE.miles ? `<span class="seg-miles">${mi ? mi.mi.toFixed(1) + ' miles' : (run['pot' + i] === run['pit' + i] ? '' : '&mdash;')}</span>` : ''}
               <span class="seg-sched">${run['stime' + i] || ''}</span>${vMarkPiece(run, i)}
             </div>
             <div class="seg-times">
@@ -2393,6 +2400,22 @@ function pieceMiles(run, i) {
 }
 const hmOf = min => Math.floor(min / 60) + ':' + String(Math.round(min % 60)).padStart(2, '0');
 
+// Total miles of a run (pieces missing from the feed add nothing), or 0.
+function runMiles(run) {
+  let mi = 0;
+  for (let i = 1; i <= 10; i++) {
+    if (!run['r' + i] || !run['b' + i]) break;
+    const m = pieceMiles(run, i);
+    if (m) mi += m.mi;
+  }
+  return mi;
+}
+// Miles per pay hour, for sorting; null when the run has no mileage or no pay.
+function milesPerPayHour(run) {
+  const mi = STATE.miles ? runMiles(run) : 0, pay = parseFloat(run.pay) || 0;
+  return mi && pay ? mi / pay : null;
+}
+
 // Bottom line of the scorecard: miles per pay hour (under the bullets), then
 // total miles and total service hours under the pieces' miles and durations.
 // Tap it for the rest (trips by direction, driving hours, speed, layover).
@@ -2418,12 +2441,12 @@ function milesTotalHtml(run) {
   return `
     <details class="miles-total">
       <summary title="Tap for trips, driving time and layover">
-        <span class="mt-rate">${pay ? r1(mi / pay) : '&mdash;'} mi/hr</span>
-        <span class="seg-miles mt-sum">${r1(mi)} mi${part}</span>
+        <span class="mt-rate">${pay ? r1(mi / pay) : '&mdash;'} miles/pay hour</span>
+        <span class="seg-miles mt-sum">${r1(mi)} miles${part}</span>
         <span class="seg-sched mt-sum">${svc ? hmOf(svc) : '&mdash;'}</span>
       </summary>
       <div class="mt-more">
-        <div><b>${n}</b> trips${dirTxt ? ` (${dirTxt})` : ''} · <b>${n ? r1(mi / n) : '&mdash;'}</b> mi per trip</div>
+        <div><b>${n}</b> trips${dirTxt ? ` (${dirTxt})` : ''} · <b>${n ? r1(mi / n) : '&mdash;'}</b> miles per trip</div>
         <div>Driving <b>${hmOf(drv)}</b> · avg <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph · layover <b>${hmOf(lay)}</b></div>
         <div><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> pay hrs per mile · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> miles per pay hour</div>
         <div class="mt-note">Scheduled in-service miles from SEPTA GTFS; pull out / pull in not counted.</div>
