@@ -762,6 +762,33 @@ html,body{max-width:100%;overflow-x:clip}
 
 .seg-arrow { color:var(--dim);font-size:10px; }
 
+/* Scheduled miles: a column right before the piece's duration, and a total
+   line at the bottom (mi/hr under the bullets, total miles and service hours
+   under the miles and durations). Fixed widths keep the columns aligned. */
+.seg-miles {
+  font-family:var(--mono);
+  font-size:11px;
+  color:var(--mid);
+  margin-left:auto;
+  min-width:8ch;
+  text-align:right;
+  white-space:nowrap;
+}
+.seg-miles + .seg-sched { margin-left:0; min-width:5.5ch; text-align:right; }
+.miles-total { margin-top:6px; border-top:1px solid var(--line2); padding-top:6px; }
+.miles-total > summary {
+  display:flex; align-items:baseline; gap:6px; cursor:pointer; list-style:none;
+}
+.miles-total > summary::-webkit-details-marker { display:none; }
+.miles-total .mt-rate { margin-left:4px; font-family:var(--mono); font-weight:700; color:var(--bright); white-space:nowrap; }
+.miles-total .mt-sum { font-weight:700; color:var(--bright); }
+.miles-total .seg-miles { margin-left:auto; }
+.miles-total .seg-sched { min-width:5.5ch; text-align:right; margin-left:0; }
+.miles-total .mt-part { color:var(--dim); font-weight:600; }
+.miles-total .mt-more { margin-top:6px; font-size:12px; line-height:1.5; color:var(--mid); }
+.miles-total .mt-more b { color:var(--bright); }
+.miles-total .mt-note { font-size:11px; color:var(--dim); }
+
 .empty {
   grid-column:1/-1;
   display:flex;
@@ -1116,6 +1143,8 @@ header { flex-wrap: wrap !important; }
 .swing-section { font-size: clamp(12px, 3.4cqi, 14px); }
 .seg-route { font-size: clamp(14px, 4cqi, 16px); font-weight: 700; }
 .seg-sched { font-size: clamp(12px, 3.5cqi, 14px); font-weight: 600; }
+.seg-miles, .miles-total .mt-rate { font-size: clamp(12px, 3.5cqi, 14px); font-weight: 600; }
+.miles-total .mt-sum, .miles-total .mt-rate { font-weight: 700; }
 .seg-times { font-size: clamp(12px, 3.6cqi, 15px); font-weight: 600; color: var(--text); }
 .seg-time-tag { font-size: clamp(10px, 3cqi, 12px); }
 .seg-arrow { font-size: clamp(10px, 3cqi, 12px); }
@@ -1278,7 +1307,8 @@ let STATE = {
   goneRunsUpdated: '',
   goneRuns: new Map(),
   showOpenOnly: false,
-  variants: {}      // this depot's entry in data/run-variants.json
+  variants: {},     // this depot's entry in data/run-variants.json
+  miles: null       // data/<depot>/miles.json (tools/run-miles.py), null = none
 };
 
 function parseCSV(csvText) {
@@ -1613,8 +1643,17 @@ async function changeDistrict() {
 
     const variants = ((await loadRunVariants()).districts || {})[district] || {};
     if (myToken !== loadToken) return;               // superseded
+    // Scheduled miles per piece, measured once from the GTFS feed by
+    // tools/run-miles.py. Optional: older picks and alternates have none.
+    let miles = null;
+    try {
+      const r = await fetch(`data/${district}/miles.json`);
+      if (r.ok) miles = await r.json();
+    } catch (e) { miles = null; }
+    if (myToken !== loadToken) return;               // superseded
     markVersions(runs, variants);
     STATE.variants = variants;
+    STATE.miles = miles;
     STATE.runs = runs;
     STATE.availableDays = availableDays;
     STATE.pdfLinks = pdfLinks;
@@ -2283,12 +2322,14 @@ function render() {
       const ps = clockMin(run['pot' + i]), pe0 = clockMin(run['pit' + i]);
       const pe = ps != null && pe0 != null && pe0 < ps ? pe0 + 1440 : pe0;
       const blkTag = PaTags.blockTag(null, b, { label: r, day: run.day, at: ps, s: ps, e: pe });
+      const mi = pieceMiles(run, i);
       segsHtml += `
         <div class="seg">
           <div class="seg-connector"><div class="seg-dot"></div><div class="seg-line"></div></div>
           <div class="seg-body">
             <div class="seg-top">
               ${blkTag}
+              ${STATE.miles ? `<span class="seg-miles">${mi ? mi.mi.toFixed(1) + ' mi' : (run['pot' + i] === run['pit' + i] ? '' : '&mdash;')}</span>` : ''}
               <span class="seg-sched">${run['stime' + i] || ''}</span>${vMarkPiece(run, i)}
             </div>
             <div class="seg-times">
@@ -2336,10 +2377,58 @@ function render() {
           <div class="stat"><div class="stat-label">Pay hrs</div><div class="stat-val pay">${run.pay || '&mdash;'}${vMarkField(run, 'Pay hours', v => v.pay)}</div></div>
         </div>
         ${swingHtml}
-        ${segsHtml ? `<div class="timeline">${segsHtml}</div>` : ''}
+        ${segsHtml ? `<div class="timeline">${segsHtml}${milesTotalHtml(run)}</div>` : ''}
       </div>`;
   }).join('');
   PaTags.resolveBlockTags(grid);
+}
+
+// ---- scheduled miles (data/<depot>/miles.json, tools/run-miles.py) ---------
+// In-service miles from SEPTA's GTFS shapes; pull out / pull in deadhead is
+// not in the feed, so it is not counted.
+function pieceMiles(run, i) {
+  const day = STATE.miles && STATE.miles[String(run.day || '').toLowerCase()];
+  if (!day) return null;
+  return day[[run['b' + i], run['pot' + i], run['pit' + i]].map(v => String(v || '').trim()).join('|')] || null;
+}
+const hmOf = min => Math.floor(min / 60) + ':' + String(Math.round(min % 60)).padStart(2, '0');
+
+// Bottom line of the scorecard: miles per pay hour (under the bullets), then
+// total miles and total service hours under the pieces' miles and durations.
+// Tap it for the rest (trips by direction, driving hours, speed, layover).
+function milesTotalHtml(run) {
+  if (!STATE.miles) return '';
+  let mi = 0, svc = 0, drv = 0, lay = 0, n = 0, missing = false;
+  const dirs = {};
+  for (let i = 1; i <= 10; i++) {
+    if (!run['r' + i] || !run['b' + i]) break;
+    svc += parseInt(run['stimeint' + i], 10) || 0;
+    const m = pieceMiles(run, i);
+    // A piece that starts and ends at the same minute (Victory 1: 103 at
+    // 9:00 AM) has no trips, so no miles is not a gap.
+    if (!m) { if (String(run['pot' + i]).trim() !== String(run['pit' + i]).trim()) missing = true; continue; }
+    mi += m.mi; drv += m.drv || 0; lay += m.lay || 0;
+    for (const [d, c] of Object.entries(m.dir || {})) { dirs[d] = (dirs[d] || 0) + c; n += c; }
+  }
+  const pay = parseFloat(run.pay) || 0;
+  if (!mi) return '';
+  const r1 = x => (Math.round(x * 10) / 10).toFixed(1);
+  const part = missing ? ' <span class="mt-part" title="Some pieces are not in the GTFS feed">+?</span>' : '';
+  const dirTxt = Object.entries(dirs).map(([d, c]) => `${c} ${PaTags.esc(d)}`).join(' · ');
+  return `
+    <details class="miles-total">
+      <summary title="Tap for trips, driving time and layover">
+        <span class="mt-rate">${pay ? r1(mi / pay) : '&mdash;'} mi/hr</span>
+        <span class="seg-miles mt-sum">${r1(mi)} mi${part}</span>
+        <span class="seg-sched mt-sum">${svc ? hmOf(svc) : '&mdash;'}</span>
+      </summary>
+      <div class="mt-more">
+        <div><b>${n}</b> trips${dirTxt ? ` (${dirTxt})` : ''} · <b>${n ? r1(mi / n) : '&mdash;'}</b> mi per trip</div>
+        <div>Driving <b>${hmOf(drv)}</b> · avg <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph · layover <b>${hmOf(lay)}</b></div>
+        <div><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> pay hrs per mile · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> miles per pay hour</div>
+        <div class="mt-note">Scheduled in-service miles from SEPTA GTFS; pull out / pull in not counted.</div>
+      </div>
+    </details>`;
 }
 
 // "1:17 PM" → minutes after midnight (null if not a time).

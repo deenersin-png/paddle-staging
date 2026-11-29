@@ -1,0 +1,62 @@
+# Scheduled miles on the run scorecards (data/<depot>/miles.json).
+#
+# Measured once from SEPTA's public GTFS feed by tools/run-miles.py, so the
+# Paddles page only reads a small file. Rebuilt every Monday after SEPTA's
+# weekly feed refresh (same time as septa-gtfs), whenever paddle CSVs or the
+# current-pick manifest are uploaded, and by hand (Actions -> Run miles ->
+# Run workflow). Commits only when a number changed.
+
+name: Run miles
+
+on:
+  schedule:
+    - cron: '37 6 * * 1'   # Mondays 06:37 UTC (~01:37 ET)
+  push:
+    paths:
+      - 'data/*/weekday.csv'
+      - 'data/*/saturday.csv'
+      - 'data/*/sunday.csv'
+      - 'data/manifest.json'
+      - 'tools/run-miles.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: run-miles
+  cancel-in-progress: false
+
+jobs:
+  miles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download SEPTA GTFS
+        run: |
+          mkdir -p "$RUNNER_TEMP/gtfs/bus"
+          curl -sSfL -o "$RUNNER_TEMP/gtfs/gtfs_public.zip" https://www3.septa.org/developer/gtfs_public.zip
+          unzip -oq "$RUNNER_TEMP/gtfs/gtfs_public.zip" -d "$RUNNER_TEMP/gtfs"
+          unzip -oq "$RUNNER_TEMP/gtfs/google_bus.zip" -d "$RUNNER_TEMP/gtfs/bus"
+          head -2 "$RUNNER_TEMP/gtfs/bus/feed_info.txt"
+
+      - name: Measure (current pick = data/manifest.json)
+        run: python -I tools/run-miles.py "$RUNNER_TEMP/gtfs/bus" data/manifest.json
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/*/miles.json
+          if git diff --staged --quiet; then
+            echo "No mileage changes."
+          else
+            git commit -m "data: refresh run miles from SEPTA GTFS $(date -u +%Y-%m-%d)"
+            git pull --rebase --autostash
+            git push
+          fi
