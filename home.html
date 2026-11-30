@@ -381,6 +381,14 @@ function scheduleGuide() {
    ['Actual', 'The time you really worked: start to finish, plus minutes held late.'],
    ['Pay', 'The run’s pay plus the extras below.']].forEach(([k, v]) => cols.append(el('dt', null, k), el('dd', null, v)));
   box.appendChild(cols);
+  box.appendChild(el('div', 'hv-guide-h', 'Miles driven · Pay hrs / mile'));
+  const mi = el('dl', 'hv-guide-cols');
+  [['Miles', 'Scheduled in-service miles of the run (and short run) from SEPTA’s GTFS trips. Pull-out and pull-in driving is not counted.'],
+   ['Hr/mi', 'The run’s pay hours divided by its miles, for that day.'],
+   ['Week', 'Miles driven adds up the days already worked this week. Pay hrs / mile = those days’ pay hours ÷ those days’ miles.'],
+   ['Year to date', 'The same, for every day worked since the work year started through today. Days not yet worked, days off, vacation and extras (overtime, holiday pay) are left out.']
+  ].forEach(([k, v]) => mi.append(el('dt', null, k), el('dd', null, v)));
+  box.appendChild(mi);
   box.appendChild(el('div', 'hv-guide-h', 'Pay extras'));
   const ex = el('dl', 'hv-guide-extras');
   [['Late allowance', 'minutes × 1.5'], ['Overtime', '+4 h'], ['Premium holidays', '+12 h (8 + 4)'], ['Worked holiday', '+8 h'],
