@@ -74,6 +74,7 @@ export async function runFor(r, iso, depotKey) {
   const { slug } = await slugForDate(depot, iso);
   const dt = r.runDayType || r.dayType;
   let run = slug ? await S.getRun(slug, dt, r.runNo, iso) : null;
+  if (run) run = { ...run, slug };
   // Keep the paddle's start: the Slate report time is paid against it.
   // A night liner starts the evening before its date (a negative minute), so
   // an evening report time typed in for it belongs to that evening too.
@@ -87,7 +88,7 @@ export async function runFor(r, iso, depotKey) {
   // hours from run.shortRun, the schedule views show it from there.
   if (run && r.shortRun && r.shortRun.runNo) {
     const sr = slug ? await S.getRun(slug, r.shortRun.runDayType || dt, r.shortRun.runNo, iso).catch(() => null) : null;
-    run = { ...run, shortRun: sr };
+    run = { ...run, shortRun: sr && { ...sr, slug } };
   }
   return run;
 }

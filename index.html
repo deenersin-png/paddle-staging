@@ -777,17 +777,19 @@ html,body{max-width:100%;overflow-x:clip}
 .seg-miles + .seg-sched { margin-left:0; min-width:5.5ch; text-align:right; }
 .miles-total { margin-top:6px; border-top:1px solid var(--line2); padding-top:6px; }
 .miles-total > summary {
-  display:flex; align-items:baseline; gap:6px; cursor:pointer; list-style:none;
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; cursor:pointer; list-style:none;
 }
 .miles-total > summary::-webkit-details-marker { display:none; }
 .miles-total .mt-rate { margin-left:4px; font-family:var(--mono); font-weight:700; color:var(--bright); white-space:nowrap; }
 .miles-total .mt-sum { font-weight:700; color:var(--bright); }
-.miles-total .seg-miles { margin-left:auto; }
+.miles-total .seg-miles { margin-left:0; }
 .miles-total .seg-sched { min-width:5.5ch; text-align:right; margin-left:0; }
 .miles-total .mt-part { color:var(--dim); font-weight:600; }
-.miles-total .mt-more { margin-top:6px; font-size:12px; line-height:1.5; color:var(--mid); }
+.miles-total .mt-nums { display:flex; align-items:baseline; gap:6px; margin-left:auto; min-width:0; }
+.miles-total .mt-more { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 12px; margin:6px 0 0; font-size:12px; line-height:1.5; color:var(--mid); }
+.miles-total .mt-more dt { color:var(--dim); font-weight:600; }
+.miles-total .mt-more dd { margin:0; min-width:0; overflow-wrap:anywhere; }
 .miles-total .mt-more b { color:var(--bright); }
-.miles-total .mt-note { font-size:11px; color:var(--dim); }
 
 .empty {
   grid-column:1/-1;
@@ -1218,8 +1220,10 @@ header { flex-wrap: wrap !important; }
       <option value="finish-asc">Earliest Finish</option>
       <option value="finish-desc">Latest Finish</option>
       <option value="swing-desc">Swing (Longest)</option>
-      <option value="mph-asc">Fewest Miles per Pay Hour</option>
-      <option value="mph-desc">Most Miles per Pay Hour</option>
+      <option value="ppm-desc">Highest Pay per Mile</option>
+      <option value="ppm-asc">Lowest Pay per Mile</option>
+      <option value="drv-asc">Least Driving (more layover)</option>
+      <option value="drv-desc">Most Driving</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2292,9 +2296,10 @@ function render() {
     else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
     else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
     else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
-    else if (sk === 'mph') {
+    else if (sk === 'ppm' || sk === 'drv') {
       // Runs with no mileage (not in the GTFS feed) always go last.
-      av = milesPerPayHour(a); bv = milesPerPayHour(b);
+      const f = sk === 'ppm' ? payPerMile : driveShare;
+      av = f(a); bv = f(b);
       if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
     }
     return sd === 'asc' ? av - bv : bv - av;
@@ -2419,10 +2424,29 @@ function milesPerPayHour(run) {
 // Bottom line of the scorecard: miles per pay hour (under the bullets), then
 // total miles and total service hours under the pieces' miles and durations.
 // Tap it for the rest (trips by direction, driving hours, speed, layover).
+// Pay hours per mile, for sorting.
+function payPerMile(run) {
+  const mph = milesPerPayHour(run);
+  return mph ? 1 / mph : null;
+}
+// Share of the run's measured time spent driving rather than in layover.
+function driveShare(run) {
+  if (!STATE.miles) return null;
+  let drv = 0, lay = 0;
+  for (let i = 1; i <= 10; i++) {
+    if (!run['r' + i] || !run['b' + i]) break;
+    const m = pieceMiles(run, i);
+    if (m) { drv += m.drv || 0; lay += m.lay || 0; }
+  }
+  return drv + lay ? drv / (drv + lay) : null;
+}
+const DIR_ABBR = { eastbound: 'EB', westbound: 'WB', northbound: 'NB', southbound: 'SB', inbound: 'IB', outbound: 'OB', clockwise: 'CW', counterclockwise: 'CCW' };
+const dirAbbr = d => DIR_ABBR[String(d).toLowerCase()] || d;
+
 function milesTotalHtml(run) {
   if (!STATE.miles) return '';
-  let mi = 0, svc = 0, drv = 0, lay = 0, n = 0, missing = false;
-  const dirs = {};
+  let mi = 0, svc = 0, drv = 0, lay = 0, missing = false;
+  const byRoute = {};   // route -> { mi, dirs: { direction: legs } }
   for (let i = 1; i <= 10; i++) {
     if (!run['r' + i] || !run['b' + i]) break;
     svc += parseInt(run['stimeint' + i], 10) || 0;
@@ -2431,26 +2455,51 @@ function milesTotalHtml(run) {
     // 9:00 AM) has no trips, so no miles is not a gap.
     if (!m) { if (String(run['pot' + i]).trim() !== String(run['pit' + i]).trim()) missing = true; continue; }
     mi += m.mi; drv += m.drv || 0; lay += m.lay || 0;
-    for (const [d, c] of Object.entries(m.dir || {})) { dirs[d] = (dirs[d] || 0) + c; n += c; }
+    // Legs per route. Files made before per-route counts have only the
+    // piece's total: a one-route piece is that route; a mixed one is shown as
+    // its routes joined until the file is rebuilt.
+    const rts = Object.keys(m.rt || {});
+    const joined = rts.length <= 1 ? (rts[0] || '—') : rts.join('+');
+    const rd = m.rd || { [joined]: m.dir || {} };
+    for (const [rt, dd] of Object.entries(rd)) {
+      const e = byRoute[rt] || (byRoute[rt] = { mi: 0, dirs: {} });
+      for (const [d, c] of Object.entries(dd)) e.dirs[d] = (e.dirs[d] || 0) + c;
+    }
+    for (const [rt, v] of Object.entries(m.rt || {})) {
+      const k = m.rd ? rt : joined;
+      (byRoute[k] || (byRoute[k] = { mi: 0, dirs: {} })).mi += (m.rd ? v : (rt === rts[0] ? m.mi : 0));
+    }
   }
   const pay = parseFloat(run.pay) || 0;
   if (!mi) return '';
   const r1 = x => (Math.round(x * 10) / 10).toFixed(1);
   const part = missing ? ' <span class="mt-part" title="Some pieces are not in the GTFS feed">+?</span>' : '';
-  const dirTxt = Object.entries(dirs).map(([d, c]) => `${c} ${PaTags.esc(d)}`).join(' · ');
+  // One eastbound leg plus one westbound leg is one trip (9 legs = 4.5 trips).
+  // Each route is counted on its own; routes are never added into one total.
+  const routes = Object.entries(byRoute);
+  const tripRows = routes.map(([rt, e]) => {
+    const legs = Object.values(e.dirs).reduce((a, b) => a + b, 0);
+    const trips = legs / 2;
+    const nTxt = Number.isInteger(trips) ? String(trips) : trips.toFixed(1);
+    const dirTxt = Object.entries(e.dirs).map(([d, c]) => `${c} ${PaTags.esc(dirAbbr(d))}`).join(', ');
+    return `<dt>${routes.length > 1 ? 'Route ' + PaTags.esc(rt) : 'Trips'}</dt>
+      <dd><b>${nTxt}</b> ${trips === 1 ? 'trip' : 'trips'}${dirTxt ? ` (${dirTxt})` : ''} · <b>${trips && e.mi ? r1(e.mi / trips) : '&mdash;'}</b> mi/trip</dd>`;
+  }).join('');
   return `
     <details class="miles-total">
       <summary title="Tap for trips, driving time and layover">
         <span class="mt-rate">${pay ? r1(mi / pay) : '&mdash;'} miles/pay hour</span>
-        <span class="seg-miles mt-sum">${r1(mi)} miles${part}</span>
-        <span class="seg-sched mt-sum">${svc ? hmOf(svc) : '&mdash;'}</span>
+        <span class="mt-nums">
+          <span class="seg-miles mt-sum">${r1(mi)} miles${part}</span>
+          <span class="seg-sched mt-sum">${svc ? hmOf(svc) : '&mdash;'}</span>
+        </span>
       </summary>
-      <div class="mt-more">
-        <div><b>${n}</b> trips${dirTxt ? ` (${dirTxt})` : ''} · <b>${n ? r1(mi / n) : '&mdash;'}</b> miles per trip</div>
-        <div>Driving <b>${hmOf(drv)}</b> · avg <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph · layover <b>${hmOf(lay)}</b></div>
-        <div><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> pay hrs per mile · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> miles per pay hour</div>
-        <div class="mt-note">Scheduled in-service miles from SEPTA GTFS; pull out / pull in not counted.</div>
-      </div>
+      <dl class="mt-more">
+        ${tripRows}
+        <dt>Driving</dt><dd><b>${hmOf(drv)}</b> · <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph</dd>
+        <dt>Layover</dt><dd><b>${hmOf(lay)}</b></dd>
+        <dt>Pay</dt><dd><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> hr/mi · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> mi/hr</dd>
+      </dl>
     </details>`;
 }
 

@@ -75,6 +75,9 @@
 .prc-cd-digits{font-family:var(--mono);font-size:48px;font-weight:700;letter-spacing:.02em;color:var(--bright);line-height:1.1;margin-top:4px;font-variant-numeric:tabular-nums}
 .prc-cd-digits.soon{color:var(--amber)}
 .prc-cd-digits.now{color:var(--red)}
+.prc-cd-trip{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-family:var(--mono);font-size:12px;line-height:1.4;margin-top:8px;text-align:left}
+.prc-cd-trip .k{color:var(--mid);text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:600;padding-top:2px}
+.prc-cd-trip .v{color:var(--bright);font-weight:600;min-width:0;overflow-wrap:anywhere}
 
 @media (max-width:768px){
   .prc-head{display:flex;flex-direction:column}

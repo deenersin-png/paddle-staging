@@ -5,6 +5,7 @@
 import * as S from './pa-schedule.js';
 import * as A from './pa-assignments.js';
 import * as E from './pa-edit-sheet.js';
+import { loadMiles, milesOfRun } from './pa-miles.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
@@ -30,6 +31,20 @@ function afterWork(d, nowMs, today) {
   if (workDone(d, nowMs, today)) return d;
   return { ...d, hours: { ...d.hours, past: false, actualMin: null, paidMin: null, workMin: null, routeMin: 0 } };
 }
+
+// Scheduled miles driven that day (run + short run) and the pay hours that
+// go with them: only for a day whose work is done (hours.past).
+async function withMiles(d) {
+  const run = d.run;
+  if (!run || !d.hours.working || !d.hours.past) return d;
+  const mi = milesOfRun(run, await loadMiles(run.slug)) + (run.shortRun ? milesOfRun(run.shortRun, await loadMiles(run.shortRun.slug)) : 0);
+  return mi ? { ...d, mi, payH: d.hours.workedMin / 60 } : d;
+}
+const sumMiles = days => days.reduce((a, d) => (d.mi ? { mi: a.mi + d.mi, h: a.h + d.payH } : a), { mi: 0, h: 0 });
+// Desktop: two grid columns. Phone: one small line under the run (CSS).
+const miBox = (a, b) => { const w = el('div', 'hv-mi'); w.append(a, b); return w; };
+const fmtMi = x => (x ? (Math.round(x * 10) / 10).toFixed(1) : '—');
+const fmtHpm = (h, mi) => (mi ? (h / mi).toFixed(2) : '—');
 
 function statusLabel(r) {
   if (r.unregistered) return '—';
@@ -96,7 +111,7 @@ export function mount(root, opts = {}) {
   // My Run's Schedule tab (workPaid): Sched = the day's route time (every
   // piece's pull-out / relief to pull-in / relief, short run included),
   // Actual = time really worked, Pay = what the day pays.
-  if (wp) { head.append(el('span', null, 'Day'), el('span', null, 'Run'), el('span', 'n', 'Sched'), el('span', 'n', 'Actual'), el('span', 'n', 'Pay')); root.classList.add('hv-wp'); }
+  if (wp) { head.append(el('span', null, 'Day'), el('span', null, 'Run'), el('span', 'n', 'Sched'), el('span', 'n', 'Actual'), el('span', 'n', 'Pay'), el('span', 'n hv-mi-h', 'Miles'), el('span', 'n hv-mi-h', 'Hr/mi')); root.classList.add('hv-wp'); }
   else head.append(el('span', null, 'Day'), el('span', null, 'Run'), el('span', 'n', 'Sched'), el('span', 'n', 'Actual'));
   const rows = el('div');
   sheet.append(head, rows);
@@ -114,7 +129,9 @@ export function mount(root, opts = {}) {
   const tAct = tot(wp ? 'Actual worked' : 'Actual', 'amber', 'through today');
   const tPaid = wp ? tot('Pay', '', 'through today') : null;
   const tDays = tot('Days worked', '', 'through today');
-  if (wp) totals.classList.add('hv-four');
+  const tMi = wp ? tot('Miles driven', '', 'scheduled · through today') : null;
+  const tHpm = wp ? tot('Pay hrs / mile', '', 'through today') : null;
+  if (wp) totals.classList.add('hv-six');
   const hintRead = opts.hint || HINT_READ;
   const hint = el('div', 'hv-hint');
   // A string hint is text; a node (My Run's Schedule guide) is shown as is.
@@ -134,7 +151,7 @@ export function mount(root, opts = {}) {
   // Year to date: the same three boxes for the work year so far.
   let ytd = null;
   if (opts.ytd) {
-    ytd = { head: el('div', 'hv-ytd-h', 'Year to date'), grid: el('div', 'hv-totals hv-ytd' + (wp ? ' hv-four' : '')), key: '', busy: null };
+    ytd = { head: el('div', 'hv-ytd-h', 'Year to date'), grid: el('div', 'hv-totals hv-ytd' + (wp ? ' hv-six' : '')), key: '', busy: null };
     const ytot = (k, cls, sub) => {
       const t = el('div', 'hv-tot');
       const v = el('div', 'hv-tot-v' + (cls ? ' ' + cls : ''), '…');
@@ -146,6 +163,8 @@ export function mount(root, opts = {}) {
     ytd.act = ytot(wp ? 'YTD actual worked' : 'YTD actual', 'amber', 'through today');
     ytd.paid = wp ? ytot('YTD pay', '', 'through today') : null;
     ytd.days = ytot('YTD days worked', '', 'through today');
+    ytd.mi = wp ? ytot('YTD miles driven', '', 'through today') : null;
+    ytd.hpm = wp ? ytot('YTD pay hrs / mile', '', 'through today') : null;
   }
   root.append(nav, sheet);
   if (editBar) root.appendChild(editBar);
@@ -181,7 +200,7 @@ export function mount(root, opts = {}) {
     const days = await Promise.all(resolved.map(async r => {
       const run = r.off ? null : await E.runFor(r, r.date, profile.depotKey).catch(() => null);
       const d = { r, run, hours: A.dayHours(r, run, today) };
-      return wp ? afterWork(d, nowMs, today) : d;
+      return wp ? withMiles(afterWork(d, nowMs, today)) : d;
     }));
     if (myToken !== st.token) return;      // a newer render superseded this one
 
@@ -232,7 +251,8 @@ export function mount(root, opts = {}) {
         const rt = el('div', 'n' + (hours.routeMin ? '' : ' dim') + (hours.unknownRun ? ' warn' : ''), hours.routeMin ? A.fmtHours(hours.routeMin) : '—');
         row.append(dc, rc, rt,
           el('div', 'n' + (wBlank ? ' dim' : ''), wBlank ? '—' : A.fmtHours(hours.workMin)),
-          el('div', 'n paid' + (blank ? ' dim' : ''), blank ? '—' : A.fmtHours(hours.paidMin)));
+          el('div', 'n paid' + (blank ? ' dim' : ''), blank ? '—' : A.fmtHours(hours.paidMin)),
+          miBox(el('div', 'n mi-a' + (d.mi ? '' : ' dim'), fmtMi(d.mi)), el('div', 'n mi-b' + (d.mi ? '' : ' dim'), fmtHpm(d.payH, d.mi))));
       } else {
         const ac = el('div', 'n' + (blank ? ' dim' : ''), blank ? '—' : A.fmtHours(hours.actualMin));
         row.append(dc, rc, sc, ac);
@@ -260,7 +280,8 @@ export function mount(root, opts = {}) {
         vr.append(vd, vc,
           el('div', 'n dim', '—'),
           el('div', 'n' + (started ? '' : ' dim'), started ? '0.00' : '—'),
-          el('div', 'n paid' + (started ? '' : ' dim'), started ? A.fmtHours(t.vacationMin) : '—'));
+          el('div', 'n paid' + (started ? '' : ' dim'), started ? A.fmtHours(t.vacationMin) : '—'),
+          miBox(el('div', 'n mi-a dim', '—'), el('div', 'n mi-b dim', '—')));
       } else {
         vr.append(vd, vc,
           el('div', 'n', A.fmtHours(t.vacationMin)),
@@ -274,12 +295,14 @@ export function mount(root, opts = {}) {
     tAct.v.textContent = A.fmtHours(wp ? t.workMin : t.actualMin);
     if (tPaid) tPaid.v.textContent = A.fmtHours(t.paidMin);
     tDays.v.textContent = String(t.daysWorked);
+    if (tMi) { const m = sumMiles(days); tMi.v.textContent = fmtMi(m.mi); tHpm.v.textContent = fmtHpm(m.h, m.mi); }
     const whole = we < today;
     tAct.s.textContent = whole ? 'full week' : (ws > today ? 'not started' : 'through today');
     // On My Run the Scheduled box adds up finished days too, like Actual.
     if (wp) tSch.s.textContent = 'route time · ' + (whole ? 'full week' : ws > today ? 'not started' : 'work done so far');
     tDays.s.textContent = tAct.s.textContent;
     if (tPaid) tPaid.s.textContent = tAct.s.textContent;
+    if (tMi) { tMi.s.textContent = 'scheduled · ' + tAct.s.textContent; tHpm.s.textContent = tAct.s.textContent; }
     if (ytd) renderYtd(profile, today).catch(() => {});
     const sync = A.getState().sync;
     setHint(anyRegistered
@@ -299,6 +322,7 @@ export function mount(root, opts = {}) {
       ytd.head.textContent = 'Year to date · set "New Work Year" in the pick sheet';
       ytd.sch.textContent = ytd.act.textContent = ytd.days.textContent = '—';
       if (ytd.paid) ytd.paid.textContent = '—';
+      if (ytd.mi) ytd.mi.textContent = ytd.hpm.textContent = '—';
       return;
     }
     // The 10-minute slot lets today's run count once it has finished.
@@ -312,7 +336,7 @@ export function mount(root, opts = {}) {
     const days = await Promise.all(resolved.map(async r => {
       const run = r.off ? null : await E.runFor(r, r.date, profile.depotKey).catch(() => null);
       const d = { r, run, hours: A.dayHours(r, run, today) };
-      return wp ? afterWork(d, nowMs, today) : d;
+      return wp ? withMiles(afterWork(d, nowMs, today)) : d;
     }));
     if (ytd.key !== key) return;            // a newer one started meanwhile
     const t = A.weekTotals(days, today);
@@ -322,6 +346,7 @@ export function mount(root, opts = {}) {
     ytd.act.textContent = A.fmtHours(wp ? t.workMin : t.actualMin);
     if (ytd.paid) ytd.paid.textContent = A.fmtHours(t.paidMin);
     ytd.days.textContent = String(t.daysWorked);
+    if (ytd.mi) { const m = sumMiles(days); ytd.mi.textContent = fmtMi(m.mi); ytd.hpm.textContent = fmtHpm(m.h, m.mi); }
   }
 
   return {

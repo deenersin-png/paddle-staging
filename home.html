@@ -383,7 +383,7 @@ function scheduleGuide() {
   box.appendChild(cols);
   box.appendChild(el('div', 'hv-guide-h', 'Pay extras'));
   const ex = el('dl', 'hv-guide-extras');
-  [['Late allowance', 'minutes × 1.5'], ['Overtime', '+4 h'], ['Holiday premium', '+12 h (8 + 4)'], ['Worked holiday', '+8 h'],
+  [['Late allowance', 'minutes × 1.5'], ['Overtime', '+4 h'], ['Premium holidays', '+12 h (8 + 4)'], ['Worked holiday', '+8 h'],
    ['Holiday off', '8 h'], ['Personal holiday', 'your run’s pay'], ['Vacation', '44 h a week']].forEach(([k, v]) => ex.append(el('dt', null, k), el('dd', null, v)));
   box.appendChild(ex);
   box.appendChild(el('p', 'hv-guide-note', 'These extra hours are paid, not worked.'));
@@ -948,6 +948,20 @@ function renderToday() {
   const top = el('div');
   top.appendChild(el('div', 'prc-cd-status', statusLine(c)));
   top.appendChild(el('div', 'prc-cd-digits', '—')).id = 'cd-digits';
+  // The trip in progress keeps its own line (departure, pull-out, arrival)
+  // until it has finished; the countdown above already counts to the next one.
+  if (c.mode === 'live' && c.st && c.st.phase === 'in_service' && c.st.trip) {
+    const t = c.st.trip, pc = c.st.piece, nx = c.st.next;
+    const rows = [];
+    if (run && run.reportMin != null) rows.push(['Report', S.fmtClock(run.reportMin)]);
+    if (pc && pc.startMin != null) rows.push([pc.startType === 'O' ? 'Pull-out' : 'Relief', S.fmtClock(pc.startMin)]);
+    rows.push(['Departed', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
+    rows.push(['Arrives', S.fmtClock(t.e) + (t.last ? ' · ' + t.last : '')]);
+    if (nx) rows.push(['Next departure', S.fmtClock(nx.s) + (nx.first ? ' · ' + nx.first : '')]);
+    const box = el('div', 'prc-cd-trip');
+    rows.forEach(([k, v]) => box.append(el('span', 'k', k), el('span', 'v', v)));
+    top.appendChild(box);
+  }
   const dayType = (run && run.dayType) || r.runDayType || r.dayType;
   // Leader / Follower view: the same SCHEDULED countdown on top, then only
   // the three buses (leader, you, follower). Nothing in it feeds the countdown.

@@ -14,7 +14,8 @@ between its start and end time. Output, next to the paddle CSVs:
         "9101|12:43 AM|11:04 AM": {  block | piece start | piece end (paddle text)
           "mi": 98.4,                in-service miles (no pull out / pull in deadhead)
           "rt": {"21": 61.2, "42": 37.2},   miles per GTFS route
-          "dir": {"Eastbound": 5, "Westbound": 5},   trips per direction
+          "dir": {"Eastbound": 5, "Westbound": 5},   legs per direction (the app counts one EB + one WB leg as one trip)
+          "rd": {"21": {"Eastbound": 2}, "42": {...}},   legs per direction, per route
           "drv": 590,                scheduled driving minutes (first to last stop of each trip)
           "lay": 31                  layover minutes between trips
         }, ...
@@ -287,12 +288,14 @@ def main(gtfs, manifests):
         if not best or not best[1]:
             return None
         rt, dirs = collections.Counter(), collections.Counter()
+        rdirs = collections.defaultdict(collections.Counter)
         drv = lay = 0.0
         prev_end = None
         for t, pts, sh in best[1]:
             km = max(0.0, pts[-1][2] - pts[0][2])
             rt[t['rt']] += km * KM_TO_MI
             dirs[t['dir']] += 1
+            rdirs[t['rt']][t['dir']] += 1
             s, en = pts[0][1] + sh, pts[-1][1] + sh
             drv += en - s
             if prev_end is not None and s > prev_end:
@@ -302,6 +305,7 @@ def main(gtfs, manifests):
             'mi': round(sum(rt.values()), 1),
             'rt': {k: round(v, 1) for k, v in sorted(rt.items())},
             'dir': dict(sorted(dirs.items())),
+            'rd': {k: dict(sorted(v.items())) for k, v in sorted(rdirs.items())},
             'drv': round(drv),
             'lay': round(lay),
         }
