@@ -303,7 +303,7 @@ export function mount(root, opts = {}) {
     tDays.s.textContent = tAct.s.textContent;
     if (tPaid) tPaid.s.textContent = tAct.s.textContent;
     if (tMi) { tMi.s.textContent = 'scheduled · ' + tAct.s.textContent; tHpm.s.textContent = tAct.s.textContent; }
-    if (ytd) renderYtd(profile, today).catch(() => {});
+    if (ytd) renderYtd(profile, today, we).catch(() => {});
     const sync = A.getState().sync;
     setHint(anyRegistered
       ? (st.readOnly ? hintRead : HINT_EDIT)
@@ -314,10 +314,12 @@ export function mount(root, opts = {}) {
 
   /** Year to date, from the work year's first day through today. Worked
    *  out again only when the schedule or the day changes. */
-  async function renderYtd(profile, today) {
+  async function renderYtd(profile, today, weekEnd) {
+    // Year to date runs up to the end of the week on screen (never past today).
+    const ref = weekEnd && weekEnd < today ? weekEnd : today;
     let years = [];
     try { await S.loadSeasons(); years = window.PaPicks && window.PaPicks.loadYears ? await window.PaPicks.loadYears() : []; } catch (_) {}
-    const y = years.length ? window.PaPicks.workYearFor(years, today) : null;
+    const y = years.length ? window.PaPicks.workYearFor(years, ref) : null;
     if (!y) {
       ytd.head.textContent = 'Year to date · set "New Work Year" in the pick sheet';
       ytd.sch.textContent = ytd.act.textContent = ytd.days.textContent = '—';
@@ -326,11 +328,14 @@ export function mount(root, opts = {}) {
       return;
     }
     // The 10-minute slot lets today's run count once it has finished.
-    const key = A.getState().version + '|' + today + '|' + y.start + '|' + Object.keys(st.overrides || {}).length + '|' + Math.floor(Date.now() / 600000);
-    ytd.head.textContent = 'Year to date · since ' + S.fmtDate(y.start) + ', ' + S.fromIso(y.start).getFullYear();
+    const key = A.getState().version + '|' + ref + '|' + y.start + '|' + Object.keys(st.overrides || {}).length + '|' + Math.floor(Date.now() / 600000);
+    const to = ref < y.last ? ref : y.last;
+    ytd.head.textContent = 'Year to date · since ' + S.fmtDate(y.start) + ', ' + S.fromIso(y.start).getFullYear() + (to < today ? ' · through ' + S.fmtDate(to) : '');
+    const sub = to < today ? 'through ' + S.fmtDate(to) : 'through today';
+    ytd.grid.querySelectorAll('.hv-tot-s').forEach(n => { n.textContent = n.textContent.replace(/through .*/, sub); });
     if (ytd.key === key) return;
     ytd.key = key;
-    const from = y.start, to = today < y.last ? today : y.last;
+    const from = y.start;
     const resolved = from <= to ? A.resolveRange(from, to, st.overrides) : [];
     const nowMs = Date.now();
     const days = await Promise.all(resolved.map(async r => {
@@ -339,8 +344,8 @@ export function mount(root, opts = {}) {
       return wp ? withMiles(afterWork(d, nowMs, today)) : d;
     }));
     if (ytd.key !== key) return;            // a newer one started meanwhile
-    const t = A.weekTotals(days, today);
-    // Scheduled through today: the vacation weeks that have started count
+    const t = A.weekTotals(days, to);
+    // Scheduled through the chosen day: the vacation weeks that have started count
     // their 44 hours (weekTotals adds each week once).
     ytd.sch.textContent = A.fmtHours(wp ? t.routeMin : t.scheduledMin);
     ytd.act.textContent = A.fmtHours(wp ? t.workMin : t.actualMin);
