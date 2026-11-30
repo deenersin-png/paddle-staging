@@ -40,7 +40,12 @@ async function withMiles(d) {
   const mi = milesOfRun(run, await loadMiles(run.slug)) + (run.shortRun ? milesOfRun(run.shortRun, await loadMiles(run.shortRun.slug)) : 0);
   return mi ? { ...d, mi, payH: d.hours.workedMin / 60 } : d;
 }
-const sumMiles = days => days.reduce((a, d) => (d.mi ? { mi: a.mi + d.mi, h: a.h + d.payH } : a), { mi: 0, h: 0 });
+// Days with miles, and days worked in all: older picks have no miles file, so
+// their days are left out of both miles and pay hours, and the note says so.
+const sumMiles = days => days.reduce((a, d) => ({
+  mi: a.mi + (d.mi || 0), h: a.h + (d.mi ? d.payH : 0),
+  n: a.n + (d.mi ? 1 : 0), w: a.w + (d.hours.working && d.hours.past ? 1 : 0) }), { mi: 0, h: 0, n: 0, w: 0 });
+const milesNote = (m, sub) => (m.w > m.n ? m.n + ' of ' + m.w + ' days worked · current pick only' : sub);
 // Desktop: two grid columns. Phone: one small line under the run (CSS).
 const miBox = (a, b) => { const w = el('div', 'hv-mi'); w.append(a, b); return w; };
 const fmtMi = x => (x ? (Math.round(x * 10) / 10).toFixed(1) : '—');
@@ -295,14 +300,14 @@ export function mount(root, opts = {}) {
     tAct.v.textContent = A.fmtHours(wp ? t.workMin : t.actualMin);
     if (tPaid) tPaid.v.textContent = A.fmtHours(t.paidMin);
     tDays.v.textContent = String(t.daysWorked);
-    if (tMi) { const m = sumMiles(days); tMi.v.textContent = fmtMi(m.mi); tHpm.v.textContent = fmtHpm(m.h, m.mi); }
+    if (tMi) { const m = sumMiles(days); tMi.v.textContent = fmtMi(m.mi); tHpm.v.textContent = fmtHpm(m.h, m.mi); tMi.s.textContent = tHpm.s.textContent = milesNote(m, tMi.s.textContent); }
     const whole = we < today;
     tAct.s.textContent = whole ? 'full week' : (ws > today ? 'not started' : 'through today');
     // On My Run the Scheduled box adds up finished days too, like Actual.
     if (wp) tSch.s.textContent = 'route time · ' + (whole ? 'full week' : ws > today ? 'not started' : 'work done so far');
     tDays.s.textContent = tAct.s.textContent;
     if (tPaid) tPaid.s.textContent = tAct.s.textContent;
-    if (tMi) { tMi.s.textContent = 'scheduled · ' + tAct.s.textContent; tHpm.s.textContent = tAct.s.textContent; }
+    if (tMi) { const m = sumMiles(days); tMi.s.textContent = milesNote(m, 'scheduled · ' + tAct.s.textContent); tHpm.s.textContent = milesNote(m, tAct.s.textContent); }
     if (ytd) renderYtd(profile, today, we).catch(() => {});
     const sync = A.getState().sync;
     setHint(anyRegistered
@@ -351,7 +356,11 @@ export function mount(root, opts = {}) {
     ytd.act.textContent = A.fmtHours(wp ? t.workMin : t.actualMin);
     if (ytd.paid) ytd.paid.textContent = A.fmtHours(t.paidMin);
     ytd.days.textContent = String(t.daysWorked);
-    if (ytd.mi) { const m = sumMiles(days); ytd.mi.textContent = fmtMi(m.mi); ytd.hpm.textContent = fmtHpm(m.h, m.mi); }
+    if (ytd.mi) {
+      const m = sumMiles(days); ytd.mi.textContent = fmtMi(m.mi); ytd.hpm.textContent = fmtHpm(m.h, m.mi);
+      const subs = ytd.grid.querySelectorAll('.hv-tot-s'), note = milesNote(m, sub);
+      subs[subs.length - 2].textContent = subs[subs.length - 1].textContent = note;
+    }
   }
 
   return {
