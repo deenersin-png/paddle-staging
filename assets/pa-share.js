@@ -21,9 +21,9 @@
 
   // The link people get from Share, Copy link and the QR code: the app at
   // paddleapp.github.io (the mirror of the live site), tagged
-  // utm_source=gg so shared visits show up in the stats. The popup does not
+  // utm_medium=referral so shared visits show up in the stats. The popup does not
   // show it, only if copying fails.
-  var LINK = 'https://paddleapp.github.io/?utm_source=gg';
+  var LINK = 'https://paddleapp.github.io/?utm_medium=referral';
   // The site folder this page is served from (for sw.js).
   var SITE = me ? new URL('../', me).href : new URL('./', document.baseURI).href;
   var TITLE = 'Paddle App';
