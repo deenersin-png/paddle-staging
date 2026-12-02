@@ -1222,8 +1222,8 @@ header { flex-wrap: wrap !important; }
       <option value="swing-desc">Swing (Longest)</option>
       <option value="ppm-desc">Highest Pay per Mile</option>
       <option value="ppm-asc">Lowest Pay per Mile</option>
-      <option value="drv-asc">Least Driving (more layover)</option>
-      <option value="drv-desc">Most Driving</option>
+      <option value="drv-asc">Least Driving (fewest driving hours)</option>
+      <option value="drv-desc">Most Driving (most driving hours)</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2429,16 +2429,16 @@ function payPerMile(run) {
   const mph = milesPerPayHour(run);
   return mph ? 1 / mph : null;
 }
-// Share of the run's measured time spent driving rather than in layover.
+// Total driving minutes of the run: the same "Driving" hours the scorecard shows.
 function driveShare(run) {
   if (!STATE.miles) return null;
-  let drv = 0, lay = 0;
+  let drv = 0;
   for (let i = 1; i <= 10; i++) {
     if (!run['r' + i] || !run['b' + i]) break;
     const m = pieceMiles(run, i);
-    if (m) { drv += m.drv || 0; lay += m.lay || 0; }
+    if (m) drv += m.drv || 0;
   }
-  return drv + lay ? drv / (drv + lay) : null;
+  return drv || null;
 }
 const DIR_ABBR = { eastbound: 'EB', westbound: 'WB', northbound: 'NB', southbound: 'SB', inbound: 'IB', outbound: 'OB', clockwise: 'CW', counterclockwise: 'CCW' };
 const dirAbbr = d => DIR_ABBR[String(d).toLowerCase()] || d;
