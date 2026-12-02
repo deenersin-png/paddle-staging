@@ -1222,7 +1222,9 @@ header { flex-wrap: wrap !important; }
       <option value="swing-desc">Swing (Longest)</option>
       <option value="ppm-desc">Highest Pay per Mile</option>
       <option value="ppm-asc">Lowest Pay per Mile</option>
-      <option value="drv-desc">Less Driving, Most Layover</option>
+      <option value="drv-asc">Less Driving</option>
+      <option value="lay-desc">Most Layover</option>
+      <option value="rat-desc">Highest Layover / Driving Ratio</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2295,9 +2297,9 @@ function render() {
     else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
     else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
     else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
-    else if (sk === 'ppm' || sk === 'drv') {
+    else if (sk === 'ppm' || sk === 'drv' || sk === 'lay' || sk === 'rat') {
       // Runs with no mileage (not in the GTFS feed) always go last.
-      const f = sk === 'ppm' ? payPerMile : layoverRatio;
+      const f = { ppm: payPerMile, drv: drivingMin, lay: layoverMin, rat: layoverRatio }[sk];
       av = f(a); bv = f(b);
       if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
     }
@@ -2428,8 +2430,8 @@ function payPerMile(run) {
   const mph = milesPerPayHour(run);
   return mph ? 1 / mph : null;
 }
-// Layover per hour of driving (layover minutes / driving minutes); higher = less driving, more layover.
-function layoverRatio(run) {
+// Total driving / layover minutes of a run (null when it has no mileage data).
+function drvLay(run) {
   if (!STATE.miles) return null;
   let drv = 0, lay = 0;
   for (let i = 1; i <= 10; i++) {
@@ -2437,8 +2439,12 @@ function layoverRatio(run) {
     const m = pieceMiles(run, i);
     if (m) { drv += m.drv || 0; lay += m.lay || 0; }
   }
-  return drv ? lay / drv : null;
+  return drv || lay ? { drv, lay } : null;
 }
+// Sort keys: driving minutes, layover minutes, layover per driving minute.
+function drivingMin(run) { const x = drvLay(run); return x ? x.drv : null; }
+function layoverMin(run) { const x = drvLay(run); return x ? x.lay : null; }
+function layoverRatio(run) { const x = drvLay(run); return x && x.drv ? x.lay / x.drv : null; }
 const DIR_ABBR = { eastbound: 'EB', westbound: 'WB', northbound: 'NB', southbound: 'SB', inbound: 'IB', outbound: 'OB', clockwise: 'CW', counterclockwise: 'CCW' };
 const dirAbbr = d => DIR_ABBR[String(d).toLowerCase()] || d;
 
