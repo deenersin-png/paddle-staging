@@ -1222,8 +1222,7 @@ header { flex-wrap: wrap !important; }
       <option value="swing-desc">Swing (Longest)</option>
       <option value="ppm-desc">Highest Pay per Mile</option>
       <option value="ppm-asc">Lowest Pay per Mile</option>
-      <option value="drv-asc">Less Driving, Most Layover</option>
-      <option value="drv-desc">Most Driving, Least Layover</option>
+      <option value="drv-desc">Less Driving, Most Layover</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2298,7 +2297,7 @@ function render() {
     else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
     else if (sk === 'ppm' || sk === 'drv') {
       // Runs with no mileage (not in the GTFS feed) always go last.
-      const f = sk === 'ppm' ? payPerMile : driveShare;
+      const f = sk === 'ppm' ? payPerMile : layoverRatio;
       av = f(a); bv = f(b);
       if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
     }
@@ -2429,8 +2428,8 @@ function payPerMile(run) {
   const mph = milesPerPayHour(run);
   return mph ? 1 / mph : null;
 }
-// Share of the run's measured time spent driving rather than in layover.
-function driveShare(run) {
+// Layover per hour of driving (layover minutes / driving minutes); higher = less driving, more layover.
+function layoverRatio(run) {
   if (!STATE.miles) return null;
   let drv = 0, lay = 0;
   for (let i = 1; i <= 10; i++) {
@@ -2438,7 +2437,7 @@ function driveShare(run) {
     const m = pieceMiles(run, i);
     if (m) { drv += m.drv || 0; lay += m.lay || 0; }
   }
-  return drv + lay ? drv / (drv + lay) : null;
+  return drv ? lay / drv : null;
 }
 const DIR_ABBR = { eastbound: 'EB', westbound: 'WB', northbound: 'NB', southbound: 'SB', inbound: 'IB', outbound: 'OB', clockwise: 'CW', counterclockwise: 'CCW' };
 const dirAbbr = d => DIR_ABBR[String(d).toLowerCase()] || d;
