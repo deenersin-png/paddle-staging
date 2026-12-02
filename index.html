@@ -2502,7 +2502,7 @@ function milesTotalHtml(run) {
       <dl class="mt-more">
         ${tripRows}
         <dt>Driving</dt><dd><b>${hmOf(drv)}</b> · <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph</dd>
-        <dt>Layover</dt><dd><b>${hmOf(lay)}</b></dd>
+        <dt>Layover</dt><dd><b>${hmOf(lay)}</b>${drv ? ` · <b>${Math.round(lay / drv * 100)}%</b> of driving` : ''}</dd>
         <dt>Pay</dt><dd><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> hr/mi · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> mi/hr</dd>
       </dl>
     </details>`;
