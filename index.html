@@ -1224,7 +1224,7 @@ header { flex-wrap: wrap !important; }
       <option value="ppm-asc">Lowest Pay per Mile</option>
       <option value="drv-asc">Less Driving</option>
       <option value="lay-desc">Most Layover</option>
-      <option value="rat-desc">Highest Layover / Driving Ratio</option>
+      <option value="rat-desc">Highest Layover % of Service</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2441,10 +2441,10 @@ function drvLay(run) {
   }
   return drv || lay ? { drv, lay } : null;
 }
-// Sort keys: driving minutes, layover minutes, layover per driving minute.
+// Sort keys: driving minutes, layover minutes, layover as a share of service (driving + layover).
 function drivingMin(run) { const x = drvLay(run); return x ? x.drv : null; }
 function layoverMin(run) { const x = drvLay(run); return x ? x.lay : null; }
-function layoverRatio(run) { const x = drvLay(run); return x && x.drv ? x.lay / x.drv : null; }
+function layoverRatio(run) { const x = drvLay(run); return x && x.drv + x.lay ? x.lay / (x.drv + x.lay) : null; }
 const DIR_ABBR = { eastbound: 'EB', westbound: 'WB', northbound: 'NB', southbound: 'SB', inbound: 'IB', outbound: 'OB', clockwise: 'CW', counterclockwise: 'CCW' };
 const dirAbbr = d => DIR_ABBR[String(d).toLowerCase()] || d;
 
@@ -2502,7 +2502,7 @@ function milesTotalHtml(run) {
       <dl class="mt-more">
         ${tripRows}
         <dt>Driving</dt><dd><b>${hmOf(drv)}</b> · <b>${drv ? r1(mi / (drv / 60)) : '&mdash;'}</b> mph</dd>
-        <dt>Layover</dt><dd><b>${hmOf(lay)}</b>${drv ? ` · <b>${Math.round(lay / drv * 100)}%</b> of driving` : ''}</dd>
+        <dt>Layover</dt><dd><b>${hmOf(lay)}</b>${drv + lay ? ` · <b>${Math.round(lay / (drv + lay) * 100)}%</b> of service` : ''}</dd>
         <dt>Pay</dt><dd><b>${pay ? (Math.round(pay / mi * 100) / 100).toFixed(2) : '&mdash;'}</b> hr/mi · <b>${pay ? r1(mi / pay) : '&mdash;'}</b> mi/hr</dd>
       </dl>
     </details>`;
