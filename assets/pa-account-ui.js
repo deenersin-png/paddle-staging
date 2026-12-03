@@ -312,23 +312,29 @@ function buildSignedOut(body) {
   div.textContent = 'OR';
   body.appendChild(div);
 
-  const g = el('button', 'pa-google');
-  g.type = 'button';
-  g.innerHTML = googleMark();
-  g.appendChild(document.createTextNode('Continue with Google'));
-  g.addEventListener('click', async () => {
-    clearMsg();
-    g.disabled = true;
-    try {
-      await auth.signInWithGoogle();
-      closeModal();
-    } catch (err) {
-      showMsg(auth.errText(err), 'err');
-    } finally {
-      g.disabled = false;
-    }
+  const list = el('div', 'pa-providers');
+  auth.SIGN_IN_PROVIDERS.forEach(id => {
+    const P = auth.PROVIDERS[id];
+    if (!P) return;
+    const g = el('button', 'pa-google');
+    g.type = 'button';
+    g.innerHTML = providerMark(id);
+    g.appendChild(document.createTextNode('Continue with ' + P.label));
+    g.addEventListener('click', async () => {
+      clearMsg();
+      g.disabled = true;
+      try {
+        await auth.signInWithProvider(id);
+        closeModal();
+      } catch (err) {
+        showMsg(auth.errText(err), 'err');
+      } finally {
+        g.disabled = false;
+      }
+    });
+    list.appendChild(g);
   });
-  body.appendChild(g);
+  body.appendChild(list);
 
   if (mode === 'signin') {
     const row = el('div', 'pa-linkrow');
@@ -469,7 +475,7 @@ function buildDeleteAccount(body) {
     : null;
   if (!needsPw) {
     form.appendChild(el('div', 'pa-hint')).textContent =
-      'A Google window will open so you can confirm it is you.';
+      'A ' + auth.mainProviderLabel() + ' window will open so you can confirm it is you.';
   }
 
   const go = el('button', 'pa-submit pa-submit-danger');
@@ -666,6 +672,29 @@ function depotOptions() {
     ].forEach(([k, l]) => seen.set(k, l));
   }
   return [...seen].map(([key, label]) => ({ key, label }));
+}
+
+// Small brand marks for the sign-in buttons (15 px, plain SVG, no downloads).
+function providerMark(id) {
+  const svg = (inner, vb = '0 0 24 24') =>
+    '<svg width="15" height="15" viewBox="' + vb + '" aria-hidden="true">' + inner + '</svg>';
+  switch (id) {
+    case 'google': return googleMark();
+    case 'microsoft': return svg(
+      '<path fill="#F25022" d="M1 1h10v10H1z"/><path fill="#7FBA00" d="M13 1h10v10H13z"/>'
+      + '<path fill="#00A4EF" d="M1 13h10v10H1z"/><path fill="#FFB900" d="M13 13h10v10H13z"/>');
+    case 'yahoo': return svg(
+      '<rect width="24" height="24" rx="5" fill="#6001D2"/>'
+      + '<path fill="#fff" d="M5 7h3l2 4.6L12.1 7H15l-4 8.6V19H8.8v-3.4zM16.2 7h2.6l-1 7h-2.2zM15.6 15.4h2.2v2.2h-2.2z"/>');
+    case 'facebook': return svg(
+      '<circle cx="12" cy="12" r="12" fill="#1877F2"/>'
+      + '<path fill="#fff" d="M13.4 24v-8.6h2.9l.4-3.4h-3.3V9.9c0-1 .3-1.6 1.7-1.6h1.8V5.2c-.3 0-1.4-.1-2.6-.1-2.6 0-4.3 1.6-4.3 4.4V12H7v3.4h3v8.6z"/>');
+    case 'twitter': return svg(
+      '<path fill="currentColor" d="M17.8 2h3.4l-7.4 8.5L22.5 22h-6.8l-5.3-7-6.1 7H.9l7.9-9.1L.5 2h7l4.8 6.4zm-1.2 18h1.9L6.5 3.9H4.5z"/>');
+    case 'github': return svg(
+      '<path fill="currentColor" d="M12 .5A11.5 11.5 0 0 0 8.4 23c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.4 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/>');
+    default: return '';
+  }
 }
 
 function googleMark() {

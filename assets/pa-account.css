@@ -376,6 +376,7 @@
   background: var(--pa-line);
 }
 
+.pa-providers { display: flex; flex-direction: column; gap: 8px; }
 .pa-google {
   width: 100%;
   display: flex;

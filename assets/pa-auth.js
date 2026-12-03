@@ -16,6 +16,11 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
+  FacebookAuthProvider,
+  GithubAuthProvider,
+  TwitterAuthProvider,
+  OAuthProvider,
+  linkWithCredential,
   updateProfile,
   sendPasswordResetEmail,
   signOut as fbSignOut,
@@ -72,6 +77,7 @@ export async function signUp({ email, password, displayName }) {
 
 export async function signIn({ email, password }) {
   const cred = await signInWithEmailAndPassword(auth, email, password);
+  await attachPending(cred.user);
   return cred.user;
 }
 
@@ -88,10 +94,70 @@ export async function signIn({ email, password }) {
 // which Google OAuth often refuses outright. That is why the email/password
 // form stays visible behind this button rather than being hidden behind a tab.
 export async function signInWithGoogle() {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const cred = await signInWithPopup(auth, provider);
-  return cred.user;
+  return signInWithProvider('google');
+}
+
+// ---- other free sign-in providers --------------------------------------------
+//
+// Every one of these is free in Firebase. Each must ALSO be switched on in
+// Firebase console -> Authentication -> Sign-in method, with an app id/secret
+// made at that company's developer site. Until it is, its button answers
+// auth/operation-not-allowed ("not turned on yet").
+//
+// SIGN_IN_PROVIDERS is the list of buttons shown, in order. Remove an id to
+// hide its button. Not here on purpose: Apple (needs a paid $99/yr Apple
+// developer account) and phone/SMS (Firebase charges per text message).
+export const PROVIDERS = {
+  google:    { label: 'Google',    make: () => { const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return p; }, cls: GoogleAuthProvider },
+  microsoft: { label: 'Microsoft', make: () => { const p = new OAuthProvider('microsoft.com'); p.setCustomParameters({ prompt: 'select_account' }); return p; }, cls: OAuthProvider },
+  yahoo:     { label: 'Yahoo',     make: () => new OAuthProvider('yahoo.com'), cls: OAuthProvider },
+  facebook:  { label: 'Facebook',  make: () => new FacebookAuthProvider(), cls: FacebookAuthProvider },
+  twitter:   { label: 'X',         make: () => new TwitterAuthProvider(), cls: TwitterAuthProvider },
+  github:    { label: 'GitHub',    make: () => new GithubAuthProvider(), cls: GithubAuthProvider }
+};
+export const SIGN_IN_PROVIDERS = ['google', 'microsoft', 'yahoo', 'facebook', 'twitter', 'github'];
+
+// Firebase providerId -> our id ('google.com' -> 'google').
+const BY_FIREBASE_ID = {
+  'google.com': 'google', 'microsoft.com': 'microsoft', 'yahoo.com': 'yahoo',
+  'facebook.com': 'facebook', 'twitter.com': 'twitter', 'github.com': 'github'
+};
+
+// One account per email (Firebase default). Someone who made the account with
+// Google and later taps Microsoft with the same email gets
+// auth/account-exists-with-different-credential. We keep that Microsoft
+// credential and attach it as soon as they sign in the original way, so next
+// time either button works.
+let pending = null;   // { credential, label }
+
+function pendingFromError(id, e) {
+  if (e?.code !== 'auth/account-exists-with-different-credential') return;
+  const P = PROVIDERS[id];
+  let credential = null;
+  try { credential = P.cls.credentialFromError(e); } catch (_) {}
+  if (credential) pending = { credential, label: P.label };
+}
+
+async function attachPending(user) {
+  if (!pending || !user) return;
+  const p = pending; pending = null;
+  try { await linkWithCredential(user, p.credential); } catch (_) { /* best effort */ }
+}
+
+export function pendingLabel() { return pending ? pending.label : ''; }
+
+export async function signInWithProvider(id) {
+  const P = PROVIDERS[id];
+  if (!P) throw Object.assign(new Error('Unknown sign-in.'), { code: 'auth/argument-error' });
+  try {
+    const cred = await signInWithPopup(auth, P.make());
+    await attachPending(cred.user);
+    return cred.user;
+  } catch (e) {
+    pendingFromError(id, e);
+    if (e && !e.providerLabel) e.providerLabel = P.label;
+    throw e;
+  }
 }
 
 export async function resetPassword(email) {
@@ -121,11 +187,17 @@ export async function reauthenticate(password) {
   if (usesPassword()) {
     await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, password || ''));
   } else {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    await reauthenticateWithPopup(u, provider);
+    try { await reauthenticateWithPopup(u, PROVIDERS[mainProvider()].make()); }
+    catch (e) { if (e) e.providerLabel = mainProviderLabel(); throw e; }
   }
 }
+
+/** Our id of the outside account this login uses ('google', 'microsoft', …). */
+export function mainProvider() {
+  const ids = (currentUser?.providerData || []).map(p => BY_FIREBASE_ID[p.providerId]).filter(Boolean);
+  return ids[0] || 'google';
+}
+export function mainProviderLabel() { return PROVIDERS[mainProvider()].label; }
 
 /** Deletes the login itself. Call reauthenticate() first. */
 export async function deleteLogin() {
@@ -147,17 +219,21 @@ const ERRS = {
   'auth/weak-password':           'Password must be at least 6 characters.',
   'auth/too-many-requests':       'Too many attempts. Wait a few minutes and try again.',
   'auth/network-request-failed':  'No connection. Your settings are still saved on this phone.',
-  'auth/popup-blocked':           'Your browser blocked the Google window. Use email and password below.',
-  'auth/popup-closed-by-user':    'Google sign-in was cancelled.',
-  'auth/cancelled-popup-request': 'Google sign-in was cancelled.',
-  'auth/operation-not-allowed':   'That sign-in method is not enabled for this project yet.',
+  'auth/popup-blocked':           'Your browser blocked the {P} window. Use email and password above.',
+  'auth/popup-closed-by-user':    '{P} sign-in was cancelled.',
+  'auth/cancelled-popup-request': '{P} sign-in was cancelled.',
+  'auth/operation-not-allowed':   '{P} sign-in is not turned on yet. Use email or another button.',
+  'auth/account-exists-with-different-credential':
+    'This email already has an account made another way (email and password, or a different button). '
+    + 'Sign in that way once and {P} will work from then on too.',
   'auth/unauthorized-domain':     'This site is not in the Firebase authorized-domains list.',
   'auth/wrong-password':          'That password is not right.',
-  'auth/user-mismatch':           'That is a different Google account. Pick the one you signed in with.',
+  'auth/user-mismatch':           'That is a different {P} account. Pick the one you signed in with.',
   'auth/requires-recent-login':   'For safety, enter your password again and retry.'
 };
 
 export function errText(e) {
   if (!e) return 'Something went wrong.';
-  return ERRS[e.code] || e.message || 'Something went wrong.';
+  const t = ERRS[e.code] || e.message || 'Something went wrong.';
+  return t.replace(/\{P\}/g, e.providerLabel || 'Google');
 }
