@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Privacy - Paddle App</title>
+
+<script src="analytics.js"></script>
+  
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/pa-account.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b4ea2">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--sans:'IBM Plex Sans Condensed',sans-serif;--mono:'IBM Plex Mono',monospace}
+body{background:var(--ink,#f2f5fa);color:var(--text,#17213a);font-family:var(--sans);min-height:100vh}
+header{padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;z-index:200}
+.wrap{max-width:680px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;line-height:1.2;color:var(--bright,#08122b);margin-bottom:10px}
+.by{font-size:17px;line-height:1.5;margin-bottom:18px}
+p{font-size:17px;line-height:1.6;margin-bottom:14px}
+ul{margin:0 0 18px 22px}
+li{font-size:17px;line-height:1.6;margin-bottom:4px}
+.note{border-left:4px solid #c8102e;background:#fff;padding:12px 14px;border-radius:0 6px 6px 0;margin:18px 0}
+a{color:#0b4ea2;font-weight:600}
+.share-h{font-size:21px;line-height:1.25;color:var(--bright,#08122b);margin:26px 0 8px}
+.pas-inline .pas-install{margin-top:0}
+.btn-paddle{display:inline-block;font-family:var(--mono);font-size:12px;font-weight:600;padding:3px 8px;border-radius:4px;background:#0b4ea2;color:#fff}
+</style>
+<link rel="stylesheet" href="assets/pa-theme.css">
+<link rel="stylesheet" href="assets/pa-menu.css">
+<link rel="stylesheet" href="assets/pa-share.css">
+<script src="assets/pa-menu.js" defer></script>
+</head>
+<body>
+
+<header>
+  <div class="hd-left">
+    <div><div class="hd-title">PRIVACY</div></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Privacy Policy</h1>
+  <p class="by">Paddle App, a free unofficial tool for SEPTA operators. Last updated December 3, 2026.</p>
+
+  <h2 class="share-h">You don't need an account</h2>
+  <p>Paddles, Live, Trip Sheets and the other tools work without signing in. Without an account, your choices (depot, route, picking) are kept only on your phone.</p>
+
+  <h2 class="share-h">What we keep if you sign in</h2>
+  <ul>
+    <li>Your email address and name, from email sign-up or from the account you sign in with (Google, Microsoft, Yahoo, Facebook, X or GitHub). We do not get your password for those accounts, your posts, friends or contacts.</li>
+    <li>What you enter in the app: depot, driver type, runs, weekly hours, vacation weeks, alert settings and swap board posts.</li>
+    <li>If you turn on phone alerts, a code that lets us send alerts to that phone.</li>
+    <li>If you share a phone number or email on a swap board offer, the operator who posted that offer can see it.</li>
+  </ul>
+  <p>This is stored in Google Firebase. We use it only to run the app. We do not sell it, share it with SEPTA or advertisers, or use it for ads.</p>
+
+  <h2 class="share-h">Visit counts</h2>
+  <p>We use Google Analytics to count visits and see which pages are used. It does not see what you enter in your account.</p>
+
+  <h2 id="delete" class="share-h">Delete your data</h2>
+  <p>You can delete your account and everything stored with it yourself, at any time:</p>
+  <ul>
+    <li>Open the app and tap the menu, then <b>Account</b>.</li>
+    <li>Tap <b>Delete my account</b> and confirm.</li>
+  </ul>
+  <p>This removes your login, runs, weekly hours, vacation, phone alerts and swap board posts right away. It cannot be undone.</p>
+  <p>If you signed in with Facebook, you can also remove Paddle App in Facebook under Settings &rarr; Apps and Websites. To ask us to delete your data instead, email <a href="mailto:dersin@septa.org">dersin@septa.org</a> from your account's email address and we will delete it within 30 days.</p>
+
+  <h2 class="share-h">Contact</h2>
+  <p>Questions: Deen Ersin, <a href="mailto:dersin@septa.org">dersin@septa.org</a>.</p>
+</main>
+
+<script type="module" src="assets/pa-account-ui.js"></script>
+</body>
+</html>
