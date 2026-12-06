@@ -115,7 +115,7 @@ export const PROVIDERS = {
   twitter:   { label: 'X',         make: () => new TwitterAuthProvider(), cls: TwitterAuthProvider },
   github:    { label: 'GitHub',    make: () => new GithubAuthProvider(), cls: GithubAuthProvider }
 };
-export const SIGN_IN_PROVIDERS = ['google', 'microsoft', 'yahoo', 'facebook', 'twitter', 'github'];
+export const SIGN_IN_PROVIDERS = ['google', 'microsoft', 'yahoo'];
 
 // Firebase providerId -> our id ('google.com' -> 'google').
 const BY_FIREBASE_ID = {
