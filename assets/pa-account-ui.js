@@ -729,6 +729,12 @@ function mount() {
   // until they click.
   let was = false;
   try { was = localStorage.getItem(SIGNED_IN_FLAG) === '1'; } catch (_) {}
+
+  // Ad and shared links: home.html?signin=1 (or #signin) opens the sign-in /
+  // create-account window straight away for someone not signed in yet.
+  let wantSignIn = false;
+  try { wantSignIn = new URLSearchParams(location.search).has('signin') || location.hash === '#signin'; } catch (_) {}
+  if (wantSignIn && !was) openAccount(slot.querySelector('.pa-btn'));
   if (was) {
     const b = slot.querySelector('.pa-btn');
     if (b) b.classList.add('pa-loading');
