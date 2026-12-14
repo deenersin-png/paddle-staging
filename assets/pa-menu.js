@@ -120,7 +120,7 @@
       '<button type="button" class="pam-act" data-pa-share="qr">' + SV +
         '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' +
         '<path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>' +
-        '<span>Show QR code</span></button>' +
+        '<span>Install App / QR Code</span></button>' +
       '<button type="button" class="pam-act" data-pa-share="install" hidden>' + SV +
         '<path d="M12 3v12M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>' +
         '<span>Install app</span></button>' +
