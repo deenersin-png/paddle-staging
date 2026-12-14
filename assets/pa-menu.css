@@ -45,6 +45,9 @@
 .pam-drawer a:active { background: #e6ecf6; }
 .pam-drawer a.on { background: #e6ecf6; border-left-color: #c8102e; color: #0b4ea2; font-weight: 600; }
 .pam-drawer a .ext { font-size: 13px; color: #56627a; }
+/* Paddle App on Facebook: Facebook logo before the name. */
+.pam-fb-l { display: flex; align-items: center; gap: 10px; }
+.pam-fb-ico { width: 24px; height: 24px; flex: 0 0 24px; }
 .pam-acct { margin-top: auto; border-top: 1px solid #d5dce8; padding: 8px 0 0; }
 .pam-acct-btn {
   display: flex; align-items: center; gap: 12px; width: 100%;

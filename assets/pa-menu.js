@@ -33,40 +33,31 @@
     ['Trip Sheets', 'block-tracker.html?view=all'],
     ['Pull Outs & Pull Ins', 'pullouts.html'],
     ['Relief Runs', 'holdowner-fall-2026.html'],
-    ['Allegheny Relief Runs', 'holdowner-fall-2026.html?district=allegheny', 'new'],
     ['Detours',    'detours.html'],
     ['Alternates', 'index.html?alt=1'],
     ['Older Picks', 'index.html?pick=older'],
     ['Holidays',   'holidays.html'],
+    ['Paddle App on Facebook', 'https://www.facebook.com/profile.php?id=61597300835523', '', 'fb'],
     ['About',      'about.html']
   ];
+  // Facebook "f" logo for the Facebook link.
+  var FB_ICON = '<svg class="pam-fb-ico" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="12" fill="#1877f2"/>' +
+    '<path fill="#fff" d="M15.1 12.9l.4-2.8h-2.7V8.3c0-.8.4-1.5 1.6-1.5h1.2V4.4s-1.1-.2-2.2-.2c-2.2 0-3.7 1.4-3.7 3.8v2.1H7.3v2.8h2.4V24h3.1V12.9z"/></svg>';
   // The pick the app is on, shown under "Paddle App". A page can name another
   // one with <html data-pa-pick="..."> (+ data-pa-pick-old for an older pick)
   // and a 'pa:pick' event when it changes. Otherwise it is the current pick
   // from the pick sheet (assets/pa-picks.js, loaded here if the page has not).
+  // Upcoming picks (Spring 2027 ...) get no menu link: reach them from Paddles.
   var CURRENT_PICK = '';
-  // The picks after the current one: each gets its own menu link, above
-  // Older Picks, named as in the pick sheet ("Spring 2027").
-  var UPCOMING = [];
-  function showUpcoming() {
-    var box = document.getElementById('pam-upcoming');
-    if (!box) return;
-    box.innerHTML = UPCOMING.map(function (p) {
-      var href = 'index.html?pick=' + p.id;
-      return '<a href="' + esc(href) + '"' + (href === here ? ' class="on" aria-current="page"' : '') + '>'
-        + esc(p.label) + '<span class="pam-new">upcoming</span></a>';
-    }).join('');
-  }
   (function () {
     function fromPicks() {
       var P = window.PaPicks;
       var c = P.cached();
-      if (c) { CURRENT_PICK = P.current(c).label; UPCOMING = P.upcoming(c); }
+      if (c) CURRENT_PICK = P.current(c).label;
       P.load().then(function (picks) {
         CURRENT_PICK = P.current(picks).label;
-        UPCOMING = P.upcoming(picks);
         window.dispatchEvent(new CustomEvent('pa:pick'));
-        showUpcoming();
       }, function () {});
     }
     if (window.PaPicks) return fromPicks();
@@ -109,8 +100,12 @@
       '<button class="pam-x" type="button" aria-label="Close menu" data-pam="close">&times;</button></div>' +
       '';
     APP.forEach(function (it) {
-      if (it[1] === 'index.html?pick=older') html += '<div id="pam-upcoming" style="display:contents"></div>';
-      html += '<a href="' + esc(it[1]) + '"' + (it[1] === here ? ' class="on" aria-current="page"' : '') + '>' + esc(it[0]) + (it[2] ? '<span class="pam-new">' + esc(it[2]) + '</span>' : '') + '</a>';
+      if (it[3] === 'fb') {
+        html += '<a class="pam-fb" href="' + esc(it[1]) + '" target="_blank" rel="noopener">' +
+          '<span class="pam-fb-l">' + FB_ICON + esc(it[0]) + '</span><span class="ext" aria-hidden="true">&#8599;</span></a>';
+        return;
+      }
+      html +='<a href="' + esc(it[1]) + '"' + (it[1] === here ? ' class="on" aria-current="page"' : '') + '>' + esc(it[0]) + (it[2] ? '<span class="pam-new">' + esc(it[2]) + '</span>' : '') + '</a>';
     });
     SITE.forEach(function (it) {
       html += '<a href="' + esc(it[1]) + '" target="_blank" rel="noopener">' + esc(it[0]) + '<span class="ext" aria-hidden="true">&#8599;</span></a>';
@@ -145,7 +140,6 @@
 
   function init() {
     var root = build();
-    showUpcoming();
     var drawer = root.querySelector('.pam-drawer');
 
     var btn = document.createElement('button');
