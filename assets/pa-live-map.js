@@ -14,7 +14,8 @@
 
 import { loadLeaflet, TILES, TILES_ATTR } from './pa-lf-view.js';
 import { loadShapes } from './pa-lf-feed.js';
-import { dirOf } from './pa-lf.js';
+import { dirOf, project } from './pa-lf.js';
+import { keepOrder } from './pa-live-order.js';
 
 const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f' };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,8 +60,9 @@ function markerOf(it, line, shapes) {
   if (isFinite(lat) && isFinite(lng) && lat && lng) ll = [lat, lng];
   else if (it.cls === 'lay' || it.cls === 'from') { ll = stopNamed(shapes, it.layStop) || (line && line.pts[0]); est = true; }
   else if ((it.cls === 'gray' || it.cls === 'black') && line && it.s != null && it.e != null && it.e > it.s) {
-    // Not on the feed: where the timetable says it should be.
-    const f = Math.max(0, Math.min(1, (it.nowMin - it.s) / (it.e - it.s)));
+    // Not on the feed: where the timetable says it should be (kept in
+    // number order behind the bus ahead: it._f, see draw()).
+    const f = it._f != null ? it._f : Math.max(0, Math.min(1, (it.nowMin - it.s) / (it.e - it.s)));
     ll = pointAt(line, f * line.len); est = true;
   }
   if (!ll) return null;
@@ -135,8 +137,25 @@ export function createLiveMap() {
     // would cover another moves up a row (layover buses at one terminal stack).
     marks = [];
     let missing = 0;
-    for (const it of items) {
-      const m = markerOf({ ...it, nowMin }, line, shapes);
+    // Black / gray buses: timetable spot, but never ahead of the bus numbered
+    // before them nor behind the next live one (pa-live-order.js).
+    const toDraw = items.map(it => ({ ...it, nowMin }));
+    if (line && line.len) {
+      keepOrder(toDraw.map(it => {
+        const lat = parseFloat(it.lat), lng = parseFloat(it.lng);
+        if (isFinite(lat) && isFinite(lng) && lat && lng) {
+          const pr = project(line, lat, lng);
+          return pr ? { seq: it.seq || it.nth, p: pr.d / line.len, timed: false } : null;
+        }
+        if ((it.cls === 'gray' || it.cls === 'black') && it.s != null && it.e != null && it.e > it.s) {
+          const o = { seq: it.seq || it.nth, p: Math.max(0, Math.min(1, (nowMin - it.s) / (it.e - it.s))), timed: true, it };
+          return o;
+        }
+        return null;
+      })).forEach(o => { if (o && o.timed) o.it._f = o.p; });
+    }
+    for (const it of toDraw) {
+      const m = markerOf(it, line, shapes);
       if (m) marks.push(m); else missing++;
     }
     marks.sort((a, b) => a.est - b.est);

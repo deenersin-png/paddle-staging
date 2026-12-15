@@ -3704,7 +3704,7 @@ function drawLiveMap(dir) {
     m.attach(slot);
     const nowMin = serviceNowMin();
     m.update({ route: state.route, dir, nowMin, items: lastLiveItems.map(it => ({
-      nth: it.nth, blk: it.blk, s: it.s, e: it.e, lat: it.lat, lng: it.lng,
+      nth: it.nth, seq: it.seq, blk: it.blk, s: it.s, e: it.e, lat: it.lat, lng: it.lng,
       cls: it.from ? 'from' : it.layover ? 'lay' : (it.tagCls || 'green'),
       layStop: it.from ? firstStopAt(it.blk, it.s) : it.layover ? layoverStop(it.blk, it.s) : '',
       title: (it.vid && it.vid !== '0' ? 'Bus ' + it.vid + ' · ' : '') + 'Block ' + it.blk +
