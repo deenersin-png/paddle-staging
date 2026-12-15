@@ -139,14 +139,8 @@ a{color:#0b4ea2;font-weight:600}
         <select id="rp-day" name="day">
           <option value="">Choose...</option>
           <option>Weekday</option>
-          <option>Monday</option>
-          <option>Tuesday</option>
-          <option>Wednesday</option>
-          <option>Thursday</option>
-          <option>Friday</option>
           <option>Saturday</option>
           <option>Sunday</option>
-          <option>Holiday</option>
         </select>
       </div>
       <div class="rp-row">
@@ -205,8 +199,9 @@ a{color:#0b4ea2;font-weight:600}
   var depotSel = document.getElementById('rp-depot');
   var runIn = document.getElementById('rp-run');
 
-  // Today's weekday by default.
-  day.value = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
+  // Today's schedule day by default.
+  var wd = new Date().getDay();
+  day.value = wd === 0 ? 'Sunday' : wd === 6 ? 'Saturday' : 'Weekday';
 
   // The depot the app already uses on Paddles / Live / Trip Sheets (bt_depot).
   (function () {
