@@ -2167,6 +2167,50 @@ function fetchTVOnce(route) {
   });
 }
 
+// SEPTA's feed sometimes lists one bus twice on its block: the trip it is
+// really on (running late) AND its next trip, at the same GPS spot, "0 min
+// late" (route 52, 2026-12-15 9:19 AM: bus 3640 / block 9509 on the 8:33 SB
+// trip +40 and on the 9:07 NB trip; bus 3043 / 9508 the same). The earlier
+// trip is the real one and stays live. The later one is taken out of the
+// live list (one card per block everywhere else) and kept here, so the
+// Live pages can show it as a gray scheduled-only trip in its timetable slot
+// (liveDirItems) while its scheduled time has started.
+let feedDoubles = new Map();   // block → [{ s, e, dir, vid, realS, realLate }]
+function dropFeedDoubles(live) {
+  feedDoubles = new Map();
+  if (!Array.isArray(live)) return live;
+  const groups = new Map();
+  for (const b of live) {
+    const v = String(b.VehicleID || '').trim(), blk = String(b.BlockID || '');
+    if (!v || v === '0' || !blk) continue;
+    const k = v + '|' + blk;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const drop = new Set();
+  for (const [, list] of groups) {
+    if (list.length < 2) continue;
+    const trips = sched.blockTrips.get(String(list[0].BlockID)) || [];
+    const at = b => {
+      const t = b.trip != null ? trips.find(x => String(x.trip_id) === String(b.trip)) : null;
+      return t ? { s: timeStrToMin(t.start), e: timeStrToMin(t.end) } : null;
+    };
+    // Earliest trip first; no timetable match → the latest-running entry.
+    const ranked = list.map(b => ({ b, t: at(b) })).sort((x, y) =>
+      (x.t && y.t) ? x.t.s - y.t.s : x.t ? -1 : y.t ? 1 : (parseInt(y.b.late) || 0) - (parseInt(x.b.late) || 0));
+    const real = ranked[0];
+    for (const o of ranked.slice(1)) {
+      drop.add(o.b);
+      if (!o.t || o.t.s == null || o.t.e == null) continue;
+      const blk = String(o.b.BlockID);
+      if (!feedDoubles.has(blk)) feedDoubles.set(blk, []);
+      feedDoubles.get(blk).push({ s: o.t.s, e: o.t.e, dir: canonDir(o.b.Direction), vid: String(o.b.VehicleID).trim(),
+                                  realS: real.t ? real.t.s : null, realLate: parseInt(real.b.late) || 0 });
+    }
+  }
+  return drop.size ? live.filter(b => !drop.has(b)) : live;
+}
+
 async function fetchTV(route) {
   const aliases = getAliases(route);
   let lastErr = null;
@@ -3296,7 +3340,7 @@ function allTripsCardHtml(it, anim, idx) {
                : '<span class="at-dir' + (it.cur ? ' cur' : '') + '">' + it.left + ' ' + esc(dirShort(it.dir)) + '</span>';
   const vRaw = it.vid != null ? String(it.vid) : lv ? String(lv.VehicleID || '').trim() : '';
   const vid = (vRaw && vRaw !== '0' ? vRaw : '') || knownVehicleFor(it.blk);
-  const tip = it.ghost && vid ? ghostBusTip(it.blk, vid) : '';
+  const tip = it.dblTip || (it.ghost && vid ? ghostBusTip(it.blk, vid) : '');
   h += vid ? '<span class="at-bus' + (tip ? ' has-tip" tabindex="0" data-tip="' + esc(tip) : '') + '">' + ICONS.bus + ' ' + esc(vid) + '</span>'
            : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>';
   // Block tag: this trip's route / the block ("21/9605").
@@ -3524,6 +3568,20 @@ function liveDirItems(dir) {
     if (from) it.from = from;
     if (isLay || waiting) { it.layover = true; layover.push(it); } else running.push(it);
   }
+  // A trip SEPTA's feed listed for a bus that is really still on an earlier
+  // trip (dropFeedDoubles): gray, in its timetable slot, once its scheduled
+  // time has started - no live position, no colour.
+  for (const [blk, list] of feedDoubles) {
+    for (const d of list) {
+      if (d.dir !== dir || !(d.s <= nowMin && nowMin < d.e) || isPhantomTrip(blk, d.s)) continue;
+      if (running.some(x => x.blk === blk && x.s === d.s) || layover.some(x => x.blk === blk && x.s === d.s)) continue;
+      running.push({ blk, s: d.s, e: d.e, dir, nth: tripNum(blk, d.s), liveView: true,
+                     left: tripsLeftFrom(blk, dir, d.s), cur: false, inService: false, live: null,
+                     vid: d.vid, pos: 0, ghost: true, mine: !show || show.has(blk), lat: null, lng: null,
+                     dblTip: 'Bus ' + d.vid + ' is still on its ' + (d.realS != null ? fmtClock(d.realS) + ' ' : '') + 'trip' +
+                             (d.realLate > 0 ? ' (+' + d.realLate + 'm late)' : '') + ' · this trip ' + fmtClock(d.s) + ' – ' + fmtClock(d.e) + ' not started' });
+    }
+  }
   // Leader / follower colours among the buses actually online.
   const online = running.filter(x => !x.ghost && x.nth).sort((a, b) => a.nth - b.nth);
   running.forEach(x => {
@@ -3602,6 +3660,8 @@ function bothTip(it) {
   } else if (it.live && it.live.next_stop_name) {
     const late = parseInt(it.live.late) || 0;
     parts.push('➜ ' + it.live.next_stop_name, it.live._notTracking ? 'not tracking' : late === 0 ? 'on time' : late < 0 ? Math.abs(late) + 'm early' : '+' + late + 'm late');
+  } else if (it.dblTip) {
+    parts.push(it.dblTip.replace(/^Bus \S+ is/, 'bus is'));
   } else if (it.ghost) {
     parts.push('not on the live feed', fmtClock(it.s) + ' – ' + fmtClock(it.e));
   }
@@ -4315,7 +4375,7 @@ async function tick() {
   refreshScrollY = window.scrollY;   // see setContent: a refresh stays put
   setStatus('syncing');
   try {
-    const [live] = await Promise.all([fetchTV(state.route), refreshPairs()]);
+    const live = dropFeedDoubles((await Promise.all([fetchTV(state.route), refreshPairs()]))[0]);
     if (state.bus) {
       // Following a searched bus: if the all-routes feed just saw it on
       // another route (its block moved on, e.g. 21 → 65), go there.
@@ -4911,7 +4971,7 @@ async function loadRoute(route) {
     if (state.route !== route) { ticking = false; return; } // left this route meanwhile
     if (tvRes.status === 'rejected') throw tvRes.reason;
 
-    const live = tvRes.value;
+    const live = dropFeedDoubles(tvRes.value);
     updateCache(live, state.route);
     renderMain(annotateOvertake(annotateLayovers(mergeScheduledBlocks(mergeServerRecovery(mergeLiveAndCache(live, state.route)), live))), state.route);
     state.lastUpdate = new Date();
