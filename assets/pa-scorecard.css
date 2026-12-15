@@ -24,6 +24,7 @@
 .at-nth.red{background:#c8102e;border-color:#c8102e}
 .at-nth.yellow{background:#f2b705;border-color:#f2b705;color:#1a1300}
 .at-nth.gray{background:#8a909f;border-color:#8a909f}
+.at-nth.black{background:#1b1b1f;border-color:#1b1b1f;color:#fff}
 .at-nth.lay{background:#6a3fc1;border-color:#6a3fc1}
 /* In from another route (done on 21, next trip on 38): blue. */
 .at-nth.from{background:#1565c0;border-color:#1565c0}

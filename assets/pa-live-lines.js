@@ -2,7 +2,8 @@
 // Paddle App — Live "both directions" page: two vertical lines next to each
 // other, one per direction, with every bus tag of the EB / WB pages placed
 // along its line (same tags, same colours: green / red / yellow by leader-
-// follower order, gray for a bus that should be out but isn't on the feed,
+// follower order, gray for a bus that should be out but isn't on the feed
+// (black when a bus logged in on the block but is off the feed now),
 // purple on layover with the countdown to its next trip), each with its block
 // number; the tag's # is 1, 2, 3… in trip sheet order (seq: earliest trip = 1,
 // renumbered as buses finish), not the trip sheet number. Tap a tag for run,
@@ -28,7 +29,7 @@ export { loadShapes } from './pa-lf-feed.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const normName = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
-const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f' };
+const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f' };
 const clamp01 = x => Math.max(0, Math.min(1, x));
 
 const PILL_H = 24;   // px, one row of a tag

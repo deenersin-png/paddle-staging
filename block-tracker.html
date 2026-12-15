@@ -2171,13 +2171,9 @@ function fetchTVOnce(route) {
 // really on (running late) AND its next trip, at the same GPS spot, "0 min
 // late" (route 52, 2026-12-15 9:19 AM: bus 3640 / block 9509 on the 8:33 SB
 // trip +40 and on the 9:07 NB trip; bus 3043 / 9508 the same). The earlier
-// trip is the real one and stays live. The later one is taken out of the
-// live list (one card per block everywhere else) and kept here, so the
-// Live pages can show it as a gray scheduled-only trip in its timetable slot
-// (liveDirItems) while its scheduled time has started.
-let feedDoubles = new Map();   // block → [{ s, e, dir, vid, realS, realLate }]
+// trip is the real one and stays live; the later one is dropped. A bus or
+// block is never shown twice (user 2026-12-15): once, where it is now.
 function dropFeedDoubles(live) {
-  feedDoubles = new Map();
   if (!Array.isArray(live)) return live;
   const groups = new Map();
   for (const b of live) {
@@ -2198,15 +2194,7 @@ function dropFeedDoubles(live) {
     // Earliest trip first; no timetable match → the latest-running entry.
     const ranked = list.map(b => ({ b, t: at(b) })).sort((x, y) =>
       (x.t && y.t) ? x.t.s - y.t.s : x.t ? -1 : y.t ? 1 : (parseInt(y.b.late) || 0) - (parseInt(x.b.late) || 0));
-    const real = ranked[0];
-    for (const o of ranked.slice(1)) {
-      drop.add(o.b);
-      if (!o.t || o.t.s == null || o.t.e == null) continue;
-      const blk = String(o.b.BlockID);
-      if (!feedDoubles.has(blk)) feedDoubles.set(blk, []);
-      feedDoubles.get(blk).push({ s: o.t.s, e: o.t.e, dir: canonDir(o.b.Direction), vid: String(o.b.VehicleID).trim(),
-                                  realS: real.t ? real.t.s : null, realLate: parseInt(real.b.late) || 0 });
-    }
+    for (const o of ranked.slice(1)) drop.add(o.b);
   }
   return drop.size ? live.filter(b => !drop.has(b)) : live;
 }
@@ -3340,7 +3328,7 @@ function allTripsCardHtml(it, anim, idx) {
                : '<span class="at-dir' + (it.cur ? ' cur' : '') + '">' + it.left + ' ' + esc(dirShort(it.dir)) + '</span>';
   const vRaw = it.vid != null ? String(it.vid) : lv ? String(lv.VehicleID || '').trim() : '';
   const vid = (vRaw && vRaw !== '0' ? vRaw : '') || knownVehicleFor(it.blk);
-  const tip = it.dblTip || (it.ghost && vid ? ghostBusTip(it.blk, vid) : '');
+  const tip = it.ghost && vid ? ghostBusTip(it.blk, vid) : '';
   h += vid ? '<span class="at-bus' + (tip ? ' has-tip" tabindex="0" data-tip="' + esc(tip) : '') + '">' + ICONS.bus + ' ' + esc(vid) + '</span>'
            : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>';
   // Block tag: this trip's route / the block ("21/9605").
@@ -3538,8 +3526,18 @@ function liveDirItems(dir) {
   const nowMin = serviceNowMin();
   const show = (state.bus || state.block) ? new Set(lastCards.map(b => String(b.BlockID || ''))) : null;
   const running = [], layover = [];
+  // One bus / block shows ONCE on the Live pages, in one direction only:
+  // the card with the best data wins (live on a trip > at the terminal >
+  // timetable only).
+  const rank = b => !b._scheduledOnly && !b._isLayover ? 3 : !b._scheduledOnly ? 2 : 1;
+  const best = new Map();
+  for (const b of lastRouteCards) {
+    const k = String(b.BlockID || ''), had = best.get(k);
+    if (!had || rank(b) > rank(had)) best.set(k, b);
+  }
   for (const b of lastRouteCards) {
     const blk = String(b.BlockID || '');
+    if (best.get(blk) !== b) continue;
     const isLive = !b._scheduledOnly && !b._isLayover;
     const isGhost = b._scheduledOnly && b._schedState === 'in_service_expected';
     let isLay = b._scheduledOnly && b._schedState === 'layover_expected';
@@ -3568,24 +3566,12 @@ function liveDirItems(dir) {
     if (from) it.from = from;
     if (isLay || waiting) { it.layover = true; layover.push(it); } else running.push(it);
   }
-  // A trip SEPTA's feed listed for a bus that is really still on an earlier
-  // trip (dropFeedDoubles): gray, in its timetable slot, once its scheduled
-  // time has started - no live position, no colour.
-  for (const [blk, list] of feedDoubles) {
-    for (const d of list) {
-      if (d.dir !== dir || !(d.s <= nowMin && nowMin < d.e) || isPhantomTrip(blk, d.s)) continue;
-      if (running.some(x => x.blk === blk && x.s === d.s) || layover.some(x => x.blk === blk && x.s === d.s)) continue;
-      running.push({ blk, s: d.s, e: d.e, dir, nth: tripNum(blk, d.s), liveView: true,
-                     left: tripsLeftFrom(blk, dir, d.s), cur: false, inService: false, live: null,
-                     vid: d.vid, pos: 0, ghost: true, mine: !show || show.has(blk), lat: null, lng: null,
-                     dblTip: 'Bus ' + d.vid + ' is still on its ' + (d.realS != null ? fmtClock(d.realS) + ' ' : '') + 'trip' +
-                             (d.realLate > 0 ? ' (+' + d.realLate + 'm late)' : '') + ' · this trip ' + fmtClock(d.s) + ' – ' + fmtClock(d.e) + ' not started' });
-    }
-  }
   // Leader / follower colours among the buses actually online.
   const online = running.filter(x => !x.ghost && x.nth).sort((a, b) => a.nth - b.nth);
   running.forEach(x => {
-    if (x.ghost) { x.tagCls = 'gray'; return; }
+    // Not on the live feed: black when a bus logged in on the block (we
+    // know its number), gray when no bus has been seen on it.
+    if (x.ghost) { x.tagCls = x.vid && x.vid !== '0' ? 'black' : 'gray'; return; }
     const i = online.indexOf(x);
     const leader = i > 0 ? online[i - 1] : null, follower = i >= 0 && i < online.length - 1 ? online[i + 1] : null;
     x.tagCls = follower && follower.pos > x.pos ? 'red' : leader && x.pos > leader.pos ? 'yellow' : 'green';
@@ -3660,10 +3646,8 @@ function bothTip(it) {
   } else if (it.live && it.live.next_stop_name) {
     const late = parseInt(it.live.late) || 0;
     parts.push('➜ ' + it.live.next_stop_name, it.live._notTracking ? 'not tracking' : late === 0 ? 'on time' : late < 0 ? Math.abs(late) + 'm early' : '+' + late + 'm late');
-  } else if (it.dblTip) {
-    parts.push(it.dblTip.replace(/^Bus \S+ is/, 'bus is'));
   } else if (it.ghost) {
-    parts.push('not on the live feed', fmtClock(it.s) + ' – ' + fmtClock(it.e));
+    parts.push(vRaw ? 'logged in, not on the live feed now' : 'not on the live feed', 'timetable ' + fmtClock(it.s) + ' – ' + fmtClock(it.e));
   }
   return parts.join(' · ');
 }
