@@ -3260,6 +3260,13 @@ function allTripsCardHtml(it, anim, idx) {
   h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
   h += '<div class="prc-head-bottom"><span class="at-time">' + tag + fmtClock(it.s) + ' – ' + fmtClock(it.e) + '</span>' +
        '<div class="prc-routes">' + routes + '</div></div></div>';
+  // Trip Sheets (and any "Run N only" sheet): where the trip starts, under
+  // its times - "From 50th St & Woodland Av". Not on layover cards (the
+  // anchor line already says where the bus is).
+  if ((ALL_TRIPS_PAGE || view.run) && !it.layover) {
+    const startAt = firstStopAt(it.blk, it.s);
+    if (startAt) h += '<div class="at-start"><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
+  }
   // Third line: where the bus is now — only while it is live.
   const lv = it.live;
   if (lv && lv.next_stop_name) {
