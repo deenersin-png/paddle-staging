@@ -75,7 +75,7 @@ a{color:#0b4ea2;font-weight:600}
   <h2>What helps me find it fast</h2>
   <ul>
     <li>Which page you were on (Paddles, Live, My Run, Trip Sheets...)</li>
-    <li>The run, block or route number</li>
+    <li>Your depot and the run, block or route number</li>
     <li>The day it happened</li>
     <li>What the app showed, and what is actually right</li>
   </ul>
@@ -114,14 +114,50 @@ a{color:#0b4ea2;font-weight:600}
         </select>
       </div>
       <div class="rp-row">
-        <label for="rp-day">Day <span class="rp-opt">(optional)</span></label>
-        <input type="date" id="rp-day" name="day">
+        <label for="rp-depot">Depot</label>
+        <select id="rp-depot" name="depot">
+          <option value="">Choose...</option>
+          <option>Callowhill Bus</option>
+          <option>Callowhill Rail</option>
+          <option>Allegheny</option>
+          <option>Victory</option>
+          <option>Frontier</option>
+          <option>Southern</option>
+          <option>Elmwood</option>
+          <option>Comly</option>
+          <option>Frankford Bus</option>
+          <option>Frankford Rail</option>
+          <option>Midvale</option>
+          <option>Not sure / all</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="rp-two">
+      <div class="rp-row">
+        <label for="rp-day">Day</label>
+        <select id="rp-day" name="day">
+          <option value="">Choose...</option>
+          <option>Weekday</option>
+          <option>Monday</option>
+          <option>Tuesday</option>
+          <option>Wednesday</option>
+          <option>Thursday</option>
+          <option>Friday</option>
+          <option>Saturday</option>
+          <option>Sunday</option>
+          <option>Holiday</option>
+        </select>
+      </div>
+      <div class="rp-row">
+        <label for="rp-run">Run #</label>
+        <input type="text" id="rp-run" name="run" inputmode="numeric" placeholder="e.g. 412" autocomplete="off">
       </div>
     </div>
 
     <div class="rp-row">
-      <label for="rp-what">Run / Block / Route <span class="rp-opt">(optional)</span></label>
-      <input type="text" id="rp-what" name="what" placeholder="e.g. Run 412, Block 2105, Route 21" autocomplete="off">
+      <label for="rp-what">Block / Route <span class="rp-opt">(optional)</span></label>
+      <input type="text" id="rp-what" name="what" placeholder="e.g. Block 2105, Route 21" autocomplete="off">
     </div>
 
     <div class="rp-row">
@@ -140,11 +176,11 @@ a{color:#0b4ea2;font-weight:600}
 
   <div class="rp-done" id="rp-done">
     <p><b>Thank you!</b> Your email app should open with the report ready. Just press Send.</p>
-    <p style="margin-bottom:6px">If no email app opened, copy the report and send it to <a href="mailto:dersin@septa.org">dersin@septa.org</a>, or post it on Facebook.</p>
+    <p style="margin-bottom:6px">If no email app opened, copy the report and send it to <a href="mailto:buspaddleapp@gmail.com">buspaddleapp@gmail.com</a>, or post it on Facebook.</p>
     <button type="button" class="rp-copy" id="rp-copy">Copy report</button>
   </div>
 
-  <p style="margin-top:22px">You can also reach me by email at <a href="mailto:dersin@septa.org">dersin@septa.org</a> or on
+  <p style="margin-top:22px">You can also reach me by email at <a href="mailto:buspaddleapp@gmail.com">buspaddleapp@gmail.com</a> or on
     <a class="rp-fb" href="https://www.facebook.com/profile.php?id=61597007767548" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877f2"/><path fill="#fff" d="M15.1 12.9l.4-2.8h-2.7V8.3c0-.8.4-1.5 1.6-1.5h1.2V4.4s-1.1-.2-2.2-.2c-2.2 0-3.7 1.4-3.7 3.8v2.1H7.3v2.8h2.4V24h3.1V12.9z"/></svg>Paddle App on Facebook</a>.</p>
 
   <p class="note">Paddle App is unofficial and not affiliated with SEPTA. Always confirm your run against the official SEPTA files.</p>
@@ -153,7 +189,7 @@ a{color:#0b4ea2;font-weight:600}
 <script>
 (function () {
   'use strict';
-  var TO = 'dersin@septa.org';
+  var TO = 'buspaddleapp@gmail.com';
   var form = document.getElementById('rp-form');
   var pageSel = document.getElementById('rp-page');
   var msg = document.getElementById('rp-msg');
@@ -166,9 +202,24 @@ a{color:#0b4ea2;font-weight:600}
     try { if (typeof window.gtag === 'function') window.gtag('event', name, params || {}); } catch (_) {}
   }
 
-  // Today's date by default (local time).
-  var d = new Date();
-  day.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  var depotSel = document.getElementById('rp-depot');
+  var runIn = document.getElementById('rp-run');
+
+  // Today's weekday by default.
+  day.value = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
+
+  // The depot the app already uses on Paddles / Live / Trip Sheets (bt_depot).
+  (function () {
+    var saved = '';
+    try { saved = localStorage.getItem('bt_depot') || ''; } catch (_) {}
+    var norm = function (s) { return String(s).toLowerCase().replace(/[^a-z]/g, ''); };
+    var n = norm(saved);
+    if (!n) return;
+    var opts = [].slice.call(depotSel.options, 1, -1), hit = null;
+    opts.forEach(function (o) { if (!hit && norm(o.text) === n) hit = o; });
+    opts.forEach(function (o) { if (!hit && (norm(o.text).indexOf(n) === 0 || n.indexOf(norm(o.text)) === 0)) hit = o; });
+    if (hit) depotSel.value = hit.text;
+  })();
 
   // Pre-pick the page the person came from (menu link on that page).
   var from = '';
@@ -198,8 +249,10 @@ a{color:#0b4ea2;font-weight:600}
     var lines = [
       'Type: ' + kind,
       'Page: ' + (pageSel.value || '-'),
+      'Depot: ' + (depotSel.value || '-'),
       'Day: ' + (day.value || '-'),
-      'Run / Block / Route: ' + (document.getElementById('rp-what').value.trim() || '-'),
+      'Run #: ' + (runIn.value.trim() || '-'),
+      'Block / Route: ' + (document.getElementById('rp-what').value.trim() || '-'),
       '',
       msg.value.trim(),
       '',
@@ -216,7 +269,8 @@ a{color:#0b4ea2;font-weight:600}
     if (!msg.value.trim()) { err.classList.add('on'); msg.focus(); return; }
     var b = buildText();
     lastText = b.text;
-    var subject = 'Paddle App ' + b.kind.toLowerCase() + (pageSel.value ? ' - ' + pageSel.value : '');
+    var subject = 'Paddle App ' + b.kind.toLowerCase() + (pageSel.value ? ' - ' + pageSel.value : '') +
+      (depotSel.value ? ' - ' + depotSel.value : '') + (runIn.value.trim() ? ' - Run ' + runIn.value.trim() : '');
     track('report_send', { kind: b.kind, page: pageSel.value || 'none' });
     done.classList.add('on');
     location.href = 'mailto:' + TO + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(b.text);
