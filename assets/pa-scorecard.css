@@ -23,11 +23,20 @@
 .at-nth{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;background:var(--blue);border:1px solid var(--blue);color:#fff;padding:4px 10px;border-radius:4px;white-space:nowrap;flex-shrink:0}
 .at-nth.green{background:#1f8a4c;border-color:#1f8a4c}
 .at-nth.red{background:#c8102e;border-color:#c8102e}
-/* Shades by lateness: light green = in order but too late; light red =
-   passed, not very late; dark red = passed and way behind. */
-.at-nth.green-lt{background:#8fd8a8;border-color:#5cc282;color:#0c3a1d}
-.at-nth.red-lt{background:#f4939c;border-color:#ec6a77;color:#4a0710}
-.at-nth.red-dk{background:#8b0a1f;border-color:#8b0a1f;color:#fff}
+/* Shades by minutes late (0-2, 3-5, 6-9, 10-14, 15-19, 20+): green gets
+   LIGHTER the later the bus, red (passed by its follower) gets DARKER. */
+.at-nth.green-0{background:#156b37;border-color:#156b37;color:#fff}
+.at-nth.green-1{background:#1f8a4c;border-color:#1f8a4c;color:#fff}
+.at-nth.green-2{background:#3fa766;border-color:#3fa766;color:#fff}
+.at-nth.green-3{background:#6cc18a;border-color:#6cc18a;color:#0c3a1d}
+.at-nth.green-4{background:#98d8ad;border-color:#98d8ad;color:#0c3a1d}
+.at-nth.green-5{background:#c3ecd0;border-color:#c3ecd0;color:#0c3a1d}
+.at-nth.red-0{background:#f7b3ba;border-color:#f7b3ba;color:#4a0710}
+.at-nth.red-1{background:#f08893;border-color:#f08893;color:#4a0710}
+.at-nth.red-2{background:#e2566a;border-color:#e2566a;color:#fff}
+.at-nth.red-3{background:#c8102e;border-color:#c8102e;color:#fff}
+.at-nth.red-4{background:#a00c25;border-color:#a00c25;color:#fff}
+.at-nth.red-5{background:#75061a;border-color:#75061a;color:#fff}
 .at-nth.yellow{background:#f2b705;border-color:#f2b705;color:#1a1300}
 .at-nth.gray{background:#8a909f;border-color:#8a909f}
 .at-nth.black{background:#1b1b1f;border-color:#1b1b1f;color:#fff}

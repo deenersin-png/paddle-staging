@@ -3522,6 +3522,38 @@ function ghostBusTip(blk, vid) {
 })();
 
 // Sort the route's cards into this direction's live items.
+// Is bus a further along its direction than bus b? > 0 yes, < 0 no, 0 can't
+// tell or same spot. The stop it is heading to (SEPTA's next_stop_sequence)
+// only compares between trips that start at the same stop; a short trip from
+// another start (route 52: 9516 from 50th & Parkside Loop at its stop 6 vs
+// 9507 from Wissahickon at its stop 12, 2026-12-15) goes by where each bus is
+// along the route line (GPS, data/shapes; loaded on first use).
+function busAhead(a, b) {
+  const pa = firstStopAt(a.blk, a.s), pb = firstStopAt(b.blk, b.s);
+  if (pa && pa === pb && a.pos > 0 && b.pos > 0) return a.pos - b.pos;
+  const da = lineMiles(a), db = lineMiles(b);
+  if (da == null || db == null) return 0;
+  return Math.abs(da - db) < 0.05 ? 0 : da - db;   // within ~250 ft: same spot
+}
+function lineMiles(it) {
+  const lat = parseFloat(it.lat), lng = parseFloat(it.lng);
+  if (!isFinite(lat) || !isFinite(lng) || !lat || !lng) return null;
+  if (!bothMod || !bothShapes.has(state.route)) { if (state.route) loadBoth(state.route); return null; }
+  const ds = bothMod.dirOf(bothShapes.get(state.route), it.dir);
+  const p = ds && ds.main ? bothMod.project(ds.main, lat, lng) : null;
+  return p ? p.d : null;
+}
+// Tag colour shade, 0 (darkest) … 5 (lightest) for green, 0 (lightest) … 5
+// (darkest) for red: the later the bus, the lighter its green / the darker
+// its red. Minutes late: 0-2, 3-5, 6-9, 10-14, 15-19, 20+.
+const LATE_STEPS = [3, 6, 10, 15, 20];
+function lateStep(live) {
+  if (!live || live._notTracking) return 0;
+  const late = parseInt(live.late) || 0;
+  if (late >= 900) return 0;                     // 998 = SEPTA's "no data"
+  return LATE_STEPS.filter(m => late >= m).length;
+}
+
 function liveDirItems(dir) {
   const nowMin = serviceNowMin();
   const show = (state.bus || state.block) ? new Set(lastCards.map(b => String(b.BlockID || ''))) : null;
@@ -3574,18 +3606,13 @@ function liveDirItems(dir) {
     if (x.ghost) { x.tagCls = x.vid && x.vid !== '0' ? 'black' : 'gray'; return; }
     const i = online.indexOf(x);
     const leader = i > 0 ? online[i - 1] : null, follower = i >= 0 && i < online.length - 1 ? online[i + 1] : null;
-    x.tagCls = follower && follower.pos > x.pos ? 'red' : leader && x.pos > leader.pos ? 'yellow' : 'green';
-    // Shade by how late it is (LATE_BAD = the late tag's "bad"): green dark
-    // when on time / a little late, light when too late; red light when
-    // passed but not very late, dark when passed AND way behind.
-    const late = x.live && !x.live._notTracking ? parseInt(x.live.late) || 0 : 0;
-    const veryLate = late >= LATE_BAD && late < 900;   // 998 = SEPTA's "no data"
-    if (x.tagCls === 'green' && veryLate) x.tagCls = 'green-lt';
-    else if (x.tagCls === 'red') x.tagCls = veryLate ? 'red-dk' : 'red-lt';
+    x.tagCls = follower && busAhead(follower, x) > 0 ? 'red' : leader && busAhead(x, leader) > 0 ? 'yellow' : 'green';
+    // Shade by how late it is (lateStep): green lighter, red darker.
+    if (x.tagCls !== 'yellow') x.tagCls += '-' + lateStep(x.live);
   });
   // Furthest along on top (that's the smallest number unless someone passed);
   // ghosts hold their number's slot.
-  const order = running.filter(x => !x.ghost).sort((a, b) => b.pos - a.pos || a.nth - b.nth);
+  const order = running.filter(x => !x.ghost).sort((a, b) => -busAhead(a, b) || a.nth - b.nth);
   running.filter(x => x.ghost).sort((a, b) => a.nth - b.nth).forEach(g => {
     const i = order.findIndex(x => x.nth > g.nth);
     order.splice(i < 0 ? order.length : i, 0, g);
@@ -3634,7 +3661,9 @@ function loadBoth(route) {
     .then(m => m.loadShapes(route).catch(() => null))
     .then(sh => {
       bothShapes.set(route, sh || null);
-      if (view.mode === 'both' && state.route === route) { lastHTML = ''; drawView(false); }
+      // Any Live view: the Both lines draw with them, and the pass check
+      // (busAhead) uses them for trips that start at different stops.
+      if (state.route === route) { lastHTML = ''; drawView(false); }
     })
     .catch(e => { bothModP = null; console.error('[both lines]', e); })
     .finally(() => bothLoading.delete(route));

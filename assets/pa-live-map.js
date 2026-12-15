@@ -18,7 +18,8 @@ import { dirOf, project } from './pa-lf.js';
 import { placeInOrder } from './pa-live-order.js';
 
 const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f',
-              'green-lt': '#5cc282', 'red-lt': '#ec6a77', 'red-dk': '#8b0a1f' };
+              'green-0': '#156b37', 'green-1': '#1f8a4c', 'green-2': '#3fa766', 'green-3': '#6cc18a', 'green-4': '#98d8ad', 'green-5': '#c3ecd0',
+              'red-0': '#f7b3ba', 'red-1': '#f08893', 'red-2': '#e2566a', 'red-3': '#c8102e', 'red-4': '#a00c25', 'red-5': '#75061a' };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const normName = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 // The app's own bus (the picture next to the menu button).
@@ -168,9 +169,8 @@ export function createLiveMap() {
     }
     layout();
     const nGray = items.filter(x => x.cls === 'gray').length, nBlack = items.filter(x => x.cls === 'black').length;
-    const shades = [items.some(x => x.cls === 'green-lt') && 'light green = in order but 6+ min late',
-                    items.some(x => x.cls === 'red-lt') && 'light red = passed by its follower, not very late',
-                    items.some(x => x.cls === 'red-dk') && 'dark red = passed and 6+ min late'].filter(Boolean);
+    const shades = [items.some(x => /^green-[1-5]$/.test(x.cls)) && 'lighter green = later',
+                    items.some(x => /^red-/.test(x.cls)) && 'red = passed by its follower, darker = later'].filter(Boolean);
     noteEl.textContent = (shades.length ? shades.join(', ').replace(/^./, c => c.toUpperCase()) + '. ' : '') + (nBlack ? 'Black = bus logged in but not on the live feed now, shown where the timetable puts it. ' : '') +
       (nGray ? 'Gray = no bus on the live feed yet, shown where the timetable puts it. ' : '') +
       'Purple = layover at the terminal.' +

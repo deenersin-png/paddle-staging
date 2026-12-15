@@ -16,9 +16,18 @@
 .lm-bus .bus-ico{width:13px;height:13px;border-radius:3px;flex-shrink:0;display:block}
 .lm-bus.lm-green{background:#1f8a4c}
 .lm-bus.lm-red{background:#c8102e}
-.lm-bus.lm-green-lt{background:#8fd8a8;color:#0c3a1d}
-.lm-bus.lm-red-lt{background:#f4939c;color:#4a0710}
-.lm-bus.lm-red-dk{background:#8b0a1f}
+.lm-bus.lm-green-0{background:#156b37;color:#fff}
+.lm-bus.lm-green-1{background:#1f8a4c;color:#fff}
+.lm-bus.lm-green-2{background:#3fa766;color:#fff}
+.lm-bus.lm-green-3{background:#6cc18a;color:#0c3a1d}
+.lm-bus.lm-green-4{background:#98d8ad;color:#0c3a1d}
+.lm-bus.lm-green-5{background:#c3ecd0;color:#0c3a1d}
+.lm-bus.lm-red-0{background:#f7b3ba;color:#4a0710}
+.lm-bus.lm-red-1{background:#f08893;color:#4a0710}
+.lm-bus.lm-red-2{background:#e2566a;color:#fff}
+.lm-bus.lm-red-3{background:#c8102e;color:#fff}
+.lm-bus.lm-red-4{background:#a00c25;color:#fff}
+.lm-bus.lm-red-5{background:#75061a;color:#fff}
 .lm-bus.lm-yellow{background:#f2b705;color:#1a1300}
 .lm-bus.lm-lay{background:#6a3fc1}
 .lm-bus.lm-from{background:#1565c0}
