@@ -37,7 +37,8 @@
     ['Alternates', 'index.html?alt=1'],
     ['Older Picks', 'index.html?pick=older'],
     ['Holidays',   'holidays.html'],
-    ['Paddle App on Facebook', 'https://www.facebook.com/profile.php?id=61597300835523', '', 'fb'],
+    ['Report a Problem / Ideas', 'report.html'],
+    ['Paddle App on Facebook', 'https://www.facebook.com/profile.php?id=61597007767548', '', 'fb'],
     ['About',      'about.html']
   ];
   // Facebook "f" logo for the Facebook link.
