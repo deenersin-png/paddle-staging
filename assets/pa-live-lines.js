@@ -30,7 +30,8 @@ export { loadShapes } from './pa-lf-feed.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const normName = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
-const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f' };
+const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f',
+              'green-lt': '#5cc282', 'red-lt': '#ec6a77', 'red-dk': '#8b0a1f' };
 const clamp01 = x => Math.max(0, Math.min(1, x));
 
 const PILL_H = 24;   // px, one row of a tag

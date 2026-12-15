@@ -3575,6 +3575,13 @@ function liveDirItems(dir) {
     const i = online.indexOf(x);
     const leader = i > 0 ? online[i - 1] : null, follower = i >= 0 && i < online.length - 1 ? online[i + 1] : null;
     x.tagCls = follower && follower.pos > x.pos ? 'red' : leader && x.pos > leader.pos ? 'yellow' : 'green';
+    // Shade by how late it is (LATE_BAD = the late tag's "bad"): green dark
+    // when on time / a little late, light when too late; red light when
+    // passed but not very late, dark when passed AND way behind.
+    const late = x.live && !x.live._notTracking ? parseInt(x.live.late) || 0 : 0;
+    const veryLate = late >= LATE_BAD && late < 900;   // 998 = SEPTA's "no data"
+    if (x.tagCls === 'green' && veryLate) x.tagCls = 'green-lt';
+    else if (x.tagCls === 'red') x.tagCls = veryLate ? 'red-dk' : 'red-lt';
   });
   // Furthest along on top (that's the smallest number unless someone passed);
   // ghosts hold their number's slot.

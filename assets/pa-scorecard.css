@@ -18,10 +18,16 @@
 .at-time .at-tag.lay{background:rgba(245,166,35,.14);color:var(--amber)}
 /* "98-WB": the trip's number for the day, drawn like the PADDLE button.
    Live pages colour it: green in order, red passed by its follower, yellow
-   passed its leader, gray not online, purple LAYOVER. */
+   passed its leader, gray not online, purple LAYOVER (green / red in a light
+   and a dark shade by lateness, below). */
 .at-nth{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;background:var(--blue);border:1px solid var(--blue);color:#fff;padding:4px 10px;border-radius:4px;white-space:nowrap;flex-shrink:0}
 .at-nth.green{background:#1f8a4c;border-color:#1f8a4c}
 .at-nth.red{background:#c8102e;border-color:#c8102e}
+/* Shades by lateness: light green = in order but too late; light red =
+   passed, not very late; dark red = passed and way behind. */
+.at-nth.green-lt{background:#8fd8a8;border-color:#5cc282;color:#0c3a1d}
+.at-nth.red-lt{background:#f4939c;border-color:#ec6a77;color:#4a0710}
+.at-nth.red-dk{background:#8b0a1f;border-color:#8b0a1f;color:#fff}
 .at-nth.yellow{background:#f2b705;border-color:#f2b705;color:#1a1300}
 .at-nth.gray{background:#8a909f;border-color:#8a909f}
 .at-nth.black{background:#1b1b1f;border-color:#1b1b1f;color:#fff}

@@ -16,6 +16,9 @@
 .lm-bus .bus-ico{width:13px;height:13px;border-radius:3px;flex-shrink:0;display:block}
 .lm-bus.lm-green{background:#1f8a4c}
 .lm-bus.lm-red{background:#c8102e}
+.lm-bus.lm-green-lt{background:#8fd8a8;color:#0c3a1d}
+.lm-bus.lm-red-lt{background:#f4939c;color:#4a0710}
+.lm-bus.lm-red-dk{background:#8b0a1f}
 .lm-bus.lm-yellow{background:#f2b705;color:#1a1300}
 .lm-bus.lm-lay{background:#6a3fc1}
 .lm-bus.lm-from{background:#1565c0}
