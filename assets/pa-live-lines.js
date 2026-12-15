@@ -21,11 +21,11 @@
 //
 //   bothLinesHtml({ shapes, cols: [left, right], nowMin })
 //   col: { dir, label, up, items: [{ cls, nth, seq, blk, tip, dueMs, dueTxt,
-//          lat, lng, s, e, layStop, layover }] }   (items in the cards' order)
+//          lat, lng, s, e, layStop, layover, pos, pat }] }   (items in the cards' order)
 // ==========================================================================
 
 import { dirOf, project } from './pa-lf.js';
-import { keepOrder } from './pa-live-order.js';
+import { placeInOrder } from './pa-live-order.js';
 export { loadShapes } from './pa-lf-feed.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -158,12 +158,14 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops) {
   const n = col.items.length;
   // Wanted centre of each tag's dot on the line.
   let fr = ruler ? col.items.map(it => fracOf(it, col, ruler, shapes, nowMin)) : col.items.map(() => null);
-  // A black / gray bus (timetable spot) stays behind the bus numbered before
-  // it and ahead of the next live one (pa-live-order.js).
+  // Drawn in the real order (pa-live-order.js): live buses by the stop they
+  // are heading to (a tie: the lower number leads), a black / gray bus at its
+  // timetable spot but in its number's slot.
   const ord = col.items.map((it, i) => it.layover || fr[i] == null ? null : {
-    i, seq: it.seq || it.nth, p: col.up ? 1 - fr[i] : fr[i], timed: !(isFinite(parseFloat(it.lat)) && parseFloat(it.lat)) });
-  keepOrder(ord);
-  ord.forEach(o => { if (o && o.timed) fr[o.i] = col.up ? 1 - o.p : o.p; });
+    i, seq: it.seq || it.nth, p: col.up ? 1 - fr[i] : fr[i], timed: !(isFinite(parseFloat(it.lat)) && parseFloat(it.lat)),
+    pos: it.pos || 0, pat: it.pat || null });
+  placeInOrder(ord);
+  ord.forEach(o => { if (o) fr[o.i] = col.up ? 1 - o.p : o.p; });
   // Unplaced buses (and every bus without a shapes file) keep the cards'
   // order: top → bottom for an up line, bottom → top for a down line.
   if (fr.some(f => f == null)) {

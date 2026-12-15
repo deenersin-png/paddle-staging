@@ -15,7 +15,7 @@
 import { loadLeaflet, TILES, TILES_ATTR } from './pa-lf-view.js';
 import { loadShapes } from './pa-lf-feed.js';
 import { dirOf, project } from './pa-lf.js';
-import { keepOrder } from './pa-live-order.js';
+import { placeInOrder } from './pa-live-order.js';
 
 const DOT = { green: '#1f8a4c', red: '#c8102e', yellow: '#f2b705', lay: '#6a3fc1', from: '#1565c0', gray: '#8a909f', black: '#1b1b1f' };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -137,15 +137,15 @@ export function createLiveMap() {
     // would cover another moves up a row (layover buses at one terminal stack).
     marks = [];
     let missing = 0;
-    // Black / gray buses: timetable spot, but never ahead of the bus numbered
-    // before them nor behind the next live one (pa-live-order.js).
+    // Black / gray buses: timetable spot, but in their number's slot behind
+    // the bus ahead (pa-live-order.js). Live buses stay on their GPS spot.
     const toDraw = items.map(it => ({ ...it, nowMin }));
     if (line && line.len) {
-      keepOrder(toDraw.map(it => {
+      placeInOrder(toDraw.map(it => {
         const lat = parseFloat(it.lat), lng = parseFloat(it.lng);
         if (isFinite(lat) && isFinite(lng) && lat && lng) {
           const pr = project(line, lat, lng);
-          return pr ? { seq: it.seq || it.nth, p: pr.d / line.len, timed: false } : null;
+          return pr ? { seq: it.seq || it.nth, p: pr.d / line.len, timed: false, pos: it.pos || 0, pat: it.pat || null } : null;
         }
         if ((it.cls === 'gray' || it.cls === 'black') && it.s != null && it.e != null && it.e > it.s) {
           const o = { seq: it.seq || it.nth, p: Math.max(0, Math.min(1, (nowMin - it.s) / (it.e - it.s))), timed: true, it };
