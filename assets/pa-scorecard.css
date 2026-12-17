@@ -66,6 +66,44 @@
 /* Trip Sheets: the trip's first stop, under its times. */
 .at-start{padding:0 12px 7px;font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-start .at-start-lbl{color:var(--mid);font-weight:500}
+.at-start .at-end-t{display:inline-block;min-width:66px;font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--bright)}
+.at-start .at-start-lbl{margin-right:4px}
+.at-start + .at-start.at-arr{margin-top:-4px}
+.at-arr{display:flex;align-items:center;gap:0}
+.at-arr .at-arr-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Trip Sheets: tap a card for its stop list. */
+.prc.at-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.st-tog{flex-shrink:0;margin-left:8px;padding:2px 8px;border-radius:10px;background:var(--blue-dim,rgba(21,101,192,.1));color:var(--blue);font-size:11.5px;font-weight:700;white-space:nowrap}
+.st-chev{display:inline-block;margin-left:3px;transition:transform .2s}
+.prc.st-open .st-chev{transform:rotate(180deg)}
+.st-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s ease}
+.prc.st-open .st-wrap{grid-template-rows:1fr}
+.st-in{min-height:0;overflow:hidden}
+.prc.st-open .st-in{border-top:1px solid var(--line)}
+.st-msg{padding:10px 12px;font-size:13px;color:var(--dim)}
+.st-list{list-style:none;margin:0;padding:6px 0;max-height:min(60vh,520px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;cursor:auto}
+.st{position:relative;display:flex;align-items:center;gap:8px;min-height:30px;padding:3px 12px;font-size:13px;color:var(--text)}
+.st-t{flex-shrink:0;width:66px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.st.st-tp .st-t{color:var(--bright);font-weight:700}
+.st-dot{position:relative;flex-shrink:0;width:16px;align-self:stretch;display:flex;align-items:center;justify-content:center}
+.st-dot::before{content:'';position:absolute;left:7px;top:-3px;bottom:-3px;width:2px;background:var(--line2)}
+.st:first-child .st-dot::before{top:50%}
+.st:last-child .st-dot::before{bottom:50%}
+.st-dot::after{content:'';position:relative;width:8px;height:8px;border-radius:50%;background:var(--ink2,#fff);border:2px solid var(--line3)}
+.st.st-term .st-dot::after{width:10px;height:10px;background:var(--line3)}
+.st-n{flex:1;min-width:0;line-height:1.25}
+.st.st-term .st-n{font-weight:700}
+.st.st-past{color:var(--dim)}
+.st.st-past .st-t{color:var(--dim);opacity:.7}
+.st.st-past .st-dot::before,.st.st-last .st-dot::before{background:var(--green)}
+.st.st-past .st-dot::after{border-color:var(--green);background:var(--green)}
+.st.st-last{background:rgba(18,117,58,.12);font-weight:700;color:var(--bright)}
+.st.st-last .st-dot::after{display:none}
+.st.st-last .st-dot .bus-ico{position:relative;z-index:1;width:16px;height:16px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px var(--green)}
+.st.st-next{background:rgba(21,101,192,.10);font-weight:700;color:var(--bright)}
+.st.st-next .st-dot::after{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(21,101,192,.25)}
+.st-tag{flex-shrink:0;padding:1px 6px;border-radius:3px;background:var(--blue);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.04em}
+@media (prefers-reduced-motion:reduce){.st-wrap,.st-chev{transition:none}}
 .at-loc .late-tag{font-size:11px;padding:2px 6px;flex-shrink:0}
 .at-trips{display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--line);font-family:var(--mono);font-size:13px;font-weight:700;color:var(--bright);flex-wrap:wrap}
 .at-dir{padding:2px 7px;border-radius:3px;background:rgba(77,159,255,.12);color:var(--blue);white-space:nowrap}
