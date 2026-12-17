@@ -1,0 +1,10 @@
+/* Holiday overtime open for sign-up (assets/pa-ot-banner.js): the gold long
+   button of the Paddles page (index.html's .pa-ot-btn - keep in step). */
+.pa-ot:empty, .pa-ot[hidden] { display: none; }
+.pa-ot { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+.pa-ot-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 44px;
+  padding: 8px 12px; border: 0; border-radius: 8px; background: #ffc72c; color: #08122b !important; text-decoration: none !important; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(8,18,43,.25); font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; text-align: center; line-height: 1.2; }
+.pa-ot-btn b { font-size: 16px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+.pa-ot-btn small { font-size: 12px; font-weight: 600; opacity: .92; margin-top: 2px; }
+.pa-ot-btn:active { filter: brightness(.92); }

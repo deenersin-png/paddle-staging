@@ -194,9 +194,12 @@ h2.k{margin-bottom:10px}
 <link rel="stylesheet" href="assets/pa-theme.css">
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
+<link rel="stylesheet" href="assets/pa-ot-banner.css">
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-holiday.js"></script>
+<script src="assets/pa-overtime.js"></script>
+<script src="assets/pa-ot-banner.js"></script>
 </head>
 <body>
 
@@ -227,6 +230,9 @@ h2.k{margin-bottom:10px}
     <button class="rowbtn" id="net-missed-ok" type="button">OK</button>
   </div>
   <div class="pa-sync" id="sync-line" hidden></div>
+  <!-- Holiday overtime open for sign-up at the operator's depot: the Paddles
+       page's gold button (assets/pa-ot-banner.js), on every tab. -->
+  <div class="pa-ot" id="pa-ot" hidden></div>
   <div class="gate" id="gate-out">Sign in to see your next run.<br>Your schedule follows you to every device.</div>
 
   <div class="gate" id="gate-retry" hidden>
@@ -352,7 +358,10 @@ function findNext(fromIso, days) {
 function showOnly(id) {
   ['gate-out', 'gate-retry', 'gate-setup', 'view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-swap'].forEach(x => { $(x).hidden = x !== id; });
   $('tabs').hidden = !['view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-swap'].includes(id);
+  $('pa-ot').hidden = $('tabs').hidden;            // signed in with a depot: the overtime button
 }
+// Holiday overtime open for the operator's depot (Paddles' gold button).
+const otBanner = window.PaOtBanner ? window.PaOtBanner.mount($('pa-ot'), () => (ctx.profile && ctx.profile.depotLabel) || '') : null;
 // 'bulk' is the old schedule editor, shown under the SCHEDULE tab.
 function setView(v, params) {
   ctx.view = v;
@@ -580,6 +589,7 @@ function syncPhoneAlerts(now, force) {
 async function boot() {
   const today = S.todayIso();
   $('hd-ctx').textContent = ' · ' + (ctx.profile.depotLabel || ctx.profile.depotKey);
+  if (otBanner) otBanner.draw();
   // Holidays, season and GTFS version come from other files on other sites.
   // None of them may hold up the operator's own schedule: fetch in the
   // background and redraw when each one lands.

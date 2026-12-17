@@ -13,8 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0b4ea2">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="assets/pa-run-card.css">
-<link rel="stylesheet" href="assets/pa-scorecard.css">
+<link rel="stylesheet" href="assets/pa-paddle-card.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{overflow-x:clip}
@@ -75,7 +74,6 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .ot-card.sat .ot-strip{background:#c8102e}.ot-card.sat .ot-s-left{color:#c8102e}
 .ot-card.alt .ot-strip{background:#b4510d}.ot-card.alt .ot-s-left{color:#b4510d}
 .ot-card.closed{opacity:.55;filter:grayscale(.8)}
-.ot-card .prc-stack{border-radius:8px;overflow:hidden}
 .ot-miss{background:#fff;border:1px dashed #c9d3e3;border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.4;color:#3a4660}
 .ot-miss b{color:#08122b}
 
@@ -88,12 +86,10 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 </style>
 <link rel="stylesheet" href="assets/pa-theme.css">
 <style>
-/* After the theme: it paints a stacked card's top light; the strip keeps its day colour. */
-.ot-card .prc-stack .ot-strip.prc-top{background:#0b4ea2 !important;color:#fff !important;border:0 !important}
-.ot-card.sun .prc-stack .ot-strip.prc-top{background:#12753a !important}
-.ot-card.sat .prc-stack .ot-strip.prc-top{background:#c8102e !important}
-.ot-card.alt .prc-stack .ot-strip.prc-top{background:#b4510d !important}
-.ot-card .prc-stack{border:1px solid #c9d3e3 !important}
+/* The day strip sits on top of the Paddles card (pa-paddle-card.css), as one piece. */
+.ot-card .ot-strip{border-radius:6px 6px 0 0}
+.ot-card .ot-strip + .card{border-top-left-radius:0;border-top-right-radius:0;border-top:0}
+.ot-card .card:hover{transform:none}
 </style>
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
@@ -114,17 +110,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 
 <div class="ot-tools">
   <div id="otRoutes" class="ot-routes" role="group" aria-label="Routes" hidden></div>
-  <select id="otSort" aria-label="Sort" autocomplete="off">
-    <option value="run-asc">Run</option>
-    <option value="start-asc">Earliest Start</option>
-    <option value="start-desc">Latest Start</option>
-    <option value="finish-asc">Earliest Finish</option>
-    <option value="finish-desc">Latest Finish</option>
-    <option value="pay-desc">Pay (Highest)</option>
-    <option value="pay-asc">Pay (Lowest)</option>
-    <option value="swing-desc">Swing (Longest)</option>
-    <option value="swing-asc">No Swing First</option>
-  </select>
+  <select id="otSort" aria-label="Sort" autocomplete="off"><option value="run-asc">Run</option></select>
   <span id="otCount" class="ot-count"></span>
 </div>
 
@@ -142,14 +128,16 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // Only PUBLISHED holidays show: Online = YES and before the pick date / time.
 // ?preview=1 shows the others too (marked), to check a list while typing it.
 //
-// Each run is drawn as the Paddles scorecard from the paddle of the schedule
+// Each run is drawn as the Paddles scorecard (assets/pa-paddle-card.js: the
+// same card, miles and sort choices as index.html) from the paddle of the schedule
 // worked that day (the Dates tab's Day; blank = SEPTA's calendar, PaHoliday).
 // The pick is the one in force on the holiday. Scheduled times only.
 // ==========================================================================
 import {
   loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock
 } from './assets/pa-schedule.js';
-import { modelFromRun, card, stack } from './assets/pa-run-card.js';
+import { loadMiles } from './assets/pa-miles.js';
+import { paddleCardHtml, compareRuns, SORTS } from './assets/pa-paddle-card.js';
 
 const H = window.PaHoliday, OT = window.PaOvertime;
 const PREVIEW = OT.preview();
@@ -212,11 +200,12 @@ async function build() {
     const dist = districts.find(d => (d.label || d.name) === label) || districts.find(d => depotMatches(d.label || d.name, label));
     const base = H.info(iso, null, hdata);
     const dayType = sheetDay || base.day;             // 'sunday' | 'weekday' | 'saturday'
-    let rows = new Map(), links = new Map();
+    let rows = new Map(), links = new Map(), miles = null;
     if (dist && (dist.days || []).includes(dayLabel(dayType))) {
-      [rows, links] = await Promise.all([
+      [rows, links, miles] = await Promise.all([
         loadPaddle(dist.name, dayType, iso).catch(() => new Map()),
-        loadPaddleLinks(dist.name).catch(() => new Map())]);
+        loadPaddleLinks(dist.name).catch(() => new Map()),
+        loadMiles(dist.name)]);
     }
     // The depot's routes that day, so an alternate schedule counts only when it covers one.
     const runs = [...rows.values()].map(r => normalizeRun(r, dayType)).filter(Boolean);
@@ -225,12 +214,15 @@ async function build() {
     // when it is about that same schedule.
     if (sheetDay && sheetDay !== info.day) info = { ...info, day: sheetDay, dayLabel: dayLabel(sheetDay), changed: sheetDay !== info.plain, alt: false, altRoutes: [] };
     else if (sheetDay) info = { ...info, changed: sheetDay !== info.plain };
+    const csvPos = new Map([...rows.keys()].map((k, i) => [k, i]));   // ties keep the paddle file's order, like Paddles
     mine.filter(e => e.iso === iso && e.day === sheetDay).forEach(e => {
       const row = rows.get(e.runNo) || null;
       const run = row ? normalizeRun(row, dayType) : null;
+      // The paddle row as Paddles draws it ('Weekday' / 'Sunday' / 'Saturday').
+      const prow = row ? { ...row, day: dayLabel(dayType) } : null;
       const link = links.get(dayLabel(dayType) + '-' + e.runNo);
       const url = link ? ((window.innerWidth <= 768 ? link.moblink || link.pclink : link.pclink || link.moblink) || '') : '';
-      out.push({ e, run, row, url, dayType, info, dist, season });
+      out.push({ e, run, row, prow, miles, url, dayType, info, dist, season, pos: csvPos.has(e.runNo) ? csvPos.get(e.runNo) : 1e9 });
     });
   }));
   if (my !== loadSeq) return;
@@ -258,30 +250,18 @@ function fillRoutes() {
 }
 
 // ---- filters + sort ------------------------------------------------------------------
-const swingMin = x => { const s = parseInt(x.row && x.row.swingdursec, 10); return x.run && x.run.swing && s > 0 ? s / 60 : 0; };
 function matches(x) {
   if (routeSel.size && !routesOf(x).some(r => routeSel.has(r))) return false;
   return true;
 }
-function sorter() {
-  const [k, dir] = $('otSort').value.split('-');
-  const sgn = dir === 'desc' ? -1 : 1;
-  const val = x => {
-    if (!x.run) return null;
-    if (k === 'start') return x.run.reportMin;
-    if (k === 'finish') return x.run.finishMin;
-    if (k === 'pay') return x.run.payHours;
-    if (k === 'swing') return swingMin(x);
-    return null;
-  };
+// Paddles' sort (same choices and order as index.html: a tie keeps the paddle
+// file's order); runs not on the paddles last.
+function sorter(group) {
+  const x0 = group.find(x => x.miles);
+  const cmp = compareRuns($('otSort').value, x0 ? x0.miles : null);
   return (a, b) => {
-    if (k !== 'run') {
-      const va = val(a), vb = val(b);
-      if (va == null && vb != null) return 1;             // runs not found last
-      if (vb == null && va != null) return -1;
-      if (va != null && vb != null && va !== vb) return (va - vb) * sgn;
-    }
-    return (+a.e.runNo) - (+b.e.runNo);
+    if (!a.prow || !b.prow) return !a.prow && b.prow ? 1 : a.prow && !b.prow ? -1 : (+a.e.runNo) - (+b.e.runNo);
+    return cmp(a.prow, b.prow) || a.pos - b.pos;
   };
 }
 
@@ -325,12 +305,10 @@ function runCard(x) {
       + (x.e.depot ? '' : ' Check the depot.') + '</div></div>';
     return wrap;
   }
-  const top = document.createElement('div');
-  top.className = 'ot-strip';
-  // One line: "Sunday Schedule on Fri Nov 20" (the sign-up date is in the day header).
-  top.innerHTML = '<span class="ot-s-date">' + esc(stripText(x.info) + ' on ' + shortDate(x.e.iso)) + '</span>';
-  const c = card(modelFromRun(x.run), { paddleUrl: x.url });
-  wrap.appendChild(stack(top, c, x.run.dayType));
+  // One line on top: "Sunday Schedule on Fri Nov 20" (the sign-up date is in the
+  // day header), then the Paddles card.
+  wrap.innerHTML = '<div class="ot-strip"><span class="ot-s-date">' + esc(stripText(x.info) + ' on ' + shortDate(x.e.iso)) + '</span></div>'
+    + paddleCardHtml(x.prow, { miles: x.miles, paddleUrl: x.url });
   return wrap;
 }
 
@@ -363,12 +341,13 @@ function render() {
   const byDate = new Map();
   list.forEach(x => { if (!byDate.has(x.e.iso)) byDate.set(x.e.iso, []); byDate.get(x.e.iso).push(x); });
   [...byDate.keys()].sort().forEach(iso => {
-    const group = byDate.get(iso).sort(sorter());
+    const group = byDate.get(iso);
+    group.sort(sorter(group));
     const sec = document.createElement('section');
     sec.className = 'ot-day';
     sec.innerHTML = dayHeader(iso, items.filter(x => x.e.iso === iso));
     const grid = document.createElement('div');
-    grid.className = 'ot-grid at-list pa-sc';
+    grid.className = 'ot-grid';
     group.forEach(x => grid.appendChild(runCard(x)));
     sec.appendChild(grid);
     box.appendChild(sec);
@@ -430,6 +409,7 @@ function fillDepots() {
 }
 
 (async function init() {
+  $('otSort').innerHTML = SORTS.map(([v, t]) => '<option value="' + v + '">' + esc(t) + '</option>').join('');
   const s = lsGet('ot_sort');
   if (s && [...$('otSort').options].some(o => o.value === s)) $('otSort').value = s;
   try {
