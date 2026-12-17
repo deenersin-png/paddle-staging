@@ -370,7 +370,7 @@ function tripNumber(allTrips, t, pullIns) {
 
 // The run on the block when trip `t` starts: the latest piece to start by
 // then, else the first. Pick times are clock minutes; owl trips run past 24:00.
-function runForTrip(rec, t) {
+export function runForTrip(rec, t) {
   if (!rec || !rec.runs || !rec.runs.length) return null;
   const at = m => (m < 4 * 60 && t.s >= 1440 ? m + 1440 : m);
   let best = null;

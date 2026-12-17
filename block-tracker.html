@@ -338,6 +338,7 @@ a.run-chip:active{opacity:.7}
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-holiday.js"></script>
+<script src="assets/pa-trip-stops.js"></script>
 </head>
 <body>
 
@@ -2586,17 +2587,12 @@ function setContent(html) {
   lastHTML = html;
   const el = document.getElementById('content');
   // Open stop lists keep their own scroll position through a redraw.
-  const listY = new Map();
-  el.querySelectorAll('.prc[data-stops] .st-list').forEach(l => listY.set(l.closest('.prc').dataset.stops, l.scrollTop));
-  if (openStops.size) requestAnimationFrame(() => el.querySelectorAll('.prc.st-open[data-stops]').forEach(c => {
-    const l = c.querySelector('.st-list');
-    if (!l) return;
-    if (listY.has(c.dataset.stops)) l.scrollTop = listY.get(c.dataset.stops); else { centerBus(c); revealStops(c); }
-  }));
+  const restoreLists = PaTripStops.keepScroll(el);
   const keepY = refreshScrollY;
-  if (keepY == null || view.scrollNow || keepY <= 0) { el.innerHTML = html; return; }
+  if (keepY == null || view.scrollNow || keepY <= 0) { el.innerHTML = html; restoreLists(); return; }
   el.style.minHeight = el.offsetHeight + 'px';
   el.innerHTML = html;
+  restoreLists();
   if (Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, keepY);
   // After the map is back in (drawLiveMap attaches it right after this),
   // let the height go and stay at the same spot.
@@ -3261,118 +3257,28 @@ function dayLabelOf(day) { return day === 'saturday' ? 'Saturday' : day === 'sun
 // that direction and the bus number.
 const runKey = r => r.depot + '|' + r.runno;
 
-// ── Trip Sheets stop list ──────────────────────────────────────
-// Every stop of a trip with its scheduled time, from septa-gtfs's
-// data/stops/<route>.json (built from GTFS stop_times):
-//   s: { stop_id: [name, lat, lng] }, p: [[[seq, stop_id, timepoint], …]],
-//   o: [[minutes after the first stop, …]], t: { trip_id: [p index, o index] }
-// Loaded the first time a card is opened, once per route.
-const openStops = new Set();    // keys (stopKey) of open cards, kept across redraws
-const stopFiles = new Map();    // GTFS route name → data | null (missing) | Promise
+// ── Trip Sheets stop list (assets/pa-trip-stops.js) ────────────
+// Tap a card: every stop with its time, the live bus, connecting buses.
+const openStops = PaTripStops.open;   // keys of open cards, kept across redraws
 function stopKey(it) { return it.blk + '|' + it.s + '|' + it.dir; }
-function stopFileOf(name) {
-  const f = stopFiles.get(name);
-  if (f && typeof f.then === 'function') return undefined;   // loading
-  return f;
+// The service date a card's trip belongs to: today (last night's leftovers
+// yesterday's, tonight's night liners tomorrow's), or the day buttons' date.
+function stopDateOf(it) {
+  const iso = d => isoOfDate(d);
+  if (ALL_TRIPS_PAGE && view.tsDay) { const d = plainDateOf(gtfsDayOf(view.tsDay)); return d ? iso(d) : ''; }
+  const d = serviceDate();
+  if (it.t && it.t.lastNight) return iso(yesterdayDate());
+  if (it.t && it.t.tonight) return iso(nightRunsDate());
+  return iso(d);
 }
-function loadStopFile(name) {
-  if (!name || stopFiles.has(name)) return stopFiles.get(name);
-  const p = fetch(GTFS_BASE + '/stops/' + encodeURIComponent(name) + '.json')
-    .then(r => r.ok ? r.json() : null).catch(() => null)
-    .then(d => { stopFiles.set(name, d); lastHTML = ''; drawView(false); return d; });
-  stopFiles.set(name, p);
-  return p;
+function stopItem(it) {
+  return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
 }
-// The trip's stops: [{ seq, id, name, lat, lng, tp, min }] in order.
-function tripStops(data, it) {
-  if (!data || !data.t) return null;
-  const id = (it.ids || []).find(x => data.t[x]);
-  if (!id) return null;
-  const [pi, oi] = data.t[id], pat = data.p[pi], off = data.o[oi];
-  if (!pat || !off) return null;
-  return pat.map((r, i) => { const s = data.s[r[1]] || []; return { seq: r[0], id: r[1], name: s[0] || '', lat: s[1], lng: s[2], tp: r[2], min: it.s + off[i] }; });
-}
-// Where the live bus is in that list: { last, next } indexes (-1 = none).
-// The feed's next_stop_sequence on the bus's own trip is exact; else its
-// next_stop_id; else the stop nearest its GPS position.
-function busSpot(stops, it) {
-  const lv = it.live;
-  if (!lv || it.done || !stops.length) return null;
-  const onTrip = lv.trip != null && (it.ids || []).includes(String(lv.trip));
-  const seq = parseInt(lv.next_stop_sequence) || 0;
-  let n = onTrip && seq ? stops.findIndex(x => x.seq === seq) : -1;
-  if (n < 0 && lv.next_stop_id) {
-    const hits = stops.map((x, i) => x.id === String(lv.next_stop_id) ? i : -1).filter(i => i >= 0);
-    if (hits.length === 1) n = hits[0];
-    else if (hits.length > 1) n = hits.reduce((a, b) => stopDist(stops[b], lv) < stopDist(stops[a], lv) ? b : a);
-  }
-  if (n >= 0) return { last: n - 1, next: n };
-  // GPS only: the nearest stop is where it is; the one after is next.
-  const lat = parseFloat(lv.lat), lng = parseFloat(lv.lng);
-  if (!isFinite(lat) || !isFinite(lng)) return null;
-  let best = -1, bd = Infinity;
-  stops.forEach((x, i) => { const d = stopDist(x, lv); if (d < bd) { bd = d; best = i; } });
-  return best < 0 ? null : { last: best, next: best + 1 < stops.length ? best + 1 : -1 };
-}
-function stopDist(x, lv) {
-  const lat = parseFloat(lv.lat), lng = parseFloat(lv.lng);
-  if (x.lat == null || !isFinite(lat)) return Infinity;
-  const dy = x.lat - lat, dx = (x.lng - lng) * Math.cos(lat * Math.PI / 180);
-  return dx * dx + dy * dy;
-}
-function stopListHtml(it) {
-  const name = sched.gtfsName;
-  const data = stopFileOf(name);
-  if (data === undefined) { loadStopFile(name); return '<div class="st-msg">Loading stops…</div>'; }
-  const stops = tripStops(data, it);
-  if (!stops) return '<div class="st-msg">No stop list for this trip yet.</div>';
-  const spot = busSpot(stops, it);
-  let h = '<ol class="st-list">';
-  stops.forEach((x, i) => {
-    const cls = spot ? (i === spot.last ? ' st-last' : i === spot.next ? ' st-next' : i < spot.next || (spot.next < 0 && i < spot.last) ? ' st-past' : '') : '';
-    const end = i === 0 ? ' st-term' : i === stops.length - 1 ? ' st-term' : '';
-    h += '<li class="st' + cls + end + (x.tp ? ' st-tp' : '') + '"><span class="st-t">' + fmtClock(x.min) + '</span><span class="st-dot">' +
-         (i === (spot && spot.last) ? ICONS.bus : '') + '</span><span class="st-n">' + esc(x.name || x.id) + '</span>' +
-         (spot && i === spot.next ? '<span class="st-tag">NEXT</span>' : '') + '</li>';
-  });
-  return h + '</ol>';
-}
-// Tap a card: open / close its stop list (smooth on phones). Taps on its
-// buttons, links and the bus tip keep doing their own thing.
+function stopListHtml(it) { return PaTripStops.listHtml(stopItem(it)); }
 function toggleStops(card) {
-  const key = card.dataset.stops;
-  const inner = card.querySelector('.st-in');
-  if (!key || !inner) return;
-  if (openStops.has(key)) { openStops.delete(key); card.classList.remove('st-open'); return; }
-  openStops.add(key);
-  const it = allTripsItems().find(x => stopKey(x) === key);
-  if (it) inner.innerHTML = stopListHtml(it);
-  revealKey = key;
-  requestAnimationFrame(() => { card.classList.add('st-open'); centerBus(card); });
-  setTimeout(() => revealStops(card), 280);
+  PaTripStops.toggle(card, key => { const it = allTripsItems().find(x => stopKey(x) === key); return it ? stopItem(it) : null; });
 }
-// Once a list has opened (or its stops have loaded), bring it above the
-// bottom bar - just once per tap.
-let revealKey = '';
-function revealStops(card) {
-  if (!card || card.dataset.stops !== revealKey) return;
-  const list = card.querySelector('.st-list');
-  if (!list) return;               // still loading: done after the load
-  revealKey = '';
-  const bar = document.getElementById('bottomBar');
-  const barTop = bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight;
-  const r = list.getBoundingClientRect();
-  const hdr = document.querySelector('.header');
-  const top = hdr ? hdr.getBoundingClientRect().bottom : 0;
-  const by = Math.min(r.bottom - barTop + 8, card.getBoundingClientRect().top - top - 8); // the card's head stays in view
-  if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
-}
-// Scroll an opened list so the bus (or the next stop) is in view.
-function centerBus(card) {
-  const list = card.querySelector('.st-list');
-  const at = list && (list.querySelector('.st-last') || list.querySelector('.st-next'));
-  if (at) list.scrollTop = Math.max(0, at.offsetTop - list.clientHeight / 2 + at.offsetHeight / 2);
-}
+PaTripStops.onChange = () => { if (openStops.size) { lastHTML = ''; drawView(false); } };
 
 function allTripsCardHtml(it, anim, idx) {
   const shown = ALL_TRIPS_PAGE && view.tsDay;

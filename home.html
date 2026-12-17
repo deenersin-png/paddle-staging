@@ -197,6 +197,7 @@ h2.k{margin-bottom:10px}
 <link rel="stylesheet" href="assets/pa-ot-banner.css">
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
+<script src="assets/pa-trip-stops.js"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-overtime.js"></script>
 <script src="assets/pa-ot-banner.js"></script>
@@ -302,6 +303,7 @@ import * as L from './assets/pa-live.js';
 import * as C from './assets/pa-live-cards.js';
 import * as RC from './assets/pa-run-card.js';
 import { mountLF } from './assets/pa-lf-view.js';
+import * as MT from './assets/pa-my-trips.js';
 import { mockFromUrl } from './assets/pa-lf-feed.js';
 import { loadProfile, loadProfileSafe, ensureUser } from './assets/pa-store.js';
 import * as N from './assets/pa-notify.js';
@@ -745,6 +747,7 @@ function stopTimers() {
   clearInterval(ctx.tickTimer); ctx.tickTimer = null;
   clearInterval(ctx.leaderTimer); ctx.leaderTimer = null;
   clearInterval(ctx.detourTimer); ctx.detourTimer = null;
+  clearTimeout(ctx.myTripsTimer); ctx.myTripsTimer = null;
   if (ctx.wakeLock) { try { ctx.wakeLock.release(); } catch (_) {} ctx.wakeLock = null; }
 }
 function startTicker() {
@@ -1024,20 +1027,17 @@ function renderToday() {
   }
   wakeLock(c.mode === 'live' && ['layover', 'in_service', 'first_departure'].includes(c.st.phase));
 
-  // Leaders: the live tracker's scorecard for every bus still scheduled ahead
-  // of you today, the next one on top. Informational only - nothing here
-  // feeds the countdown above.
-  const lb = el('div', 'live-sect'); lb.id = 'leader-box';
-  lb.appendChild(el('div', 'live-h', 'Your leaders · live · info only'));
-  const lfBtn = el('button', 'lf-open', 'Leader / Follower ›'); lfBtn.type = 'button';
-  lfBtn.addEventListener('click', openLF);
-  lb.appendChild(lfBtn);
-  const lcards = el('div', 'leader-cards'); lcards.id = 'leader-cards';
-  lcards.innerHTML = ctx.leaderHtml || '<div class="leader-line">Looking up the buses ahead of you…</div>';
-  lb.appendChild(lcards);
-  lb.appendChild(el('div', 'leader-note', 'Countdown above is the scheduled time and does not move with your leaders.'));
-  lb.hidden = c.mode !== 'live';
-  body.appendChild(lb);
+  // My trip sheets: every trip of the run (and the short run) in order, the
+  // Trip Sheets scorecards - tap one for its stops, the bus and connections.
+  if (run && !run.synthetic) {
+    const ms = el('div', 'live-sect'); ms.id = 'my-trips-box';
+    ms.appendChild(el('div', 'live-h', 'My trip sheets · Run ' + r.runNo + ' · ' + S.fmtDate(c.date)));
+    const mt = el('div', 'at-list pa-sc'); mt.id = 'my-trips';
+    mt.innerHTML = ctx.myTripsKey === myTripsKey(c) && ctx.myCards ? ctx.myCards.map(PaTripStops.cardHtml).join('') : '<div class="leader-line">Loading your trips…</div>';
+    ms.appendChild(mt);
+    body.appendChild(ms);
+    refreshMyTrips();
+  }
 
   // Detours on this run's routes, as the Detours page shows them.
   const routes = runRoutesFor(c);
@@ -1050,6 +1050,21 @@ function renderToday() {
     ds.append(dh, dc);
     body.appendChild(ds);
   }
+
+  // Leaders, at the very bottom: the Leader / Follower map view, and each
+  // leader's trip ahead of yours as a Trip Sheets scorecard, the next one on
+  // top. Informational only - nothing here feeds the countdown above.
+  const lb = el('div', 'live-sect'); lb.id = 'leader-box';
+  lb.appendChild(el('div', 'live-h', 'Your leaders · live · info only'));
+  const lfBtn = el('button', 'lf-open', 'Leader / Follower ›'); lfBtn.type = 'button';
+  lfBtn.addEventListener('click', openLF);
+  lb.appendChild(lfBtn);
+  const lcards = el('div', 'leader-cards'); lcards.id = 'leader-cards';
+  lcards.innerHTML = ctx.leaderCards ? leaderCardsHtml(ctx.leaderCards) : ctx.leaderHtml || '<div class="leader-line">Looking up the buses ahead of you…</div>';
+  lb.appendChild(lcards);
+  lb.appendChild(el('div', 'leader-note', 'Countdown above is the scheduled time and does not move with your leaders.'));
+  lb.hidden = c.mode !== 'live';
+  body.appendChild(lb);
 
   $('meta').textContent = metaLine();
   tick();
@@ -1112,6 +1127,50 @@ async function lfContext() {
 
 const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 
+// ---- trip sheet cards (My trip sheets + leaders) --------------------------
+// assets/pa-my-trips.js builds the models, assets/pa-trip-stops.js draws them
+// and opens their stop lists (stops, the live bus, connecting buses).
+const leaderCardsHtml = cards => '<div class="at-list pa-sc">' + cards.map(PaTripStops.cardHtml).join('') + '</div>';
+function myTripsKey(c) { return c ? c.mode + '|' + c.date + '|' + ((c.r && c.r.runNo) || '') : ''; }
+ctx.stopItems = new Map();
+function renderStopCards() {
+  ctx.stopItems = new Map();
+  const put = (box, html, cards) => {
+    if (!box || !cards) return;
+    cards.forEach(x => ctx.stopItems.set(x.key, x.item));
+    const restore = PaTripStops.keepScroll(box);
+    box.innerHTML = html;
+    restore();
+  };
+  const c = ctx.current;
+  if (ctx.myCards && ctx.myTripsKey === myTripsKey(c))
+    put($('my-trips'), ctx.myCards.length ? ctx.myCards.map(PaTripStops.cardHtml).join('') : lineHtml('No trips found for this run.'), ctx.myCards);
+  if (ctx.leaderCards) put($('leader-cards'), leaderCardsHtml(ctx.leaderCards), ctx.leaderCards);
+}
+PaTripStops.onChange = renderStopCards;
+async function refreshMyTrips() {
+  const c = ctx.current;
+  if (!c || !c.run || c.run.synthetic || !$('my-trips')) return;
+  const token = ctx.myTripsToken = (ctx.myTripsToken || 0) + 1;
+  let link = '';
+  try {
+    const { slug } = await slugForDate(c.r.depotKey || ctx.profile.depotKey, c.date);
+    link = (slug && await S.paddleLinkFor(slug, c.run.dayType, c.r.runNo)) || '';
+  } catch (_) {}
+  let cards = [];
+  try { cards = await MT.myTripCards({ run: c.run, runNo: c.r.runNo, date: c.date, mode: c.mode, nowMin: c.nowMin, runLink: link }); } catch (_) {}
+  if (token !== ctx.myTripsToken || ctx.current !== c) return;
+  ctx.myCards = cards; ctx.myTripsKey = myTripsKey(c);
+  renderStopCards();
+  // On a run under way: the live positions again in 30 s.
+  clearTimeout(ctx.myTripsTimer);
+  if (c.mode === 'live') ctx.myTripsTimer = setTimeout(() => { if (document.visibilityState === 'visible') refreshMyTrips(); else ctx.myTripsTimer = setTimeout(refreshMyTrips, 30000); }, 30000);
+}
+// Tap a trip sheet card: open / close its stops.
+document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('#my-trips, #leader-cards')) PaTripStops.onTap(e, key => ctx.stopItems.get(key));
+});
+
 // A run can have several leaders in a day: a different bus can be ahead of
 // you on each trip, and on each piece of a swing. Every leader still ahead
 // of you is shown, the next one on top. One drops off once all the trips it
@@ -1124,7 +1183,7 @@ async function refreshLeader() {
   const token = ctx.leaderToken = (ctx.leaderToken || 0) + 1;
   const show = html => {
     if (token !== ctx.leaderToken || !$('leader-cards')) return;
-    ctx.leaderHtml = html;
+    ctx.leaderHtml = html; ctx.leaderCards = null;
     $('leader-cards').innerHTML = html;
   };
   // No signal: say so instead of leaving positions that are minutes old.
@@ -1148,7 +1207,8 @@ async function refreshLeader() {
         const ldr = C.leaderForTrip(all, p.block, { ...t, s: t.s - (t.dayShift || 0) }, pullIns);
         if (!ldr) continue;
         let f = found.get(ldr.block);
-        if (!f) { f = { block: ldr.block, piece: p, all, nowMin, active: false, late: new Set() }; found.set(ldr.block, f); }
+        if (!f) { f = { block: ldr.block, piece: p, all, nowMin, active: false, late: new Set(), pairs: [] }; found.set(ldr.block, f); }
+        f.pairs.push({ t, ldr });                        // it leads this trip of mine
         if (t.e >= c.nowMin) f.active = true;          // a trip it leads me on is not over yet
         else f.late.add(String(ldr.tripId));           // over by schedule: kept only if still on it
       }
@@ -1171,28 +1231,38 @@ async function refreshLeader() {
       await L.learnPairs(f.piece.routes, buses, f.block); // keep its bus number between trips
       const model = C.buildBusModel({ block: f.block, allTrips: f.all, buses, nowMin: f.nowMin, dirNamesByRoute: names, pullIns, pullOuts, knownBus: L.knownBus });
       if (model._doneForDay) continue;                  // pulled in, or out of service
-      f.buses = buses; f.names = names;
+      f.buses = buses; f.names = names; f.liveBus = liveBus || null;
       leaders.push({ f, model });
     }
     if (!leaders.length) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
     const recs = await Promise.all(leaders.map(x => blockPaddle(x.f.block, c).catch(() => null)));
-    ctx.leadersOpen = ctx.leadersOpen || new Set();
-    show(leaders.map(({ f, model }, i) => {
+    // Each leader's trip ahead of each of my trips still to come (or that its
+    // bus is still out on, running late), as Trip Sheets scorecards.
+    const cards = [];
+    leaders.forEach(({ f, model }, i) => {
       // Before its pull-out a block is simply not out yet; only once that
       // time has passed does missing live data mean it may not be running.
-      // Shown inside the card, at the bottom.
       const note = !model._scheduledOnly ? ''
         : model._notOutYet
-        ? 'Not in service yet — ' + (model._outIsPullOut ? 'pulls out at ' : 'first trip at ') + S.fmtClock(model._outAtMin) + '.'
+        ? 'Not in service yet — ' + (model._outIsPullOut ? 'pulls out at ' : 'first trip at ') + S.fmtClock(model._outAtMin)
         : model.VehicleID
-        ? 'Bus ' + model.VehicleID + ' isn’t sending live data right now — likely between trips at the terminal.'
-        : 'No live data for block ' + f.block + ' — it may not be in service.';
-      // The live tracker's scorecard (block-tracker's EB / WB pages).
-      const html = C.scorecardHtml({ model, block: f.block, allTrips: f.all, buses: f.buses, nowMin: f.nowMin,
-        dirNamesByRoute: f.names, pullIns, rec: recs[i], dayType: c.run.dayType, note })
-        || C.busCardHtml(model, { rec: recs[i], leadersOpen: ctx.leadersOpen.has(f.block), note });
-      return '<div class="leader-card" data-block="' + esc(f.block) + '">' + html + '</div>';
-    }).join('').replace(/^/, '<div class="at-list pa-sc">') + '</div>');
+        ? 'Bus ' + model.VehicleID + ' isn’t sending live data right now'
+        : 'No live data for block ' + f.block;
+      for (const { t, ldr } of f.pairs) {
+        const stillOn = f.liveBus && f.liveBus.trip != null && String(f.liveBus.trip) === String(ldr.tripId);
+        if (t.e < c.nowMin && !stillOn) continue;
+        const ids = f.all.filter(x => x.block === ldr.block && x.route === ldr.route && x.dir === ldr.dir && x.s === ldr.s).map(x => x.tripId);
+        const shift = t.dayShift || 0;
+        cards.push(MT.leaderTripCard({ trip: ldr, ids, mine: t, shift, bus: f.liveBus, vid: String(model.VehicleID || ''),
+          rec: recs[i], dayType: c.run.dayType, date: shift ? S.addDays(c.date, Math.round(shift / 1440)) : c.date, names: f.names, note }));
+      }
+    });
+    const seen = new Set();
+    const list = cards.sort((a, b) => a.s - b.s).filter(x => !seen.has(x.key) && seen.add(x.key));
+    if (!list.length) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
+    if (token !== ctx.leaderToken || !$('leader-cards')) return;
+    ctx.leaderCards = list;
+    renderStopCards();
     C.startDueTicker();
   } catch (_) { show(lineHtml(navigator.onLine ? 'Live lookup failed — no leader data right now.' : 'Leader location unavailable — offline.')); }
   clearInterval(ctx.leaderTimer);
