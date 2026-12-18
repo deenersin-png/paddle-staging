@@ -72,7 +72,7 @@
 .at-arr{display:flex;align-items:center;gap:0}
 .at-arr .at-arr-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Trip Sheets: tap a card for its stop list. */
-.prc.at-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.prc.at-tap{cursor:auto;-webkit-tap-highlight-color:transparent}
 /* Two expanders, each on its own: Stops and Connections. */
 .st-bar{display:flex;gap:8px;padding:0 12px 8px}
 .st-btn{flex:1;height:22px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 8px;border:1px solid rgba(21,101,192,.25);border-radius:4px;background:var(--blue-dim,rgba(21,101,192,.08));color:var(--blue);font:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -193,7 +193,8 @@
 .ts-done-bar[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
 /* Trip sheets: the route(s) first on the top line; IN SERVICE alone below. */
 .prc-head-top .prc-routes.ts-rt{flex-shrink:0;font-size:13px;text-align:left}
-.prc-head-bottom.ts-now{justify-content:flex-start}
+.ts-rt .pa-rt-cur.at-nth{display:inline-block;font-size:inherit;font-weight:800;letter-spacing:0;padding:1px 7px;border-radius:4px}
+.ts-rt .pa-rt-cur.ts-idle{display:inline-block;padding:0 6px;border:1px solid var(--line3);border-radius:4px;color:var(--bright)}
 /* The leader under a trip: its tags, then its From / To lines. */
 .at-lead-box{border-top:1px dashed var(--line2);background:rgba(127,127,127,.06);padding-bottom:1px}
 .at-lead-box .at-trips.at-lead{border-top:0}

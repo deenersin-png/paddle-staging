@@ -68,8 +68,19 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
     const dir = (names[t.route] || {})[t.dir] || '';
     const left = trips.filter((x, j) => j >= i && x.route === t.route && x.dir === t.dir && x.piece === t.piece).length;
     const key = 'my|' + t.block + '|' + t.route + '|' + t.dir + '|' + t.s;
+    // Colour as on the Live pages: green while it runs (lighter = later),
+    // purple = the bus waits at the terminal for this trip, black / gray =
+    // should be running but not on the live feed (black: its bus is known).
+    let stateCls = '';
+    if (live && !done) {
+      const late = b ? parseInt(b.late) || 0 : 0;
+      const step = late >= 900 ? 0 : [3, 6, 10, 15, 20].filter(m => late >= m).length;
+      if (onThis) stateCls = 'green-' + step;
+      else if (b && li == null && nowMin < t.s && trips.findIndex(x => x.block === t.block && x.e >= nowMin) === i) stateCls = 'lay';
+      else if (inService) stateCls = b ? 'green-' + step : 'gray';
+    }
     return {
-      key, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
+      key, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,

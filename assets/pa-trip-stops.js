@@ -339,10 +339,9 @@
                              : '<span class="at-runbtn nolink">' + inner + '</span>';
     // The route top left; the times are on the From / To lines below, so
     // the second line is only there for IN SERVICE.
-    const routes = window.PaTags ? window.PaTags.routeList(c.routes || [c.route], c.route, !!lv && !c.done) : esc(c.route);
+    const routes = window.PaTags ? stateRoutes(window.PaTags.routeList(c.routes || [c.route], c.route, false), c.stateCls) : esc(c.route);
     h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + routes + '</div>' +
-      (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div>';
-    h += (c.inService ? '<div class="prc-head-bottom ts-now"><span class="at-time"><span class="at-tag now">IN SERVICE</span></span></div>' : '') + '</div>';
+      (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div></div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
     h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
     h += expandHtml(c.key, c.item);
@@ -370,6 +369,14 @@
     if (c.note) h += '<div class="at-note">' + esc(c.note) + '</div>';
     return h + '</div>';
   }
+  // The trip's own route in the route list, coloured as on the Live pages:
+  // green = in service (lighter = later), red = its follower passed it,
+  // yellow = it passed its leader, purple = at the terminal before it,
+  // blue = coming over from another route, gray / black = should be out but
+  // not on the live feed. No colour: not running now (outlined).
+  function stateRoutes(html, cls) {
+    return html.replace('class="pa-rt-cur sched"', 'class="pa-rt-cur ' + (cls ? 'at-nth ' + esc(cls) : 'ts-idle') + '"');
+  }
   // A list of cards with the finished ones folded behind one bar on top.
   function cardsHtml(cards, showDone) {
     const done = cards.filter(c => c.done), rest = cards.filter(c => !c.done);
@@ -389,10 +396,7 @@
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
     if (b && card.contains(b)) { toggle(card, b.dataset.exp, itemFor); return true; }
-    if (e.target.closest('a, button, [data-tip], .st-list, .cx-list')) return false;
-    if (window.getSelection && String(window.getSelection())) return false;
-    toggle(card, 'stops', itemFor);
-    return true;
+    return false;                  // only the Stops / Connections buttons open a panel
   }
   let revealKey = '';
   function toggle(card, which, itemFor) {
@@ -511,6 +515,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, cardsHtml, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();

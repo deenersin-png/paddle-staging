@@ -3327,10 +3327,10 @@ function allTripsCardHtml(it, anim, idx) {
   let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (key ? PaTripStops.openCls(key) : '') + (anim ? ' fade-in' : '') + '"' +
        (key ? ' data-stops="' + esc(key) + '"' : '') + ' data-trip="' + esc(it.blk + '|' + it.s) + '" style="animation-delay:' + (idx * 0.015) + 's">';
   if (ALL_TRIPS_PAGE || view.run) {
-    // Trip sheets: the routes top left; the times are on the From / To
-    // lines, so the second line is only there for IN SERVICE.
-    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + routes + '</div>' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
-    h += (tag ? '<div class="prc-head-bottom ts-now"><span class="at-time">' + tag + '</span></div>' : '') + '</div>';
+    // Trip sheets: the routes top left, this trip's route coloured as on the
+    // Live pages (no IN SERVICE tag); the times are on the From / To lines.
+    const rts = PaTripStops.stateRoutes(PaTags.routeList(rtList.length ? rtList : [state.route], state.route, false, sameRouteName), it.stateCls);
+    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + rts + '</div>' + nth + nums + '<div class="prc-actions">' + runf + '</div></div></div>';
   } else {
     h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
     h += '<div class="prc-head-bottom"><span class="at-time">' + tag + fmtClock(it.s) + ' – ' + fmtClock(it.e) + '</span>' +
@@ -3424,6 +3424,22 @@ function leaderLineHtml(l) {
     PaTags.blockTag(state.route, l.blk) + '<span class="at-lead-tag">LEADER</span></div>' +
     '<div class="at-start"><span class="at-end-t">' + fmtClock(l.s) + '</span><span class="at-start-lbl">From</span> ' + esc(from) + '</div>' +
     '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(l.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(to) + '</span></div></div>';
+}
+
+// Each bus on the Live pages by "block|trip start" -> its tag colour there
+// (green-N / red-N / yellow / gray / black, lay = at the terminal before that
+// trip, from = coming over from another route).
+function liveStateColors() {
+  const m = new Map();
+  if (!state.route) return m;
+  const keepBus = state.bus, keepBlock = state.block;
+  state.bus = ''; state.block = '';               // every bus, not a search's
+  try {
+    for (const d of routeDirs()) for (const x of liveDirItems(d))
+      m.set(x.blk + '|' + x.s, x.from ? 'from' : x.layover ? 'lay' : x.tagCls || 'green');
+  } catch (_) {}
+  state.bus = keepBus; state.block = keepBlock;
+  return m;
 }
 
 // Passenger load from the live feed (estimated_seat_availability), as a
@@ -4002,6 +4018,11 @@ function buildAllTripsPage(anim) {
 function buildAllTripsList(anim) {
   let items = sched.loaded ? allTripsItems() : [];
   attachLeaders(items);
+  // Live colours, as the Live pages give them (today only).
+  if (!(ALL_TRIPS_PAGE && view.tsDay) && sched.loaded) {
+    const cls = liveStateColors();
+    for (const it of items) it.stateCls = it.done ? '' : cls.get(it.blk + '|' + it.s) || '';
+  }
   // "Run 558 only": every card that run drives (a relief card counts for both runs).
   const runNo = view.run ? view.run.split('|')[1] : '';
   if (view.run) items = items.filter(it => runsOnBlockDuring(it.blk, it.s, it.e).some(r => runKey(r) === view.run));
