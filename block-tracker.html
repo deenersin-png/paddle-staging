@@ -136,10 +136,10 @@ body.has-bar #content{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 .detours-page{padding-bottom:8px}
 .detour-list{padding:6px 16px 20px}
 .detour-card{background:var(--card);border:1px solid var(--border-light);border-left:3px solid var(--yellow);border-radius:12px;padding:12px 14px;margin-bottom:10px}
-.detour-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.detour-header{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:9px;min-width:0}
 .detour-badge{font-size:12px;font-weight:800;padding:2px 8px;border-radius:5px;background:var(--accent-dim);color:var(--accent);white-space:nowrap}
-.detour-dir{font-size:11px;font-weight:800;padding:2px 8px;border-radius:4px;background:var(--yellow-dim);color:var(--yellow);letter-spacing:.03em}
-.detour-title{font-size:14px;font-weight:700;color:var(--text);flex:1;min-width:0}
+.detour-dir{font-size:11px;font-weight:800;padding:2px 8px;border-radius:4px;background:var(--yellow-dim);color:var(--yellow);letter-spacing:.03em;white-space:nowrap;flex-shrink:0}
+.detour-title{font-size:14px;font-weight:700;color:var(--text);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .detour-body{display:flex;flex-direction:column;gap:9px}
 .detour-slabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-faint);margin-bottom:2px}
 .detour-scontent{font-size:13px;line-height:1.5;color:var(--text-dim);word-break:break-word}
@@ -339,6 +339,7 @@ a.run-chip:active{opacity:.7}
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-trip-stops.js"></script>
+<script src="assets/pa-fit.js"></script>
 </head>
 <body>
 
@@ -4077,8 +4078,8 @@ function buildDetoursPage(anim) {
 function detourCardHtml(d) {
   let h = '<div class="detour-card">';
   h += '<div class="detour-header">';
-  h += '<span class="detour-badge">Route ' + esc(d.routeId) + '</span>';
   if (d.direction) h += '<span class="detour-dir">' + esc(d.direction) + '</span>';
+  h += '<span class="detour-badge">Route ' + esc(d.routeId) + '</span>';
   h += '<span class="detour-title">' + esc(d.reason || 'Bus Route Detour') + '</span>';
   h += '</div>';
   h += '<div class="detour-body">';

@@ -103,10 +103,10 @@
 }
 .dt .detour-card{background:var(--ink2);border:1px solid var(--line2);border-radius:6px;padding:16px;margin-bottom:12px;transition:border-color .2s, transform .15s}
 .dt .detour-card:hover{border-color:var(--line3);transform:translateY(-1px)}
-.dt .detour-header{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.dt .route-badge{background:var(--amber-dim);border:1px solid var(--amber);color:var(--amber);padding:6px 12px;border-radius:4px;font-family:var(--mono);font-size:15px;font-weight:600;flex-shrink:0}
-.dt .detour-title{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--bright);flex:1;min-width:200px}
-.dt .detour-direction{font-family:var(--mono);font-size:13px;color:var(--green);background:var(--green-dim);border:1px solid var(--green);padding:4px 8px;border-radius:3px;flex-shrink:0;font-weight:600}
+.dt .detour-header{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line);flex-wrap:nowrap;min-width:0}
+.dt .route-badge{white-space:nowrap;background:var(--amber-dim);border:1px solid var(--amber);color:var(--amber);padding:6px 10px;border-radius:4px;font-family:var(--mono);font-size:15px;font-weight:600;flex-shrink:0}
+.dt .detour-title{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--bright);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dt .detour-direction{font-family:var(--mono);font-size:13px;color:var(--green);background:var(--green-dim);border:1px solid var(--green);padding:4px 8px;border-radius:3px;flex-shrink:0;font-weight:600;white-space:nowrap}
 .dt .detour-body{display:grid;gap:12px}
 .dt .detour-section{display:grid;gap:6px}
 .dt .section-label{font-family:var(--mono);font-size:13px;font-weight:600;text-transform:uppercase;color:var(--dim);letter-spacing:.08em}
@@ -122,8 +122,6 @@
 
 @media (max-width: 768px) {
   .dt .detour-card{padding:12px}
-  .dt .detour-header{flex-wrap:wrap}
-  .dt .detour-title{flex-basis:100%;min-width:unset}
 }
 @media (max-width: 480px) {
   .dt .detour-card{padding:10px;margin-bottom:8px}

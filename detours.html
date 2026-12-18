@@ -456,6 +456,14 @@ header {
 <link rel="stylesheet" href="assets/pa-theme.css">
 <link rel="stylesheet" href="assets/pa-menu.css">
 <script src="assets/pa-menu.js" defer></script>
+<script src="assets/pa-fit.js"></script>
+<style>
+/* One line: direction · route · reason; pa-fit.js shrinks a long reason. */
+.detour-header{flex-wrap:nowrap !important;gap:8px !important;min-width:0}
+.detour-title{min-width:0 !important;flex:1 1 0 !important;flex-basis:auto !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-badge,.detour-direction{white-space:nowrap;flex-shrink:0}
+@media (max-width:480px){.route-badge{padding:4px 8px}}
+</style>
 </head>
 <body>
 
@@ -635,9 +643,9 @@ function renderDetours() {
     html += `
       <div class="detour-card">
         <div class="detour-header">
+          ${detour.direction ? `<div class="detour-direction">${escapeHtml(detour.direction)}</div>` : ''}
           <div class="route-badge">Route ${escapeHtml(detour.routeId)}</div>
           <div class="detour-title">${escapeHtml(detour.reason || 'Bus Route Detour')}</div>
-          ${detour.direction ? `<div class="detour-direction">${escapeHtml(detour.direction)}</div>` : ''}
         </div>
         <div class="detour-body">
           ${detour.startLocation || detour.endLocation ? `

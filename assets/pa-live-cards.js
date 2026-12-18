@@ -455,9 +455,9 @@ export function detourCardsHtml(cards) {
   return cards.map(detour => `
       <div class="detour-card">
         <div class="detour-header">
+          ${detour.direction ? `<div class="detour-direction">${esc(detour.direction)}</div>` : ''}
           <div class="route-badge">Route ${esc(detour.routeId)}</div>
           <div class="detour-title">${esc(detour.reason || 'Bus Route Detour')}</div>
-          ${detour.direction ? `<div class="detour-direction">${esc(detour.direction)}</div>` : ''}
         </div>
         <div class="detour-body">
           ${detour.startLocation || detour.endLocation ? `

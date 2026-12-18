@@ -66,7 +66,7 @@
 /* Trip Sheets: the trip's first stop, under its times. */
 .at-start{padding:0 12px 7px;font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-start .at-start-lbl{color:var(--mid);font-weight:500}
-.at-start .at-end-t{display:inline-block;min-width:66px;font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--bright)}
+.at-start .at-end-t{display:inline-block;width:8ch;margin-right:8px;text-align:right;font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--bright)}
 .at-start .at-start-lbl{margin-right:4px}
 .at-start + .at-start.at-arr{margin-top:-4px}
 .at-arr{display:flex;align-items:center;gap:0}
@@ -91,7 +91,7 @@
 .st:first-child::before{top:15px}
 .st:last-child::before{bottom:auto;height:15px}
 .st-row{display:flex;align-items:center;gap:8px;min-height:30px}
-.st-t{flex-shrink:0;width:66px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.st-t{flex-shrink:0;width:66px;font-family:var(--mono);font-size:12px;color:var(--dim);text-align:right}
 .st.st-tp .st-t{color:var(--bright);font-weight:700}
 .st-dot{position:relative;z-index:1;flex-shrink:0;width:16px;display:flex;align-items:center;justify-content:center}
 .st-dot::after{content:'';width:8px;height:8px;border-radius:50%;background:var(--ink2,#fff);border:2px solid var(--line3)}
