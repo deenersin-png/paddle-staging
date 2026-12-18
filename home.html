@@ -930,7 +930,7 @@ function renderToday() {
   if (ctx.lfView && !(ctx.lfOpen && c && c.mode === 'live')) { ctx.lfView.destroy(); ctx.lfView = ctx.lfEl = null; }
   // The trip sheet cards already on the page are kept (moved into the new
   // page, then patched), so an open card stays open where it was.
-  const oldMy = $('my-trips'), oldLead = $('leader-cards'), keepY = window.scrollY;
+  const oldMy = $('my-trips'), keepY = window.scrollY;
   body.style.minHeight = body.offsetHeight + 'px';
   requestAnimationFrame(() => { body.style.minHeight = ''; });
   body.textContent = '';
@@ -1039,7 +1039,7 @@ function renderToday() {
     ms.appendChild(el('div', 'live-h', 'My trip sheets · Run ' + r.runNo + ' · ' + S.fmtDate(c.date)));
     const same = ctx.myTripsKey === myTripsKey(c) && ctx.myCards;
     const mt = same && oldMy ? oldMy : el('div', 'at-list pa-sc'); mt.id = 'my-trips';
-    if (!(same && oldMy)) mt.innerHTML = same ? ctx.myCards.map(PaTripStops.cardHtml).join('') : '<div class="leader-line">Loading your trips…</div>';
+    if (!(same && oldMy)) mt.innerHTML = same ? myCardsHtml() : '<div class="leader-line">Loading your trips…</div>';
     ms.appendChild(mt);
     body.appendChild(ms);
     refreshMyTrips();
@@ -1057,20 +1057,6 @@ function renderToday() {
     body.appendChild(ds);
   }
 
-  // Leaders, at the very bottom: the Leader / Follower map view, and each
-  // leader's trip ahead of yours as a Trip Sheets scorecard, the next one on
-  // top. Informational only - nothing here feeds the countdown above.
-  const lb = el('div', 'live-sect'); lb.id = 'leader-box';
-  lb.appendChild(el('div', 'live-h', 'Your leaders · live · info only'));
-  const lfBtn = el('button', 'lf-open', 'Leader / Follower ›'); lfBtn.type = 'button';
-  lfBtn.addEventListener('click', openLF);
-  lb.appendChild(lfBtn);
-  const lcards = oldLead || el('div', 'leader-cards'); lcards.id = 'leader-cards';
-  if (!oldLead) lcards.innerHTML = ctx.leaderCards ? leaderCardsHtml(ctx.leaderCards) : ctx.leaderHtml || '<div class="leader-line">Looking up the buses ahead of you…</div>';
-  lb.appendChild(lcards);
-  lb.appendChild(el('div', 'leader-note', 'Countdown above is the scheduled time and does not move with your leaders.'));
-  lb.hidden = c.mode !== 'live';
-  body.appendChild(lb);
 
   $('meta').textContent = metaLine();
   // Kept cards: open lists get their scroll position back; the page stays put.
@@ -1139,7 +1125,13 @@ const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 // ---- trip sheet cards (My trip sheets + leaders) --------------------------
 // assets/pa-my-trips.js builds the models, assets/pa-trip-stops.js draws them
 // and opens their stop lists (stops, the live bus, connecting buses).
-const leaderCardsHtml = cards => '<div class="at-list pa-sc">' + cards.map(PaTripStops.cardHtml).join('') + '</div>';
+// My cards with the leader line under each trip that has a bus ahead, the
+// finished ones folded behind one bar.
+const myLeadKey = c => c.key.replace(/^my\|/, '');
+function myCardsHtml() {
+  const cards = (ctx.myCards || []).map(c => { const l = ctx.leaders && ctx.leaders.get(myLeadKey(c)); return l ? { ...c, lead: l } : c; });
+  return PaTripStops.cardsHtml(cards, ctx.showDone);
+}
 function myTripsKey(c) { return c ? c.mode + '|' + c.date + '|' + ((c.r && c.r.runNo) || '') : ''; }
 ctx.stopItems = new Map();
 function renderStopCards() {
@@ -1153,8 +1145,7 @@ function renderStopCards() {
   };
   const c = ctx.current;
   if (ctx.myCards && ctx.myTripsKey === myTripsKey(c))
-    put($('my-trips'), ctx.myCards.length ? ctx.myCards.map(PaTripStops.cardHtml).join('') : lineHtml('No trips found for this run.'), ctx.myCards);
-  if (ctx.leaderCards) put($('leader-cards'), leaderCardsHtml(ctx.leaderCards), ctx.leaderCards);
+    put($('my-trips'), ctx.myCards.length ? myCardsHtml() : lineHtml('No trips found for this run.'), ctx.myCards);
 }
 PaTripStops.onChange = renderStopCards;
 async function refreshMyTrips() {
@@ -1177,7 +1168,10 @@ async function refreshMyTrips() {
 }
 // Tap a trip sheet card: open / close its stops.
 document.addEventListener('click', e => {
-  if (e.target.closest && e.target.closest('#my-trips, #leader-cards')) PaTripStops.onTap(e, key => ctx.stopItems.get(key));
+  if (!e.target.closest || !e.target.closest('#my-trips')) return;
+  // Finished trips bar: show / hide them.
+  if (e.target.closest('[data-done-toggle]')) { ctx.showDone = !ctx.showDone; renderStopCards(); return; }
+  PaTripStops.onTap(e, key => ctx.stopItems.get(key));
 });
 
 // A run can have several leaders in a day: a different bus can be ahead of
@@ -1188,12 +1182,12 @@ document.addEventListener('click', e => {
 async function refreshLeader() {
   const c = ctx.current;
   if (c && c.run && c.mode === 'live') { const cp = currentPiece(c); if (cp) curBus(cp); }
-  if (!$('leader-cards') || !c || c.mode !== 'live' || !c.st || !c.run) return;
+  if (!$('my-trips') || !c || c.mode !== 'live' || !c.st || !c.run) return;
   const token = ctx.leaderToken = (ctx.leaderToken || 0) + 1;
-  const show = html => {
-    if (token !== ctx.leaderToken || !$('leader-cards')) return;
-    ctx.leaderHtml = html; ctx.leaderCards = null;
-    $('leader-cards').innerHTML = html;
+  // No leader to show (offline, none ahead, still loading): no leader lines.
+  const show = () => {
+    if (token !== ctx.leaderToken || !ctx.leaders || !ctx.leaders.size) return;
+    ctx.leaders = new Map(); renderStopCards();
   };
   // No signal: say so instead of leaving positions that are minutes old.
   if (!navigator.onLine) { show(lineHtml('Leader location unavailable — offline.')); return; }
@@ -1244,36 +1238,20 @@ async function refreshLeader() {
       leaders.push({ f, model });
     }
     if (!leaders.length) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
-    const recs = await Promise.all(leaders.map(x => blockPaddle(x.f.block, c).catch(() => null)));
-    // Each leader's trip ahead of each of my trips still to come (or that its
-    // bus is still out on, running late), as Trip Sheets scorecards.
-    const cards = [];
-    leaders.forEach(({ f, model }, i) => {
-      // Before its pull-out a block is simply not out yet; only once that
-      // time has passed does missing live data mean it may not be running.
-      const note = !model._scheduledOnly ? ''
-        : model._notOutYet
-        ? 'Not in service yet — ' + (model._outIsPullOut ? 'pulls out at ' : 'first trip at ') + S.fmtClock(model._outAtMin)
-        : model.VehicleID
-        ? 'Bus ' + model.VehicleID + ' isn’t sending live data right now'
-        : 'No live data for block ' + f.block;
+    // The leader line under each of my trips still to come (or that its bus
+    // is still out on, running late).
+    const map = new Map();
+    leaders.forEach(({ f, model }) => {
       for (const { t, ldr } of f.pairs) {
         const stillOn = f.liveBus && f.liveBus.trip != null && String(f.liveBus.trip) === String(ldr.tripId);
         if (t.e < c.nowMin && !stillOn) continue;
-        const ids = f.all.filter(x => x.block === ldr.block && x.route === ldr.route && x.dir === ldr.dir && x.s === ldr.s).map(x => x.tripId);
-        const shift = t.dayShift || 0;
-        cards.push(MT.leaderTripCard({ trip: ldr, ids, mine: t, shift, bus: f.liveBus, vid: String(model.VehicleID || ''),
-          rec: recs[i], dayType: c.run.dayType, date: shift ? S.addDays(c.date, Math.round(shift / 1440)) : c.date, names: f.names, note }));
+        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names }));
       }
     });
-    const seen = new Set();
-    const list = cards.sort((a, b) => a.s - b.s).filter(x => !seen.has(x.key) && seen.add(x.key));
-    if (!list.length) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
-    if (token !== ctx.leaderToken || !$('leader-cards')) return;
-    ctx.leaderCards = list;
+    if (token !== ctx.leaderToken || !$('my-trips')) return;
+    ctx.leaders = map;
     renderStopCards();
-    C.startDueTicker();
-  } catch (_) { show(lineHtml(navigator.onLine ? 'Live lookup failed — no leader data right now.' : 'Leader location unavailable — offline.')); }
+  } catch (_) { if (!navigator.onLine) show(); }   // a failed lookup keeps the lines from before
   clearInterval(ctx.leaderTimer);
   ctx.leaderTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshLeader(); }, 30000);
 }

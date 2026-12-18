@@ -3010,12 +3010,14 @@ function drawView(anim) {
   // direction pick, not on every refresh).
   if ((view.mode === 'all' || view.run) && view.scrollNow && sched.loaded) {
     view.scrollNow = false;
-    const el = document.querySelector('.at-list .prc:not(.at-done)');
+    const el = document.querySelector('.at-list .ts-done-bar, .at-list .prc:not(.at-done)');
     // Below the sticky top bar + header.
     const hdr = document.querySelector('.header');
     const covered = hdr ? hdr.getBoundingClientRect().bottom : 0;
     if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - covered - 12));
   }
+  // Opened from a leader line elsewhere (My Run): go to that card once.
+  if (view.jump && sched.loaded && (view.mode === 'all' || view.run)) { const k = view.jump; view.jump = ''; jumpToTrip(k); }
 }
 
 function renderBottomBar() {
@@ -3317,13 +3319,15 @@ function allTripsCardHtml(it, anim, idx) {
   const withDir = view.run || (ALL_TRIPS_PAGE && !view.atDir);
   const numTag = (n, cls) => '<span class="at-nth' + (cls ? ' ' + cls : '') + '">#' + (n || '?') + (withDir ? '-' + esc(dirShort(it.dir)) : '') + '</span>';
   const nth = it.from ? '<span class="at-nth from">FROM ' + esc(it.from.route) + '</span>'
-    : it.layover ? '<span class="at-nth lay">LAYOVER</span>' : (it.nth || it.liveView) ? numTag(it.nth, it.tagCls) : '';
+    : it.layover ? '<span class="at-nth lay">LAYOVER</span>'
+    : (ALL_TRIPS_PAGE || view.run) && !it.liveView ? ''      // trip sheets: no trip number
+    : (it.nth || it.liveView) ? numTag(it.nth, it.tagCls) : '';
   const tag = it.inService ? '<span class="at-tag now">IN SERVICE</span>' : '';
   // Trip Sheets (and "Run N only" sheets): tap the card for its stop list.
   const sheet = (ALL_TRIPS_PAGE || view.run) && !it.layover && !it.from && it.ids;
   const key = sheet ? stopKey(it) : '';
   let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (key ? PaTripStops.openCls(key) : '') + (anim ? ' fade-in' : '') + '"' +
-       (key ? ' data-stops="' + esc(key) + '"' : '') + ' style="animation-delay:' + (idx * 0.015) + 's">';
+       (key ? ' data-stops="' + esc(key) + '"' : '') + ' data-trip="' + esc(it.blk + '|' + it.s) + '" style="animation-delay:' + (idx * 0.015) + 's">';
   h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
   h += '<div class="prc-head-bottom"><span class="at-time">' + tag + fmtClock(it.s) + ' – ' + fmtClock(it.e) + '</span>' +
        '<div class="prc-routes">' + routes + '</div></div></div>';
@@ -3367,8 +3371,7 @@ function allTripsCardHtml(it, anim, idx) {
   h += '<div class="at-trips">';
   h += it.done ? '<span class="at-dir done">DONE</span>'
                : '<span class="at-dir' + (it.cur ? ' cur' : '') + '">' + it.left + ' ' + esc(dirShort(it.dir)) + '</span>';
-  const vRaw = it.vid != null ? String(it.vid) : lv ? String(lv.VehicleID || '').trim() : '';
-  const vid = (vRaw && vRaw !== '0' ? vRaw : '') || knownVehicleFor(it.blk);
+  const vid = tripVid(it);
   const tip = it.ghost && vid ? ghostBusTip(it.blk, vid) : '';
   h += vid ? '<span class="at-bus' + (tip ? ' has-tip" tabindex="0" data-tip="' + esc(tip) : '') + '">' + ICONS.bus + ' ' + esc(vid) + '</span>'
            : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>';
@@ -3376,7 +3379,75 @@ function allTripsCardHtml(it, anim, idx) {
   h += PaTags.blockTag(state.route, it.blk);
   // Passenger load, far right — only while the bus is live.
   if (lv && !it.done) h += loadTagHtml(lv.estimated_seat_availability);
-  return h + '</div></div>';
+  h += '</div>';
+  // Trip sheets: the bus ahead of this trip, the same way ("2 EB · bus ·
+  // block LEADER"); a tap jumps to that block's trip sheet card.
+  if (it.leader && !it.done && (ALL_TRIPS_PAGE || view.run)) h += leaderLineHtml(it.leader);
+  return h + '</div>';
+}
+
+// The bus number on a card: its own, the live one, else today's pairing.
+function tripVid(it) {
+  const lv = it.live;
+  const vRaw = it.vid != null ? String(it.vid) : lv ? String(lv.VehicleID || '').trim() : '';
+  return (vRaw && vRaw !== '0' ? vRaw : '') || knownVehicleFor(it.blk);
+}
+// The leader of each trip: the trip that left before it in its direction
+// from the same first stop (else any trip before it that way), another
+// block - as pa-live-cards leaderForTrip does for My Run.
+function attachLeaders(items) {
+  const byDir = new Map();
+  for (const x of items) { if (!byDir.has(x.dir)) byDir.set(x.dir, []); byDir.get(x.dir).push(x); }
+  const first = new Map();
+  const firstOf = x => { const k = x.blk + '|' + x.s; if (!first.has(k)) first.set(k, firstStopAt(x.blk, x.s) || ''); return first.get(k); };
+  for (const it of items) {
+    let best = null, same = null;
+    for (const t of byDir.get(it.dir) || []) {
+      if (t.blk === it.blk || t.s >= it.s) continue;
+      if (!best || t.s > best.s) best = t;
+      if (firstOf(it) && firstOf(t) === firstOf(it) && (!same || t.s > same.s)) same = t;
+    }
+    it.leader = same || best || null;
+  }
+}
+function leaderLineHtml(l) {
+  const vid = tripVid(l);
+  return '<div class="at-trips at-lead" role="button" tabindex="0" data-jump="' + esc(l.blk + '|' + l.s) + '" title="Go to the leader\'s trip sheet">' +
+    (l.done ? '<span class="at-dir done">DONE</span>' : '<span class="at-dir">' + l.left + ' ' + esc(dirShort(l.dir)) + '</span>') +
+    (vid ? '<span class="at-bus">' + ICONS.bus + ' ' + esc(vid) + '</span>' : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>') +
+    PaTags.blockTag(state.route, l.blk) + '<span class="at-lead-tag">LEADER</span><span class="at-lead-go">›</span></div>';
+}
+// Scroll to a trip sheet card ("block|start") and flash it: shows the
+// finished trips or drops a search / direction filter when that hides it.
+function jumpToTrip(key) {
+  const find = () => document.querySelector('#content .prc[data-trip="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
+  let card = find();
+  if (!card && sched.loaded) {
+    if (!ALL_TRIPS_PAGE) { location.href = 'block-tracker.html?view=all&route=' + encodeURIComponent(state.route) + '&jump=' + encodeURIComponent(key); return true; }
+    view.showDone = true;
+    if (view.run || view.blk || view.atDir) {
+      const box = document.getElementById('busSearch'); if (box) box.value = '';
+      view.run = ''; view.blk = ''; view.atDir = ''; view.tsMiss = ''; view.tsSearch = ''; renderTypeRow();
+    }
+    lastHTML = ''; drawView(false);
+    card = find();
+  }
+  if (!card) return false;
+  // Put it under the sticky header; again for a moment while the cards
+  // above it are still filling in (live lines, bus numbers), unless the
+  // user has scrolled since.
+  const place = () => {
+    const c = find() || card;
+    const hdr = document.querySelector('.header');
+    const covered = hdr ? hdr.getBoundingClientRect().bottom : 0;
+    window.scrollTo(0, Math.max(0, c.getBoundingClientRect().top + window.scrollY - covered - 12));
+    return window.scrollY;
+  };
+  let at = place();
+  [250, 800, 1600, 3000].forEach(ms => setTimeout(() => { if (Math.abs(window.scrollY - at) < 2) at = place(); }, ms));
+  card.classList.remove('ts-flash'); void card.offsetWidth; card.classList.add('ts-flash');
+  setTimeout(() => card.classList.remove('ts-flash'), 1800);
+  return true;
 }
 
 // Passenger load from the live feed (estimated_seat_availability), as a
@@ -3954,6 +4025,7 @@ function buildAllTripsPage(anim) {
 
 function buildAllTripsList(anim) {
   let items = sched.loaded ? allTripsItems() : [];
+  attachLeaders(items);
   // "Run 558 only": every card that run drives (a relief card counts for both runs).
   const runNo = view.run ? view.run.split('|')[1] : '';
   if (view.run) items = items.filter(it => runsOnBlockDuring(it.blk, it.s, it.e).some(r => runKey(r) === view.run));
@@ -3979,7 +4051,14 @@ function buildAllTripsList(anim) {
   if (!sched.loaded) return h + '<div class="at-empty">Loading the timetable…</div>';
   if (!items.length) return h + '<div class="at-empty">No trips ' + (ALL_TRIPS_PAGE ? tsDayWords() : 'today') + (view.run ? ' for Run ' + esc(runNo) + ' on Route ' : view.blk ? ' for Block ' + esc(view.blk) + ' on Route ' : ' on Route ') + esc(state.route) +
     (view.run ? ' <button type="button" class="at-runf on" data-run-filter="">Show all runs</button>' : '') + '</div>';
-  return h + '<div class="at-list">' + items.map((it, i) => allTripsCardHtml(it, anim, i)).join('') + '</div>';
+  // Finished trips fold away behind one bar at the top.
+  const done = items.filter(it => it.done), rest = items.filter(it => !it.done);
+  let list = '';
+  if (done.length) list += '<button type="button" class="ts-done-bar" data-k="donebar" data-done-toggle aria-expanded="' + !!view.showDone + '">' +
+    'Finished trips (' + done.length + ')<span class="st-chev">▾</span></button>' +
+    (view.showDone ? done.map((it, i) => allTripsCardHtml(it, anim, i)).join('') : '');
+  list += rest.map((it, i) => allTripsCardHtml(it, anim, i)).join('');
+  return h + '<div class="at-list">' + list + '</div>';
 }
 
 // The Detours view: every active detour on this route, both directions in one
@@ -4407,6 +4486,11 @@ function manageLayoverTimers() {
     // Trip Sheets card: Stops / Connections open and close their panels; a
     // tap elsewhere on the card opens / closes Stops (not on a button, link,
     // the bus tip, nor inside an open panel).
+    // Finished trips bar: show / hide them.
+    if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
+    // Leader line: to the leader's trip sheet card.
+    const jl = e.target.closest('[data-jump]');
+    if (jl) { jumpToTrip(jl.dataset.jump); return; }
     if (PaTripStops.onTap(e, stopItemFor)) return;
     // Leaders expand/collapse — only the right-side "Leaders" control toggles
     // the panel; run chips (also on this line) fall through to open their PDF.
@@ -4620,8 +4704,13 @@ function depotRoutes(depot) { return sortRoutes([...(paddle.routesByDepot.get(de
 // else the Paddle App's own depot for its current pick; else the first.
 function initialDepot() {
   const saved = lsGet('bt_depot');
-  if (paddle.depots.includes(saved)) return saved;
   const route = lsGet('bt_route');
+  // A link to another depot's route (a leader from another depot): that depot.
+  if (view.jumpRoute && paddle.depots.includes(saved) && !depotRoutes(saved).some(r => isSameRoute(r, route))) {
+    const d = paddle.depots.find(x => depotRoutes(x).some(r => isSameRoute(r, route)));
+    if (d) return d;
+  }
+  if (paddle.depots.includes(saved)) return saved;
   const withRoute = route && paddle.depots.find(d => depotRoutes(d).some(r => isSameRoute(r, route)));
   if (withRoute) return withRoute;
   const season = lsGet('paddleSeason');
@@ -5126,6 +5215,13 @@ const IDLE_HTML = document.getElementById('content').innerHTML;
 
   // Until the pick loads (it fills both dropdowns, see fillDepots), show
   // the saved route alone so it can load straight away.
+  const qs = new URLSearchParams(location.search);
+  if (ALL_TRIPS_PAGE && qs.get('route')) {
+    lsSet('bt_route', qs.get('route'));
+    view.jump = qs.get('jump') || '';
+    view.jumpRoute = qs.get('route');
+    history.replaceState(null, '', location.pathname + '?view=all');
+  }
   const sr = lsGet('bt_route');
   if (sr) {
     routeSel.insertAdjacentHTML('beforeend', '<option value="' + esc(sr) + '">Route ' + esc(sr) + '</option>');

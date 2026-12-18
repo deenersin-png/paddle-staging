@@ -69,7 +69,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
     const left = trips.filter((x, j) => j >= i && x.route === t.route && x.dir === t.dir && x.piece === t.piece).length;
     const key = 'my|' + t.block + '|' + t.route + '|' + t.dir + '|' + t.s;
     return {
-      key, label: 'TRIP ' + (i + 1) + '/' + trips.length, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
+      key, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,
@@ -78,22 +78,14 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   });
 }
 
-// A leader's trip ahead of one of mine, as a card model.
-//   { trip: the leader's trip (GTFS clock), ids, mine: my trip (run clock),
-//     shift: run clock - GTFS clock, bus: its live bus or null, vid,
-//     rec: its block paddle, dayType, date: my trip's service date, names, note }
-export function leaderTripCard({ trip, ids, mine, shift = 0, bus, vid = '', rec, dayType, date, names = {}, note = '' }) {
-  const run = C.runForTrip(rec, trip);
-  const onThis = bus && bus.trip != null && ids.includes(String(bus.trip));
+// The leader line under one of my trips: the leader's trip ahead of it
+// ("2 EB · bus · block LEADER"), linking to that block's Trip Sheets card.
+//   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
+export function leaderLine({ trip, all, vid = '', names = {} }) {
+  const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
   const dir = (names[trip.route] || {})[trip.dir] || '';
-  const s = trip.s + shift, e = trip.e + shift;
   return {
-    key: 'ldr|' + trip.block + '|' + trip.route + '|' + trip.dir + '|' + trip.s,
-    label: 'LEADER', labelCls: 'lay', runNo: run ? run.runno : '', runLink: run && run.link ? run.link : '',
-    day: DAY[dayType] || 'Weekday', s, e, route: trip.route, routes: [trip.route], first: trip.first, last: trip.last,
-    inService: !!onThis, done: false, live: onThis ? bus : null, vid: (bus && String(bus.VehicleID || bus.label || '')) || vid,
-    blk: trip.block, dirShort: C.dirShort(dir), left: 1,
-    note: ['Ahead of your ' + S.fmtClock(mine.s) + ' trip', note].filter(Boolean).join(' · '),
-    item: { route: trip.route, ids, s, live: onThis ? bus : null, done: false, date, liveOk: true },
+    blk: trip.block, route: trip.route, left: starts.size || 1, dirShort: C.dirShort(dir), vid,
+    href: 'block-tracker.html?view=all&route=' + encodeURIComponent(trip.route) + '&jump=' + encodeURIComponent(trip.block + '|' + trip.s),
   };
 }

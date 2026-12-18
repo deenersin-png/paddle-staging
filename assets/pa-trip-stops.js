@@ -356,8 +356,23 @@
     const ld = lv && !c.done && LOAD[lv.estimated_seat_availability];
     if (ld) h += '<span class="at-load ' + ld[1] + '" title="Passenger load">' + ld[0] + (ld[2] ? '<span class="ld-x">' + ld[2] + '</span>' : '') + '</span>';
     h += '</div>';
+    // The bus ahead (My Run): tap to go to its Trip Sheets card.
+    const l = c.lead;
+    if (l && !c.done) h += '<a class="at-trips at-lead" href="' + esc(l.href) + '" title="Go to the leader\'s trip sheet">' +
+      '<span class="at-dir">' + esc(l.left) + ' ' + esc(l.dirShort || '') + '</span>' +
+      (l.vid ? '<span class="at-bus">' + BUS_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_ICO + ' Bus# pending</span>') +
+      (window.PaTags ? window.PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') +
+      '<span class="at-lead-tag">LEADER</span><span class="at-lead-go">›</span></a>';
     if (c.note) h += '<div class="at-note">' + esc(c.note) + '</div>';
     return h + '</div>';
+  }
+  // A list of cards with the finished ones folded behind one bar on top.
+  function cardsHtml(cards, showDone) {
+    const done = cards.filter(c => c.done), rest = cards.filter(c => !c.done);
+    let h = '';
+    if (done.length) h += '<button type="button" class="ts-done-bar" data-k="donebar" data-done-toggle aria-expanded="' + !!showDone + '">' +
+      'Finished trips (' + done.length + ')<span class="st-chev">▾</span></button>' + (showDone ? done.map(cardHtml).join('') : '');
+    return h + rest.map(cardHtml).join('');
   }
 
   // ---- open / close ---------------------------------------------------------
@@ -370,7 +385,7 @@
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
     if (b && card.contains(b)) { toggle(card, b.dataset.exp, itemFor); return true; }
-    if (e.target.closest('a, button, [data-tip], .st-list, .cx-list')) return false;
+    if (e.target.closest('a, button, [data-tip], [data-jump], .st-list, .cx-list')) return false;
     if (window.getSelection && String(window.getSelection())) return false;
     toggle(card, 'stops', itemFor);
     return true;
@@ -385,6 +400,14 @@
       P.set().delete(key); listY.delete(key + P.y);
       card.classList.remove(P.cls); if (btn) btn.setAttribute('aria-expanded', 'false');
       return;
+    }
+    // Only one panel open at a time: opening this one closes the other.
+    for (const w of Object.keys(PANELS)) {
+      const O = PANELS[w];
+      if (w === which || !O.set().has(key)) continue;
+      O.set().delete(key); listY.delete(key + O.y);
+      card.classList.remove(O.cls);
+      const ob = card.querySelector('[data-exp="' + w + '"]'); if (ob) ob.setAttribute('aria-expanded', 'false');
     }
     P.set().add(key);
     const it = itemFor(key);
@@ -484,6 +507,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, cardsHtml, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();
