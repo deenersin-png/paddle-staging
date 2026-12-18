@@ -33,10 +33,38 @@ export function groupTrips(trips) {
 // The service date a trip of the run belongs to: the run's date, a day on for
 // a night liner's after-midnight trip (dayShift +1440).
 const tripDate = (date, t) => (t.dayShift ? S.addDays(date, Math.round(t.dayShift / 1440)) : date);
+export const tripIso = tripDate;
+
+// Trip numbers as on the Trip Sheets page (assets/pa-trip-num.js) over the
+// route's trips on the trip's service date: "#1 EB" and "2/4 WB". Trips
+// starting at or after their block's pull-in never run and are not counted
+// (as Trip Sheets); on another date (a night liner's next-day trips) they
+// all are, as Trip Sheets counts tonight's / last night's lists.
+const numsMem = new Map();
+export function numbersOn(route, iso, dayType, pullIns, ownDay) {
+  const skip = !!(ownDay && pullIns && pullIns.size);
+  const k = route + '|' + iso + '|' + dayType + '|' + (skip ? 1 : 0);
+  if (!numsMem.has(k)) {
+    const p = S.routeTripsOn(route, iso, dayType).then(list => globalThis.PaTripNum.number(
+      list.filter(t => !(skip && S.isPhantomTrip(t, pullIns))).map(t => ({ blk: t.block, s: t.s, e: t.e, dir: t.dir }))));
+    p.catch(() => numsMem.delete(k));
+    numsMem.set(k, p);
+  }
+  return numsMem.get(k);
+}
+// One trip's number and place: { num, pos } (GTFS clock start).
+export async function tripNumbers(route, iso, dayType, pullIns, ownDay, block, gtfsS) {
+  try {
+    const r = await numbersOn(route, iso, dayType, pullIns, ownDay);
+    const k = String(block) + '|' + gtfsS;
+    return { num: r.num.get(k) || 0, pos: r.pos.get(k) || null };
+  } catch (_) { return { num: 0, pos: null }; }
+}
+
 
 // The run's trips as card models.
 //   { run, runNo, date, mode ('live' | 'next'), nowMin, runLink }
-export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = '' }) {
+export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = '', pullIns = null }) {
   if (!run || run.synthetic) return [];
   const pieces = (run.pieces || []).map(p => ({ p, runNo, dayType: run.dayType }));
   if (run.shortRun && run.shortRun.pieces) run.shortRun.pieces.forEach(p => pieces.push({ p, runNo: run.shortRun.runNo, dayType: run.shortRun.dayType || run.dayType }));
@@ -47,10 +75,20 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   }));
   const trips = groupTrips(lists.flat());
   if (!trips.length) return [];
+  // Each run's routes in the order it drives them (its other routes on its
+  // cards) - the routes of its trips, not the paddle label ("21-42" on a run
+  // that only drives the 21).
+  const runRoutes = new Map();
+  for (const t of trips) {
+    if (!runRoutes.has(t.runNo)) runRoutes.set(t.runNo, []);
+    const l = runRoutes.get(t.runNo);
+    if (!l.includes(t.route)) l.push(t.route);
+  }
   const live = mode === 'live';
   let buses = [];
   if (live) { try { buses = await L.fetchRoutes([...new Set(pieces.flatMap(x => x.p.routes || []))]); } catch (_) {} }
   const names = Object.fromEntries(await Promise.all([...new Set(trips.map(t => t.route))].map(async r => [r, await dirNames(r)])));
+  const nums = await Promise.all(trips.map(t => tripNumbers(t.route, tripDate(date, t), t.dayType, pullIns, !t.dayShift, t.block, t.s - (t.dayShift || 0))));
 
   // Per block: the trip its live bus is on; trips before it are done.
   const busOf = blk => buses.find(b => String(b.BlockID || '') === String(blk));
@@ -81,6 +119,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
     }
     return {
       key, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
+      num: nums[i].num, pos: nums[i].pos, runRoutes: runRoutes.get(t.runNo) || [],
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,
@@ -92,11 +131,11 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
 // The leader lines under one of my trips: the leader's trip ahead of it
 // ("2 EB · bus · block LEADER") and its From / To.
 //   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
-export function leaderLine({ trip, all, vid = '', names = {} }) {
+export function leaderLine({ trip, all, vid = '', names = {}, pos = null }) {
   const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
   const dir = (names[trip.route] || {})[trip.dir] || '';
   return {
-    blk: trip.block, route: trip.route, left: starts.size || 1, dirShort: C.dirShort(dir), vid,
+    blk: trip.block, route: trip.route, left: starts.size || 1, pos, dirShort: C.dirShort(dir), vid,
     s: trip.s, e: trip.e, first: trip.first || '', last: trip.last || '',
   };
 }

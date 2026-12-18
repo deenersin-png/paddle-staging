@@ -338,6 +338,7 @@ a.run-chip:active{opacity:.7}
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-holiday.js"></script>
+<script src="assets/pa-trip-num.js"></script>
 <script src="assets/pa-trip-stops.js"></script>
 <script src="assets/pa-fit.js"></script>
 </head>
@@ -3139,26 +3140,18 @@ function tripNumbers() {
   // Today's trips count from #1; last night's leftovers (midnight-4 AM) keep
   // the numbers they had last night, counted over last night's whole list.
   const number = (list, skipPhantom) => {
-    const all = new Map();
+    // assets/pa-trip-num.js, the same rule as My Run's trip sheets: the
+    // number in its direction, and its place among its block's trips that
+    // way ([2, 4] = 2/4).
+    const rows = [];
     for (const t of list) {
       const blk = String(t.block_id);
       const s = timeStrToMin(t.start), e = timeStrToMin(t.end);
       if (s == null || e == null || (skipPhantom && isPhantomTrip(blk, s))) continue;
-      const k = blk + '|' + s;
-      if (!all.has(k)) all.set(k, { k, blk, s, e, dir: tripDirOf(t) });
+      rows.push({ blk, s, e, dir: tripDirOf(t) });
     }
-    // Also each trip's place among its block's trips that way: [2, 4] = 2/4.
-    const out = new Map(), count = new Map(), pos = new Map(), per = new Map();
-    [...all.values()].sort((a, b) => a.s - b.s || a.e - b.e || a.blk.localeCompare(b.blk)).forEach(x => {
-      const n = (count.get(x.dir) || 0) + 1;
-      count.set(x.dir, n);
-      out.set(x.k, n);
-      const bk = x.blk + '|' + x.dir, p = (per.get(bk) || 0) + 1;
-      per.set(bk, p);
-      pos.set(x.k, [p, bk]);
-    });
-    for (const [k, v] of pos) pos.set(k, [v[0], per.get(v[1])]);
-    return { out, pos };
+    const r = PaTripNum.number(rows);
+    return { out: r.num, pos: r.pos };
   };
   const today = [], left = [], tonight = [];
   for (const [blk, raw] of sched.blockTrips) for (const t of raw) (t.lastNight ? left : t.tonight ? tonight : today).push({ ...t, block_id: blk });

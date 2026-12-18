@@ -197,6 +197,7 @@ h2.k{margin-bottom:10px}
 <link rel="stylesheet" href="assets/pa-ot-banner.css">
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
+<script src="assets/pa-trip-num.js"></script>
 <script src="assets/pa-trip-stops.js"></script>
 <script src="assets/pa-fit.js"></script>
 <script src="assets/pa-holiday.js"></script>
@@ -1130,7 +1131,8 @@ const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 // finished ones folded behind one bar.
 const myLeadKey = c => c.key.replace(/^my\|/, '');
 function myCardsHtml() {
-  const cards = (ctx.myCards || []).map(c => { const l = ctx.leaders && ctx.leaders.get(myLeadKey(c)); return l ? { ...c, lead: l } : c; });
+  const open = ctx.rtOpen || new Set();
+  const cards = (ctx.myCards || []).map(c => { const l = ctx.leaders && ctx.leaders.get(myLeadKey(c)); return { ...c, lead: l || null, rtOpen: open.has(c.key) }; });
   return PaTripStops.cardsHtml(cards, ctx.showDone);
 }
 function myTripsKey(c) { return c ? c.mode + '|' + c.date + '|' + ((c.r && c.r.runNo) || '') : ''; }
@@ -1158,8 +1160,11 @@ async function refreshMyTrips() {
     const { slug } = await slugForDate(c.r.depotKey || ctx.profile.depotKey, c.date);
     link = (slug && await S.paddleLinkFor(slug, c.run.dayType, c.r.runNo)) || '';
   } catch (_) {}
+  // Pull-ins: trips after them never run and get no trip number (Trip Sheets' rule).
+  let pullIns = null;
+  try { pullIns = S.pullInMap(await allBlockPaddles(c)); } catch (_) {}
   let cards = [];
-  try { cards = await MT.myTripCards({ run: c.run, runNo: c.r.runNo, date: c.date, mode: c.mode, nowMin: c.nowMin, runLink: link }); } catch (_) {}
+  try { cards = await MT.myTripCards({ run: c.run, runNo: c.r.runNo, date: c.date, mode: c.mode, nowMin: c.nowMin, runLink: link, pullIns }); } catch (_) {}
   if (token !== ctx.myTripsToken || ctx.current !== c) return;
   ctx.myCards = cards; ctx.myTripsKey = myTripsKey(c);
   renderStopCards();
@@ -1172,6 +1177,9 @@ document.addEventListener('click', e => {
   if (!e.target.closest || !e.target.closest('#my-trips')) return;
   // Finished trips bar: show / hide them.
   if (e.target.closest('[data-done-toggle]')) { ctx.showDone = !ctx.showDone; renderStopCards(); return; }
+  // Route tag with "+2 ▾": show / hide the run's routes.
+  const rtb = e.target.closest('[data-rt-toggle]');
+  if (rtb) { const k = rtb.dataset.rtToggle, o = ctx.rtOpen || (ctx.rtOpen = new Set()); o.has(k) ? o.delete(k) : o.add(k); renderStopCards(); return; }
   PaTripStops.onTap(e, key => ctx.stopItems.get(key));
 });
 
@@ -1242,13 +1250,15 @@ async function refreshLeader() {
     // The leader line under each of my trips still to come (or that its bus
     // is still out on, running late).
     const map = new Map();
-    leaders.forEach(({ f, model }) => {
+    for (const { f, model } of leaders) {
       for (const { t, ldr } of f.pairs) {
         const stillOn = f.liveBus && f.liveBus.trip != null && String(f.liveBus.trip) === String(ldr.tripId);
         if (t.e < c.nowMin && !stillOn) continue;
-        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names }));
+        // Its place among its block's trips that way ("2/4 WB"), as on Trip Sheets.
+        const { pos } = await MT.tripNumbers(ldr.route, MT.tripIso(c.date, t), c.run.dayType, pullIns, !t.dayShift, ldr.block, ldr.s);
+        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names, pos }));
       }
-    });
+    }
     if (token !== ctx.leaderToken || !$('my-trips')) return;
     ctx.leaders = map;
     renderStopCards();

@@ -337,10 +337,12 @@
     const inner = '<span class="prc-num">' + esc(c.runNo || '—') + '</span><span class="prc-day">' + esc(day) + '</span>';
     const runBtn = c.runLink ? '<a class="at-runbtn" href="' + esc(c.runLink) + '" target="_blank" rel="noopener">' + inner + '</a>'
                              : '<span class="at-runbtn nolink">' + inner + '</span>';
-    // The route top left; the times are on the From / To lines below, so
-    // the second line is only there for IN SERVICE.
-    const routes = window.PaTags ? stateRoutes(window.PaTags.routeList(c.routes || [c.route], c.route, false), c.stateCls) : esc(c.route);
-    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + routes + '</div>' +
+    // Top left the trip's number in its direction for the day ("#1 EB", as
+    // on the Trip Sheets page), coloured as on the Live pages; the route
+    // while the number isn't known. The times are on the From / To lines.
+    const routes = c.num ? '<span class="pa-rt-cur ' + (c.stateCls ? 'at-nth ' + esc(c.stateCls) : 'ts-idle') + '">#' + esc(c.num) + ' ' + esc(c.dirShort || '') + '</span>'
+      : window.PaTags ? stateRoutes(window.PaTags.routeList(c.routes || [c.route], c.route, false), c.stateCls) : esc(c.route);
+    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt' + (c.num ? ' ts-num' : '') + '">' + routes + '</div>' +
       (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div></div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
     h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
@@ -350,17 +352,28 @@
       const lt = late === 0 ? ['ontime', 'On Time'] : late < 0 ? ['early', Math.abs(late) + 'm early'] : [late < 6 ? 'mild' : 'bad', '+' + late + 'm late'];
       h += '<div class="at-loc"><span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span><span class="late-tag ' + lt[0] + '">' + lt[1] + '</span></div>';
     }
-    h += '<div class="at-trips">' + (c.done ? '<span class="at-dir done">DONE</span>'
+    // First tab: the trip's place among its block's trips that way ("2/4 WB").
+    h += '<div class="at-trips">' + (c.pos ? '<span class="at-dir' + (c.done ? ' done' : c.inService ? ' cur' : '') + '">' + posText(c.pos, c.dirShort) + '</span>'
+      : c.done ? '<span class="at-dir done">DONE</span>'
       : '<span class="at-dir' + (c.inService ? ' cur' : '') + '">' + (c.left || 1) + ' ' + esc(c.dirShort || '') + '</span>');
     h += c.vid ? '<span class="at-bus">' + BUS_ICO + ' ' + esc(c.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_ICO + ' Bus# pending</span>';
-    h += window.PaTags ? window.PaTags.blockTag(c.route, c.blk) : '<span class="at-blk">' + esc(c.blk) + '</span>';
+    // Route tag; when the run also drives other routes it carries "+2 ▾" and
+    // a tap shows the run's routes in paddle order, this one marked.
+    const blk = window.PaTags ? window.PaTags.blockTag(c.route, c.blk) : '<span class="at-blk">' + esc(c.blk) + '</span>';
+    const others = (c.runRoutes || []).filter(r => !sameRoute(r, c.route));
+    h += others.length
+      ? '<button type="button" class="ts-blk-btn" data-k="rtbtn" data-rt-toggle="' + esc(c.key) + '" aria-expanded="' + !!c.rtOpen + '" aria-label="Routes of this run">' +
+          blk + '<span class="ts-more">+' + others.length + '<span class="st-chev">▾</span></span></button>'
+      : blk;
     const ld = lv && !c.done && LOAD[lv.estimated_seat_availability];
     if (ld) h += '<span class="at-load ' + ld[1] + '" title="Passenger load">' + ld[0] + (ld[2] ? '<span class="ld-x">' + ld[2] + '</span>' : '') + '</span>';
     h += '</div>';
+    if (others.length && c.rtOpen) h += '<div class="ts-rts" data-k="rts"><div class="ts-rts-run"><span class="ts-rts-lbl">Run ' + esc(c.runNo || '') + '</span>' +
+      '<span class="ts-rts-list">' + (window.PaTags ? stateRoutes(window.PaTags.routeList(c.runRoutes, c.route, false, sameRoute), c.stateCls) : esc(c.runRoutes.join(' | '))) + '</span></div></div>';
     // The bus ahead (My Run): its tags, then its own From / To lines.
     const l = c.lead;
     if (l && !c.done) h += '<div class="at-lead-box"><div class="at-trips at-lead">' +
-      '<span class="at-dir">' + esc(l.left) + ' ' + esc(l.dirShort || '') + '</span>' +
+      (l.pos ? '<span class="at-dir">' + posText(l.pos, l.dirShort) + '</span>' : '<span class="at-dir">' + esc(l.left) + ' ' + esc(l.dirShort || '') + '</span>') +
       (l.vid ? '<span class="at-bus">' + BUS_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_ICO + ' Bus# pending</span>') +
       (window.PaTags ? window.PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') +
       '<span class="at-lead-tag">LEADER</span></div>' +
@@ -374,6 +387,11 @@
   // yellow = it passed its leader, purple = at the terminal before it,
   // blue = coming over from another route, gray / black = should be out but
   // not on the live feed. No colour: not running now (outlined).
+  // "2/4 WB"
+  const posText = (p, dir) => esc(p[0]) + '/' + esc(p[1]) + ' ' + esc(dir || '');
+  // One route, paddle or GTFS spelling ("L1 OWL" / "L1", "21").
+  const routeBase = r => String(r || '').trim().toUpperCase().split(/\s+/)[0];
+  const sameRoute = (a, b) => routeBase(a) === routeBase(b);
   function stateRoutes(html, cls) {
     return html.replace('class="pa-rt-cur sched"', 'class="pa-rt-cur ' + (cls ? 'at-nth ' + esc(cls) : 'ts-idle') + '"');
   }

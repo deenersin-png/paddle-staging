@@ -537,6 +537,56 @@ export async function loadRouteTrips(route, dayType) {
   return p;
 }
 
+// calendar-days.json: date -> { day, services } (septa-gtfs).
+let calDaysP = null;
+export function loadCalendarDays() {
+  if (!calDaysP) calDaysP = fetchJson(GTFS_BASE + '/calendar-days.json').then(d => { if (!d) calDaysP = null; return d || {}; });
+  return calDaysP;
+}
+/**
+ * The trips of a route file that run on `iso`, as block-tracker.html's
+ * dayTrips / tripsOfDate pick them (Trip Sheets' numbers come from that list):
+ * the date's services from calendar-days.json when the file tags its trips
+ * (`sv`), else the day type's list without the old schedule and, on a
+ * weekday, without the weekend trips septa-gtfs mixes in.
+ */
+export function tripsOnDate(j, dayType, iso, cal) {
+  const e = cal && cal[iso];
+  if (e && Array.isArray(e.services)) {
+    const sv = new Set(e.services.map(String)), seen = new Set(), out = [];
+    let tagged = false;
+    for (const k of ['weekday', 'saturday', 'sunday']) for (const t of (j[k] || [])) {
+      if (t.sv == null) continue;
+      tagged = true;
+      const id = String(t.trip_id);
+      if (!sv.has(String(t.sv)) || seen.has(id)) continue;
+      seen.add(id); out.push(t);
+    }
+    if (tagged) return out;
+  }
+  const list = withoutOldSchedule(j[dayType] || []);
+  if (dayType !== 'weekday') return list;
+  const weekend = new Set([...(j.saturday || []), ...(j.sunday || [])].map(t => String(t.trip_id)));
+  const own = list.filter(t => !weekend.has(String(t.trip_id)));
+  return own.length ? own : list;
+}
+/** All trips on one route on one date, normalised like loadRouteTrips. */
+export async function routeTripsOn(route, iso, dayType) {
+  const key = route + '|@' + iso + '|' + dayType;
+  if (tripsMem.has(key)) return tripsMem.get(key);
+  const p = (async () => {
+    const [j, cal] = await Promise.all([fetchJson(GTFS_BASE + '/' + encodeURIComponent(route) + '.json'), loadCalendarDays()]);
+    if (!j) { tripsMem.delete(key); throw new Error('trips not loaded: ' + route); }
+    return tripsOnDate(j, dayType, iso, cal).map(t => ({
+      tripId: String(t.trip_id), block: String(t.block_id || ''), route,
+      dir: t.direction, s: gtfsToMin(t.start), e: gtfsToMin(t.end)
+    })).filter(t => t.s != null && t.e != null);
+  })();
+  tripsMem.set(key, p);
+  p.catch(() => tripsMem.delete(key));
+  return p;
+}
+
 /** Every trip on a set of routes (an interlined block spans two files). */
 export async function routeTrips(routes, dayType) {
   const all = (await Promise.all(routes.map(r => loadRouteTrips(r, dayType)))).flat();
