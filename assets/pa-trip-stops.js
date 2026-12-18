@@ -255,7 +255,7 @@
     // block: the first one's time, each route and direction once.
     const blocks = [];
     let pending = false;
-    for (let i = from; i < stops.length - 1; i++) {
+    for (let i = from; i < stops.length; i++) {
       const c = connections(data, stops, i, ctx);
       if (c.pending) pending = true;
       if (!c.list.length) continue;
@@ -269,27 +269,44 @@
     let h = blocks.map(b => '<div class="cxs" data-k="c' + b.i + '"><div class="cxs-h"><span class="st-t">' + fmtClock(stops[b.i].g + shift) + '</span>' +
       '<span class="cxs-n">' + esc(b.name) + '</span></div>' + b.list.map(g => cxRowHtml(g, shift)).join('') + '</div>').join('');
     if (pending) h += '<div class="cx-wait" data-k="wait">Loading connections…</div>';
-    else if (!h) h = msgHtml(from >= stops.length - 1 ? 'No stops left with connections.' : 'No connecting routes on this trip.');
+    else if (!h) h = msgHtml(from >= stops.length ? 'No stops left with connections.' : 'No connecting routes on this trip.');
     if (h.indexOf('class="cxs"') >= 0)
       h = '<div class="cx-key" data-k="key">Buses from 2 min before your scheduled time · <b class="lv">green</b> = live · other times <i>sched</i> = timetable</div>' + h;
     return '<div class="cx-list">' + h + '</div>';
   }
 
-  // Stops panel: this trip's own stops only.
+  // Stops panel: this trip's own main stops only - the terminals and the
+  // timepoints (bold on the paddle). A route with no timepoints shows every
+  // stop. A live bus between two main stops gets its own row there,
+  // "At <the stop it is at / last passed>"; the next main stop is NEXT.
   function listHtml(it) {
     const v = tripView(it);
     if (v.msg) return msgHtml(v.msg);
     const { stops, shift, spot } = v;
+    const end = stops.length - 1;
+    const anyTp = stops.some((x, i) => i > 0 && i < end && x.tp);
+    const keep = i => !anyTp || i === 0 || i === end || !!stops[i].tp;
+    const at = spot ? spot.last : -1;
+    let nextMain = -1;
+    if (spot && spot.next >= 0) for (let i = spot.next; i <= end; i++) if (keep(i)) { nextMain = i; break; }
+    const busRow = at >= 0 && !keep(at);
     let h = '<ol class="st-list">';
-    stops.forEach((x, i) => {
-      const cls = spot ? (i === spot.last ? ' st-last' : i === spot.next ? ' st-next'
-        : (spot.next >= 0 ? i < spot.next : i < spot.last) ? ' st-past' : '') : '';
-      const term = i === 0 || i === stops.length - 1 ? ' st-term' : '';
+    for (let i = 0; i <= end; i++) {
+      if (busRow && i === nextMain) h += busHtml(stops[at], shift);
+      if (!keep(i)) continue;
+      const x = stops[i];
+      const cls = !spot ? '' : i === at ? ' st-last' : i === nextMain ? ' st-next' : i < at ? ' st-past' : '';
+      const term = i === 0 || i === end ? ' st-term' : '';
       h += '<li class="st' + cls + term + (x.tp ? ' st-tp' : '') + '" data-k="s' + i + '"><div class="st-row"><span class="st-t">' + fmtClock(x.g + shift) + '</span><span class="st-dot">' +
-        (spot && i === spot.last ? BUS_ICO : '') + '</span><span class="st-n">' + esc(x.name || x.id) + '</span>' +
-        (spot && i === spot.next ? '<span class="st-tag">NEXT</span>' : '') + '</div></li>';
-    });
+        (i === at ? BUS_ICO : '') + '</span><span class="st-n">' + esc(x.name || x.id) + '</span>' +
+        (i === nextMain ? '<span class="st-tag">NEXT</span>' : '') + '</div></li>';
+    }
+    if (busRow && nextMain < 0) h += busHtml(stops[at], shift);
     return h + '</ol>';
+  }
+  function busHtml(x, shift) {
+    return '<li class="st st-last st-bus" data-k="bus"><div class="st-row"><span class="st-t">' + fmtClock(x.g + shift) + '</span><span class="st-dot">' + BUS_ICO +
+      '</span><span class="st-n"><span class="st-at">At</span> ' + esc(x.name || x.id) + '</span></div></li>';
   }
 
   // The two buttons and their panels, under a card's From / To lines; a closed
