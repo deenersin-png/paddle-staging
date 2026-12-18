@@ -3133,7 +3133,7 @@ const tripDirOf = t => canonDir((sched.dirNames && sched.dirNames[t.direction]) 
 // whatever a search shows — so a number never changes during the day and the
 // trip ahead / behind is always N-1 / N+1. Keyed block|start minute; built
 // once per timetable load.
-let tripNumCache = { src: null, map: null };
+let tripNumCache = { src: null, map: null, pos: null };
 function tripNumbers() {
   if (tripNumCache.src === sched.blockTrips && tripNumCache.map) return tripNumCache.map;
   // Today's trips count from #1; last night's leftovers (midnight-4 AM) keep
@@ -3147,28 +3147,37 @@ function tripNumbers() {
       const k = blk + '|' + s;
       if (!all.has(k)) all.set(k, { k, blk, s, e, dir: tripDirOf(t) });
     }
-    const out = new Map(), count = new Map();
+    // Also each trip's place among its block's trips that way: [2, 4] = 2/4.
+    const out = new Map(), count = new Map(), pos = new Map(), per = new Map();
     [...all.values()].sort((a, b) => a.s - b.s || a.e - b.e || a.blk.localeCompare(b.blk)).forEach(x => {
       const n = (count.get(x.dir) || 0) + 1;
       count.set(x.dir, n);
       out.set(x.k, n);
+      const bk = x.blk + '|' + x.dir, p = (per.get(bk) || 0) + 1;
+      per.set(bk, p);
+      pos.set(x.k, [p, bk]);
     });
-    return out;
+    for (const [k, v] of pos) pos.set(k, [v[0], per.get(v[1])]);
+    return { out, pos };
   };
   const today = [], left = [], tonight = [];
   for (const [blk, raw] of sched.blockTrips) for (const t of raw) (t.lastNight ? left : t.tonight ? tonight : today).push({ ...t, block_id: blk });
-  const map = number(sched.todayAll || today, true);
+  const { out: map, pos } = number(sched.todayAll || today, true);
   const borrow = (list, all) => {
     if (!list.length || !all) return;
     const m = number(all, false);
-    list.forEach(t => { const k = String(t.block_id) + '|' + timeStrToMin(t.start); if (m.has(k)) map.set(k, m.get(k)); });
+    list.forEach(t => { const k = String(t.block_id) + '|' + timeStrToMin(t.start);
+      if (m.out.has(k)) map.set(k, m.out.get(k));
+      if (m.pos.has(k)) pos.set(k, m.pos.get(k)); });
   };
   borrow(left, sched.lastNightAll);   // last night's leftovers keep last night's numbers
   borrow(tonight, sched.tomorrowAll); // tonight's night liners: tomorrow's numbers
-  tripNumCache = { src: sched.blockTrips, map };
+  tripNumCache = { src: sched.blockTrips, map, pos };
   return map;
 }
 const tripNum = (blk, s) => (s == null ? 0 : tripNumbers().get(String(blk) + '|' + s) || 0);
+// The trip's place among its block's trips in its direction: [2, 4] = "2/4".
+const tripPos = (blk, s) => { if (s == null) return null; tripNumbers(); return tripNumCache.pos.get(String(blk) + '|' + s) || null; };
 
 function allTripsItems() {
   const nowMin = serviceNowMin();
@@ -3208,23 +3217,29 @@ function allTripsItems() {
     const liveIdx = live && live.trip != null ? trips.findIndex(x => x.ids.has(String(live.trip))) : -1;
     const pending = (x, i) => dayMode ? true : pulledIn ? false : liveIdx >= 0 ? i >= liveIdx : x.e > nowMin;
 
+    // Last night's leftover trips belong to last night's service day,
+    // tonight's night liners to tomorrow's, the rest to today's.
+    const part = t => t.lastNight ? 'last' : t.tonight ? 'tonight' : 'today';
     let first = true;
     trips.forEach((x, i) => {
       const dir = dirOf(x.t);
       const nth = tripNum(blk, x.s);
+      // Its place among the block's trips that way ("2/4 WB"), over the
+      // block's whole service day; else over the trips on this list.
+      let pos = tripPos(blk, x.s);
+      if (!pos) { const same = trips.filter(y => dirOf(y.t) === dir && part(y.t) === part(x.t)); pos = [same.indexOf(x) + 1, same.length]; }
       // Finished trips stay on the list, grayed out.
-      if (!pending(x, i)) { items.push({ blk, s: x.s, e: x.e, dir, left: 0, done: true, inService: false, live: null, cur: false, nth, t: x.t, ids: [...x.ids] }); return; }
+      if (!pending(x, i)) { items.push({ blk, s: x.s, e: x.e, dir, left: 0, pos, done: true, inService: false, live: null, cur: false, nth, t: x.t, ids: [...x.ids] }); return; }
       // This trip and the ones after it in the same direction - of the same
       // run of the block: last night's leftover trips count only last
       // night's (Run 572's 1:49 AM WB is its last: "1 WB", not 5 with
       // today's evening trips on block 9331), today's only today's.
-      const part = t => t.lastNight ? 'last' : t.tonight ? 'tonight' : 'today';
       let left = 0;
       for (let j = i; j < trips.length; j++) if (pending(trips[j], j) && dirOf(trips[j].t) === dir && part(trips[j].t) === part(x.t)) left++;
       const inService = !dayMode && (liveIdx >= 0 ? liveIdx === i : nowMin >= x.s && nowMin <= x.e);
       // The way a live bus is heading right now (green on its card).
       const cur = first && live && (inService || (liveIdx < 0 && canonDir(live.Direction) === dir));
-      items.push({ blk, s: x.s, e: x.e, dir, left, inService, live: first ? live : null, cur, nth, t: x.t, ids: [...x.ids] });
+      items.push({ blk, s: x.s, e: x.e, dir, left, pos, inService, live: first ? live : null, cur, nth, t: x.t, ids: [...x.ids] });
       first = false;
     });
   }
@@ -3328,10 +3343,12 @@ function allTripsCardHtml(it, anim, idx) {
   let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (key ? PaTripStops.openCls(key) : '') + (anim ? ' fade-in' : '') + '"' +
        (key ? ' data-stops="' + esc(key) + '"' : '') + ' data-trip="' + esc(it.blk + '|' + it.s) + '" style="animation-delay:' + (idx * 0.015) + 's">';
   if (ALL_TRIPS_PAGE || view.run) {
-    // Trip sheets: the routes top left, this trip's route coloured as on the
-    // Live pages (no IN SERVICE tag); the times are on the From / To lines.
-    const rts = PaTripStops.stateRoutes(PaTags.routeList(rtList.length ? rtList : [state.route], state.route, false, sameRouteName), it.stateCls);
-    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + rts + '</div>' + nth + nums + '<div class="prc-actions">' + runf + '</div></div></div>';
+    // Trip sheets: top left the trip's number in its direction for the
+    // service day ("#1 EB", the same on every tab), coloured as on the Live
+    // pages (no IN SERVICE tag); the times are on the From / To lines.
+    const num = '#' + (it.nth || '?') + ' ' + dirShort(it.dir);
+    const lbl = '<span class="pa-rt-cur ' + (it.stateCls ? 'at-nth ' + esc(it.stateCls) : 'ts-idle') + '">' + esc(num) + '</span>';
+    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt ts-num">' + lbl + '</div>' + nums + '<div class="prc-actions">' + runf + '</div></div></div>';
   } else {
     h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
     h += '<div class="prc-head-bottom"><span class="at-time">' + tag + fmtClock(it.s) + ' – ' + fmtClock(it.e) + '</span>' +
@@ -3373,19 +3390,34 @@ function allTripsCardHtml(it, anim, idx) {
          '<span class="at-next"><span class="at-due" data-due-ms="' + serviceMinToMs(it.s) + '">' + dueText(serviceMinToMs(it.s)) +
          '</span><span class="at-arrow at-ico">➜</span>' + numTag(it.nth, 'next') + '</span></div>';
   }
-  // Trips still to do in this card's direction from here, then the bus.
+  // Trip sheets: the trip's place among its block's trips that way
+  // ("2/4 WB"); the Live pages: trips still to do that way. Then the bus.
+  const sheetCard = ALL_TRIPS_PAGE || view.run;
   h += '<div class="at-trips">';
-  h += it.done ? '<span class="at-dir done">DONE</span>'
+  h += sheetCard && it.pos ? '<span class="at-dir' + (it.done ? ' done' : it.cur ? ' cur' : '') + '">' + posText(it) + '</span>'
+     : it.done ? '<span class="at-dir done">DONE</span>'
                : '<span class="at-dir' + (it.cur ? ' cur' : '') + '">' + it.left + ' ' + esc(dirShort(it.dir)) + '</span>';
   const vid = tripVid(it);
   const tip = it.ghost && vid ? ghostBusTip(it.blk, vid) : '';
   h += vid ? '<span class="at-bus' + (tip ? ' has-tip" tabindex="0" data-tip="' + esc(tip) : '') + '">' + ICONS.bus + ' ' + esc(vid) + '</span>'
            : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>';
-  // Block tag: this trip's route / the block ("21/9605").
-  h += PaTags.blockTag(state.route, it.blk);
+  // Block tag: this trip's route / the block ("21/9605"). On trip sheets,
+  // when the run also drives other routes, it carries "+2 ▾" and a tap shows
+  // the run's routes in paddle order under this line, this one marked.
+  const others = sheetCard ? rtList.filter(r => !sameRouteName(r, state.route)) : [];
+  const rk = it.blk + '|' + it.s, rtOpen = others.length && view.rtOpen && view.rtOpen.has(rk);
+  h += others.length
+    ? '<button type="button" class="ts-blk-btn" data-k="rtbtn" data-rt-toggle="' + esc(rk) + '" aria-expanded="' + !!rtOpen + '" aria-label="Routes of this run">' +
+        PaTags.blockTag(state.route, it.blk) + '<span class="ts-more">+' + others.length + '<span class="st-chev">▾</span></span></button>'
+    : PaTags.blockTag(state.route, it.blk);
   // Passenger load, far right — only while the bus is live.
   if (lv && !it.done) h += loadTagHtml(lv.estimated_seat_availability);
   h += '</div>';
+  if (rtOpen) h += '<div class="ts-rts" data-k="rts">' + runs.map(r => {
+    const list = [...new Set(r.pieces.flatMap(pieceRoutes))];
+    return '<div class="ts-rts-run">' + '<span class="ts-rts-lbl">Run ' + esc(r.runno) + '</span>' +
+      '<span class="ts-rts-list">' + PaTripStops.stateRoutes(PaTags.routeList(list, state.route, false, sameRouteName), it.stateCls) + '</span></div>';
+  }).join('') + '</div>';
   // Trip sheets: the bus ahead of this trip, the same way ("2 EB · bus ·
   // block LEADER"), and its own From / To lines.
   if (it.leader && !it.done && (ALL_TRIPS_PAGE || view.run)) h += leaderLineHtml(it.leader);
@@ -3416,11 +3448,16 @@ function attachLeaders(items) {
     it.leader = same || best || null;
   }
 }
+// "2/4 WB": the trip's place among its block's trips in its direction.
+function posText(it) {
+  const p = it.pos || [1, 1];
+  return p[0] + '/' + p[1] + ' ' + esc(dirShort(it.dir));
+}
 function leaderLineHtml(l) {
   const vid = tripVid(l);
   const from = firstStopAt(l.blk, l.s), to = (l.t && l.t.last) || '';
   return '<div class="at-lead-box"><div class="at-trips at-lead">' +
-    (l.done ? '<span class="at-dir done">DONE</span>' : '<span class="at-dir">' + l.left + ' ' + esc(dirShort(l.dir)) + '</span>') +
+    '<span class="at-dir' + (l.done ? ' done' : '') + '">' + posText(l) + '</span>' +
     (vid ? '<span class="at-bus">' + ICONS.bus + ' ' + esc(vid) + '</span>' : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>') +
     PaTags.blockTag(state.route, l.blk) + '<span class="at-lead-tag">LEADER</span></div>' +
     '<div class="at-start"><span class="at-end-t">' + fmtClock(l.s) + '</span><span class="at-start-lbl">From</span> ' + esc(from) + '</div>' +
@@ -4486,6 +4523,9 @@ function manageLayoverTimers() {
     // the bus tip, nor inside an open panel).
     // Finished trips bar: show / hide them.
     if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
+    // Route tag with "+2 ▾": show / hide the run's routes.
+    const rtb = e.target.closest('[data-rt-toggle]');
+    if (rtb) { const k = rtb.dataset.rtToggle, o = view.rtOpen || (view.rtOpen = new Set()); o.has(k) ? o.delete(k) : o.add(k); lastHTML = ''; drawView(false); return; }
     if (PaTripStops.onTap(e, stopItemFor)) return;
     // Leaders expand/collapse — only the right-side "Leaders" control toggles
     // the panel; run chips (also on this line) fall through to open their PDF.

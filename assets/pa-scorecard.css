@@ -199,3 +199,18 @@
 .at-lead-box{border-top:1px dashed var(--line2);background:rgba(127,127,127,.06);padding-bottom:1px}
 .at-lead-box .at-trips.at-lead{border-top:0}
 .at-lead-tag{padding:2px 7px;border-radius:3px;background:var(--line);color:var(--mid);font-size:11px;letter-spacing:.06em}
+/* Trip sheets: the route tag of a run that drives other routes ("+2 ▾")
+   opens a line with the run's routes in paddle order, this one marked. */
+.ts-blk-btn{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;min-height:22px;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ts-blk-btn .ts-more{display:inline-flex;align-items:center;gap:2px;padding:2px 5px;border-radius:3px;background:var(--line);color:var(--bright);font-size:11px;font-weight:800;white-space:nowrap}
+.ts-blk-btn .st-chev{font-size:9px;color:var(--mid)}
+.ts-blk-btn[aria-expanded="true"] .ts-more{background:var(--line2)}
+.ts-blk-btn[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
+/* Phones: with "+2" and a load tag on one line, the load says "Few", not "Few Seats". */
+@media (max-width:480px){.at-trips:has(.ts-blk-btn) .at-load .ld-x{display:none}}
+.ts-rts{padding:6px 12px 8px;border-top:1px dashed var(--line2);font-family:var(--mono);font-size:13px;font-weight:700;color:var(--dim);line-height:1.9}
+.ts-rts-run{display:flex;gap:8px;align-items:baseline}
+.ts-rts-lbl{flex-shrink:0;color:var(--mid);font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.ts-rts-list{min-width:0;overflow-wrap:anywhere}
+.ts-rts .pa-rt-cur.at-nth{display:inline-block;padding:0 6px;border-radius:4px;font-size:inherit;letter-spacing:0}
+.ts-rts .pa-rt-cur.ts-idle{display:inline-block;padding:0 6px;border:1px solid var(--line3);border-radius:4px;color:var(--bright)}
