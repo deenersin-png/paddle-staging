@@ -1,7 +1,13 @@
-// Trip stop lists for the Paddle App's trip sheet scorecards (Trip Sheets in
-// block-tracker.html and My Run in home.html): every stop of a trip with its
-// scheduled time, the live bus on the last stop passed and NEXT on the coming
-// one, and under each stop the other routes' buses that connect there.
+// Trip sheet scorecards' two expanders (Trip Sheets in block-tracker.html and
+// My Run in home.html), each opened on its own:
+//   Stops        every stop of the trip with its scheduled time, the live bus
+//                on the last stop passed and NEXT on the coming one.
+//   Connections  the stops still ahead where other routes connect, in trip
+//                order, one short line per route and direction ("23 SB 8:01,
+//                8:15, 8:29"). None at the first terminal (pulling out) nor
+//                at the last (the bus turns around there).
+// A live refresh patches the cards in place (patch()): open panels stay open,
+// lists keep their scroll position, only what changed is touched.
 //
 // Data: septa-gtfs data/stops/<route>.json (build.js emitStops):
 //   s  { stop_id: [name, lat, lng] }
@@ -14,8 +20,11 @@
 // feed (one call: every bus with its trip id and minutes late).
 //
 // Connections are information only. Times are measured from the operator's
-// SCHEDULED time at the stop; a connecting bus uses its live time (scheduled
-// + minutes late) while it is on the feed, else its scheduled time ("sched").
+// SCHEDULED time at the stop: the window opens 2 minutes before it (operators
+// may run up to 2 minutes early); the first bus in it (or the first after),
+// then the next ones - 2 at least, 3 at most. A connecting bus uses its live
+// time (scheduled + minutes late) while it is on the feed and has not passed
+// the stop yet, else its scheduled time, marked "sched".
 (function () {
   'use strict';
   const GTFS = 'https://deenersin-png.github.io/septa-gtfs/data';
@@ -24,9 +33,13 @@
     'https://www3.septa.org/hackathon/TransitViewAll/?callback=',
   ];
   const LIVE_EVERY_MS = 30000;
-  const BEFORE_MIN = 30, AFTER_MIN = 75, AFTER_N = 3;
+  const EARLY_MIN = 2;                      // window opens this long before arrival
+  const MIN_N = 2, MAX_N = 3;               // times per route and direction
+  const SPAN_MIN = 180, SPAN_MAX = 60;      // 2nd time within 3 h, 3rd within 1 h
+  const DIR_SHORT = { Eastbound: 'EB', Westbound: 'WB', Northbound: 'NB', Southbound: 'SB', Inbound: 'IB', Outbound: 'OB', Loop: 'Loop' };
 
-  const api = { onChange: null, open: new Set() };
+  // open = cards with Stops open, openCx = with Connections open (card keys)
+  const api = { onChange: null, open: new Set(), openCx: new Set() };
   const files = new Map();                  // route → data | null | Promise
   let calDays = null, calLoading = false;   // calendar-days.json
   const live = { at: 0, loading: false, byTrip: new Map() };
@@ -41,6 +54,11 @@
     return h + ':' + String(m).padStart(2, '0') + ' ' + ap;
   }
   const cleanId = id => String(id).replace(/~.*$/, '');
+  function fmtShort(min) {                  // "8:01", for connection times
+    min = ((Math.round(min) % 1440) + 1440) % 1440;
+    const h = Math.floor(min / 60) % 12 || 12;
+    return h + ':' + String(min % 60).padStart(2, '0');
+  }
   const BUS_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
 
   // ---- data -------------------------------------------------------------
@@ -152,10 +170,10 @@
     return best < 0 ? null : { last: best, next: best + 1 < stops.length ? best + 1 : -1 };
   }
 
-  // Connecting buses at stop i: [{ route, dir, times: [{ g, live, rel }] }]
-  // plus pending (some routes still loading). A route that also stops at the
-  // stops before AND after this one runs alongside: shown only where it joins
-  // or leaves.
+  // Connecting buses at stop i: { list: [{ route, dir, times: [{ g, live }] }],
+  // pending } (pending: some routes still loading). A route that also stops
+  // at the stops before AND after this one runs alongside: shown only where
+  // it joins or leaves.
   function connections(data, stops, i, ctx) {
     const T = stops[i].g, ent = (data.x && data.x[stops[i].id]) || [];
     const at = j => new Set(((j >= 0 && j < stops.length && data.x && data.x[stops[j].id]) || []).map(e => e[0]));
@@ -173,66 +191,118 @@
         const v = q.t[trip];
         if (!act.has(v[3]) || seen.has(route + '|' + trip)) continue;
         const g = v[2] + q.o[v[1]][k];
-        if (g < T - BEFORE_MIN - 30 || g > T + AFTER_MIN + 30) continue;
+        if (g < T - 90 || g > T + SPAN_MIN + 30) continue;
         seen.add(route + '|' + trip);
         let eff = g, isLive = false;
         const bus = ctx.liveOk ? live.byTrip.get(trip) : null;
-        if (bus) { eff = g + (parseInt(bus.late) || 0); isLive = true; }
+        if (bus) {
+          // On the feed: past this stop already -> gone; else its live time.
+          const ns = parseInt(bus.next_stop_sequence) || 0;
+          if (ns && ns > q.p[pi][k][0]) continue;
+          eff = g + (parseInt(bus.late) || 0); isLive = true;
+        }
         const key = route + '|' + v[4];
-        if (!groups.has(key)) groups.set(key, { route, dir: (q.d && q.d[v[4]]) || ('Direction ' + v[4]), list: [] });
+        if (!groups.has(key)) {
+          const name = (q.d && q.d[v[4]]) || '';
+          groups.set(key, { route, dir: DIR_SHORT[name] || name || ('Dir ' + v[4]), list: [] });
+        }
         groups.get(key).list.push({ g: eff, live: isLive });
       }
     }
     const out = [];
     for (const gr of groups.values()) {
-      const l = gr.list.sort((a, b) => a.g - b.g);
-      const before = l.filter(x => x.g < T && x.g >= T - BEFORE_MIN).slice(-1);
-      const after = l.filter(x => x.g >= T && x.g <= T + AFTER_MIN).slice(0, AFTER_N);
-      const times = before.concat(after).map(x => ({ ...x, rel: Math.round(x.g - T) }));
+      const times = [];
+      for (const x of gr.list.filter(x => x.g >= T - EARLY_MIN).sort((a, b) => a.g - b.g)) {
+        if (times.length >= MAX_N || x.g - T > (times.length < MIN_N ? SPAN_MIN : SPAN_MAX)) break;
+        times.push(x);
+      }
       if (times.length) out.push({ route: gr.route, dir: gr.dir, times });
     }
     const num = r => { const m = /^\d+/.exec(r); return m ? +m[0] : 1e4; };
     out.sort((a, b) => num(a.route) - num(b.route) || a.route.localeCompare(b.route) || a.dir.localeCompare(b.dir));
     return { list: out, pending };
   }
-  function cxHtml(c, shift) {
-    let h = '<div class="cx">';
-    for (const g of c.list) {
-      h += '<div class="cx-row"><span class="cx-rt">' + esc(g.route) + '</span><span class="cx-dir">' + esc(g.dir) + '</span><span class="cx-times">' +
-        g.times.map(t => '<span class="cx-t' + (t.rel < 0 ? ' before' : '') + (t.live ? ' live' : ' sched') + '">' +
-          '<b>' + fmtClock(t.g + shift) + '</b> ' + (t.rel === 0 ? 'at arrival' : Math.abs(t.rel) + ' min ' + (t.rel < 0 ? 'before' : 'after')) +
-          (t.live ? '' : '<i>sched</i>') + '</span>').join('') + '</span></div>';
-    }
-    if (c.pending) h += '<div class="cx-wait">Loading connections…</div>';
-    return h + '</div>';
+  // "23 SB 8:01, 8:15, 8:29": live times green, timetable times plain and
+  // the line then ends in "sched".
+  function cxRowHtml(g, shift) {
+    const t = g.times.map(x => '<b' + (x.live ? ' class="lv"' : '') + '>' + fmtShort(x.g + shift) + '</b>').join(', ');
+    return '<div class="cx-row" data-k="' + esc(g.route + '|' + g.dir) + '"><span class="cx-rt">' + esc(g.route) + '</span>' +
+      '<span class="cx-dir">' + esc(g.dir) + '</span><span class="cx-times">' + t + (g.times.some(x => !x.live) ? '<i>sched</i>' : '') + '</span></div>';
   }
 
-  // The open card's list.
+  // Both panels start from the trip's stops and the bus.
   //   it = { route: GTFS file name, ids, s: start (display clock), live,
   //          done, date: service date ISO, liveOk: live times apply }
-  function listHtml(it) {
+  function tripView(it) {
     const data = fileOf(it.route);
-    if (data === undefined) return '<div class="st-msg">Loading stops…</div>';
+    if (data === undefined) return { msg: 'Loading stops…', loading: true };
     const stops = tripStops(data, it.ids);
-    if (!stops) return '<div class="st-msg">No stop list for this trip yet.</div>';
-    const shift = Math.round((it.s - stops[0].g) / 1440) * 1440;
-    const spot = busSpot(stops, it.live, it.ids, it.done);
+    if (!stops) return { msg: 'No stop list for this trip yet.' };
+    return { data, stops, shift: Math.round((it.s - stops[0].g) / 1440) * 1440, spot: busSpot(stops, it.live, it.ids, it.done) };
+  }
+  const msgHtml = t => '<div class="st-msg">' + esc(t) + '</div>';
+
+  // Connections panel: the stops still ahead (never the two terminals) where
+  // other routes connect, in trip order.
+  function cxListHtml(it) {
+    const v = tripView(it);
+    if (v.msg) return msgHtml(v.loading ? 'Loading connections…' : v.msg);
+    if (!it.date) return msgHtml('No connections for this day.');
     if (it.liveOk) ensureLive();
-    const ctx = { date: it.date, liveOk: !!it.liveOk };
+    const { data, stops, shift, spot } = v, ctx = { date: it.date, liveOk: !!it.liveOk };
+    const from = Math.max(1, spot ? (spot.next >= 0 ? spot.next : stops.length) : 1);
+    // Stops in a row with the same name (both sides of a corner) are one
+    // block: the first one's time, each route and direction once.
+    const blocks = [];
+    let pending = false;
+    for (let i = from; i < stops.length - 1; i++) {
+      const c = connections(data, stops, i, ctx);
+      if (c.pending) pending = true;
+      if (!c.list.length) continue;
+      const last = blocks[blocks.length - 1], name = stops[i].name || stops[i].id;
+      if (last && last.name === name && last.end === i - 1) {
+        const have = new Set(last.list.map(g => g.route + '|' + g.dir));
+        last.list = last.list.concat(c.list.filter(g => !have.has(g.route + '|' + g.dir)));
+        last.end = i;
+      } else blocks.push({ i, end: i, name, list: c.list });
+    }
+    let h = blocks.map(b => '<div class="cxs" data-k="c' + b.i + '"><div class="cxs-h"><span class="st-t">' + fmtClock(stops[b.i].g + shift) + '</span>' +
+      '<span class="cxs-n">' + esc(b.name) + '</span></div>' + b.list.map(g => cxRowHtml(g, shift)).join('') + '</div>').join('');
+    if (pending) h += '<div class="cx-wait" data-k="wait">Loading connections…</div>';
+    else if (!h) h = msgHtml(from >= stops.length - 1 ? 'No stops left with connections.' : 'No connecting routes on this trip.');
+    if (h.indexOf('class="cxs"') >= 0)
+      h = '<div class="cx-key" data-k="key">Buses from 2 min before your scheduled time · <b class="lv">green</b> = live · other times <i>sched</i> = timetable</div>' + h;
+    return '<div class="cx-list">' + h + '</div>';
+  }
+
+  // Stops panel: this trip's own stops only.
+  function listHtml(it) {
+    const v = tripView(it);
+    if (v.msg) return msgHtml(v.msg);
+    const { stops, shift, spot } = v;
     let h = '<ol class="st-list">';
     stops.forEach((x, i) => {
       const cls = spot ? (i === spot.last ? ' st-last' : i === spot.next ? ' st-next'
         : (spot.next >= 0 ? i < spot.next : i < spot.last) ? ' st-past' : '') : '';
       const term = i === 0 || i === stops.length - 1 ? ' st-term' : '';
-      // Connections at the stops still ahead (all of them before it leaves).
-      const ahead = !spot || i >= (spot.next >= 0 ? spot.next : spot.last);
-      const c = ahead && it.date ? connections(data, stops, i, ctx) : null;
-      h += '<li class="st' + cls + term + (x.tp ? ' st-tp' : '') + '"><div class="st-row"><span class="st-t">' + fmtClock(x.g + shift) + '</span><span class="st-dot">' +
+      h += '<li class="st' + cls + term + (x.tp ? ' st-tp' : '') + '" data-k="s' + i + '"><div class="st-row"><span class="st-t">' + fmtClock(x.g + shift) + '</span><span class="st-dot">' +
         (spot && i === spot.last ? BUS_ICO : '') + '</span><span class="st-n">' + esc(x.name || x.id) + '</span>' +
-        (spot && i === spot.next ? '<span class="st-tag">NEXT</span>' : '') + '</div>' +
-        (c && (c.list.length || c.pending) ? cxHtml(c, shift) : '') + '</li>';
+        (spot && i === spot.next ? '<span class="st-tag">NEXT</span>' : '') + '</div></li>';
     });
     return h + '</ol>';
+  }
+
+  // The two buttons and their panels, under a card's From / To lines; a closed
+  // panel stays empty. Card classes: st-open (Stops), cx-open (Connections).
+  const PANELS = {
+    stops: { set: () => api.open, cls: 'st-open', wrap: 'stw', y: '|s', list: '.st-list', html: it => listHtml(it) },
+    cx:    { set: () => api.openCx, cls: 'cx-open', wrap: 'cxw', y: '|c', list: '.cx-list', html: it => cxListHtml(it) },
+  };
+  function openCls(key) { return (api.open.has(key) ? ' st-open' : '') + (api.openCx.has(key) ? ' cx-open' : ''); }
+  function expandHtml(key, item) {
+    const btn = (w, label) => '<button type="button" class="st-btn" data-exp="' + w + '" aria-expanded="' + PANELS[w].set().has(key) + '">' + label + '<span class="st-chev">▾</span></button>';
+    const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? PANELS[w].html(item) : '') + '</div></div>';
+    return '<div class="st-bar">' + btn('stops', 'Stops') + btn('cx', 'Connections') + '</div>' + wrap('stops') + wrap('cx');
   }
 
   // ---- card (My Run) -------------------------------------------------------
@@ -244,10 +314,9 @@
   const LOAD = { EMPTY: ['Empty', 'empty'], MANY_SEATS_AVAILABLE: ['Many', 'many', ' Seats'], FEW_SEATS_AVAILABLE: ['Few', 'few', ' Seats'],
     STANDING_ROOM_ONLY: ['Standing', 'standing'], CRUSHED_STANDING_ROOM_ONLY: ['Crowded', 'full'], FULL: ['Full', 'full'] };
   function cardHtml(c) {
-    const open = api.open.has(c.key);
     const day = c.day || 'Weekday';
     const lv = c.live;
-    let h = '<div class="prc day-' + esc(day) + ' at-tap' + (c.inService ? ' at-now' : '') + (c.done ? ' at-done' : '') + (open ? ' st-open' : '') + '" data-stops="' + esc(c.key) + '">';
+    let h = '<div class="prc day-' + esc(day) + ' at-tap' + (c.inService ? ' at-now' : '') + (c.done ? ' at-done' : '') + openCls(c.key) + '" data-stops="' + esc(c.key) + '">';
     const inner = '<span class="prc-num">' + esc(c.runNo || '—') + '</span><span class="prc-day">' + esc(day) + '</span>';
     const runBtn = c.runLink ? '<a class="at-runbtn" href="' + esc(c.runLink) + '" target="_blank" rel="noopener">' + inner + '</a>'
                              : '<span class="at-runbtn nolink">' + inner + '</span>';
@@ -256,9 +325,8 @@
     h += '<div class="prc-head-bottom"><span class="at-time">' + (c.inService ? '<span class="at-tag now">IN SERVICE</span>' : '') +
       fmtClock(c.s) + ' – ' + fmtClock(c.e) + '</span><div class="prc-routes">' + routes + '</div></div></div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
-    h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span>' +
-      '<span class="st-tog" aria-hidden="true">Stops<span class="st-chev">▾</span></span></div>';
-    h += '<div class="st-wrap"><div class="st-in">' + (open && c.item ? listHtml(c.item) : '') + '</div></div>';
+    h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
+    h += expandHtml(c.key, c.item);
     if (lv && !c.done && lv.next_stop_name) {
       const late = parseInt(lv.late) || 0;
       const lt = late === 0 ? ['ontime', 'On Time'] : late < 0 ? ['early', Math.abs(late) + 'm early'] : [late < 6 ? 'mild' : 'bad', '+' + late + 'm late'];
@@ -276,46 +344,62 @@
   }
 
   // ---- open / close ---------------------------------------------------------
-  // Tap a card: open / close its list. Not a tap on a link, button, tip or
-  // inside the list. Returns true when it handled the tap.
-  //   itemFor(key) → the listHtml item for that card
+  // A tap on Stops / Connections opens or closes that panel; a tap elsewhere
+  // on the card opens / closes Stops - not on a link, button, tip or inside an
+  // open panel. Returns true when it handled the tap.
+  //   itemFor(key) -> the card's item (see tripView)
   function onTap(e, itemFor) {
     const card = e.target.closest && e.target.closest('.prc[data-stops]');
-    if (!card || e.target.closest('a, button, [data-tip], .st-list')) return false;
+    if (!card) return false;
+    const b = e.target.closest('[data-exp]');
+    if (b && card.contains(b)) { toggle(card, b.dataset.exp, itemFor); return true; }
+    if (e.target.closest('a, button, [data-tip], .st-list, .cx-list')) return false;
     if (window.getSelection && String(window.getSelection())) return false;
-    toggle(card, itemFor);
+    toggle(card, 'stops', itemFor);
     return true;
   }
   let revealKey = '';
-  function toggle(card, itemFor) {
-    const key = card.dataset.stops, inner = card.querySelector('.st-in');
+  function toggle(card, which, itemFor) {
+    if (typeof which === 'function') { itemFor = which; which = 'stops'; }
+    const P = PANELS[which], key = card.dataset.stops;
+    const inner = P && card.querySelector('.' + P.wrap + ' > .st-in'), btn = card.querySelector('[data-exp="' + which + '"]');
     if (!key || !inner) return;
-    if (api.open.has(key)) { api.open.delete(key); listY.delete(key); card.classList.remove('st-open'); return; }
-    api.open.add(key);
-    const it = itemFor(key);
-    if (it) inner.innerHTML = listHtml(it);
-    revealKey = key;
-    requestAnimationFrame(() => { card.classList.add('st-open'); centerBus(card); });
-    setTimeout(() => reveal(card), 280);
-  }
-  // Scroll a list so the bus (or the next stop) is in its middle.
-  const listY = new Map();               // open card → its list's scroll position
-  function centerBus(card) {
-    const list = card.querySelector('.st-list');
-    if (!list) return;
-    const at = list.querySelector('.st-last') || list.querySelector('.st-next');
-    if (at) {
-      const y = at.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-      list.scrollTop = Math.max(0, y - list.clientHeight / 2 + at.offsetHeight / 2);
+    if (P.set().has(key)) {
+      P.set().delete(key); listY.delete(key + P.y);
+      card.classList.remove(P.cls); if (btn) btn.setAttribute('aria-expanded', 'false');
+      return;
     }
-    listY.set(card.dataset.stops, list.scrollTop);
-    if (!list._paY) { list._paY = true; list.addEventListener('scroll', () => listY.set(card.dataset.stops, list.scrollTop), { passive: true }); }
+    P.set().add(key);
+    const it = itemFor(key);
+    if (it) inner.innerHTML = P.html(it);
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    revealKey = key + P.y;
+    requestAnimationFrame(() => { if (!P.set().has(key)) return; card.classList.add(P.cls); track(card, which, which === 'stops'); });
+    setTimeout(() => reveal(card, which), 280);
   }
-  // Once per tap: bring the opened list above the bottom bar, the card's head
+  // Each open panel's list keeps its scroll position (by card + panel); the
+  // stop list starts with the bus (or the next stop) in its middle.
+  const listY = new Map();
+  function track(card, which, center) {
+    const P = PANELS[which], list = card.querySelector('.' + P.wrap + ' ' + P.list);
+    if (!list) return;
+    const k = card.dataset.stops + P.y;
+    if (center) {
+      const at = list.querySelector('.st-last') || list.querySelector('.st-next');
+      if (at) {
+        const y = at.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        list.scrollTop = Math.max(0, y - list.clientHeight / 2 + at.offsetHeight / 2);
+      }
+    } else if (listY.has(k) && list.scrollTop !== listY.get(k)) list.scrollTop = listY.get(k);
+    listY.set(k, list.scrollTop);
+    if (!list._paY) { list._paY = true; list.addEventListener('scroll', () => listY.set(k, list.scrollTop), { passive: true }); }
+  }
+  // Once per tap: bring the opened panel above the bottom bar, the card's head
   // staying in view.
-  function reveal(card) {
-    if (!card || card.dataset.stops !== revealKey) return;
-    const list = card.querySelector('.st-list');
+  function reveal(card, which) {
+    const P = PANELS[which || 'stops'];
+    if (!card || card.dataset.stops + P.y !== revealKey) return;
+    const list = card.querySelector('.' + P.wrap + ' ' + P.list);
     if (!list) return;                    // still loading: done after the load
     revealKey = '';
     const bar = document.getElementById('bottomBar');
@@ -325,23 +409,64 @@
     const by = Math.min(list.getBoundingClientRect().bottom - barTop + 8, card.getBoundingClientRect().top - top - 8);
     if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
   }
-  // Around a redraw of `el`: open lists keep their own scroll position; a
-  // list that just appeared is centred on the bus.
+  // After `el` was drawn or patched: open lists get their scroll position
+  // back; a list that just appeared (its data came in) is set up - the stop
+  // list centred on the bus - and brought into view once.
   function keepScroll(el) {
     return () => {
-      if (!api.open.size) return;
-      const apply = () => el.querySelectorAll('.prc.st-open[data-stops]').forEach(c => {
-        const l = c.querySelector('.st-list');
-        if (!l) return;
-        if (listY.has(c.dataset.stops)) {
-          l.scrollTop = listY.get(c.dataset.stops);
-          if (!l._paY) { l._paY = true; l.addEventListener('scroll', () => listY.set(c.dataset.stops, l.scrollTop), { passive: true }); }
-        } else { centerBus(c); reveal(c); }
+      if (!api.open.size && !api.openCx.size) return;
+      el.querySelectorAll('.prc[data-stops]').forEach(c => {
+        for (const w of Object.keys(PANELS)) {
+          const P = PANELS[w];
+          if (!c.classList.contains(P.cls)) continue;
+          const l = c.querySelector('.' + P.wrap + ' ' + P.list);
+          if (!l) continue;
+          const fresh = !listY.has(c.dataset.stops + P.y);
+          track(c, w, fresh && w === 'stops');
+          if (fresh) reveal(c, w);
+        }
       });
-      apply();                              // before the next paint: no jump
     };
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cardHtml, onTap, toggle, keepScroll, fmtClock, cleanId });
+  // ---- in-place update ------------------------------------------------------
+  // Turn `el`'s children into `html` touching only what changed: elements are
+  // matched by data-k / data-stops / id, else by position and tag; attributes
+  // and text are updated in place; an element marked data-keep keeps its
+  // children (the live map). So nothing open closes, no list loses its
+  // scroll position and the page does not jump.
+  const keyOf = n => (n.nodeType === 1 ? n.getAttribute('data-k') || n.getAttribute('data-stops') || n.id || '' : '');
+  function morph(a, b) {
+    if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+    for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+    for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+    if (!a.hasAttribute('data-keep')) kids(a, b);
+  }
+  function kids(a, b) {
+    const old = [...a.childNodes], byKey = new Map(), used = new Set();
+    old.forEach(n => { const k = keyOf(n); if (k) byKey.set(n.nodeName + '#' + k, n); });
+    let p = 0, i = 0;
+    for (const nb of [...b.childNodes]) {
+      const k = keyOf(nb);
+      let m = null;
+      if (k) { m = byKey.get(nb.nodeName + '#' + k) || null; if (m && used.has(m)) m = null; }
+      else {
+        while (p < old.length && (used.has(old[p]) || keyOf(old[p]))) p++;
+        if (p < old.length && old[p].nodeType === nb.nodeType && old[p].nodeName === nb.nodeName) m = old[p++];
+      }
+      if (m) { used.add(m); morph(m, nb); } else m = nb;
+      if (a.childNodes[i] !== m) a.insertBefore(m, a.childNodes[i] || null);
+      i++;
+    }
+    for (const n of old) if (!used.has(n) && n.parentNode === a) a.removeChild(n);
+  }
+  function patch(el, html) {
+    if (!el) return;
+    const t = document.createElement('template');
+    t.innerHTML = html;
+    kids(el, t.content);
+  }
+
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();

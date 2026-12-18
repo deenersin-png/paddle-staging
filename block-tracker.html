@@ -2573,6 +2573,7 @@ function annotateLeaderTimeline(merged) {
 // ── RENDER ───────────────────────────────────────────────────
 let lastHTML = '';
 let isFirstRender = true;
+let contentFresh = true;     // a new route: draw the content anew once
 
 // A refresh (the 30-s timer or ↻) keeps the page where it is. Swapping the
 // content in makes the page shorter for a moment (the live map is put back
@@ -2588,6 +2589,11 @@ function setContent(html) {
   const el = document.getElementById('content');
   // Open stop lists keep their own scroll position through a redraw.
   const restoreLists = PaTripStops.keepScroll(el);
+  // Same view (a refresh, a live update, a stop file coming in): patch the
+  // page in place - nothing rebuilt, open panels stay, nothing jumps. A new
+  // route or view: drawn anew.
+  const fresh = contentFresh; contentFresh = false;
+  if (el.firstChild && !view.scrollNow && !fresh) { PaTripStops.patch(el, html); restoreLists(); return; }
   const keepY = refreshScrollY;
   if (keepY == null || view.scrollNow || keepY <= 0) { el.innerHTML = html; restoreLists(); return; }
   el.style.minHeight = el.offsetHeight + 'px';
@@ -3258,8 +3264,8 @@ function dayLabelOf(day) { return day === 'saturday' ? 'Saturday' : day === 'sun
 const runKey = r => r.depot + '|' + r.runno;
 
 // ── Trip Sheets stop list (assets/pa-trip-stops.js) ────────────
-// Tap a card: every stop with its time, the live bus, connecting buses.
-const openStops = PaTripStops.open;   // keys of open cards, kept across redraws
+// Each card: Stops (its stops, the live bus) and Connections (other routes
+// at the stops ahead), each opened on its own and kept open across redraws.
 function stopKey(it) { return it.blk + '|' + it.s + '|' + it.dir; }
 // The service date a card's trip belongs to: today (last night's leftovers
 // yesterday's, tonight's night liners tomorrow's), or the day buttons' date.
@@ -3274,11 +3280,8 @@ function stopDateOf(it) {
 function stopItem(it) {
   return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
 }
-function stopListHtml(it) { return PaTripStops.listHtml(stopItem(it)); }
-function toggleStops(card) {
-  PaTripStops.toggle(card, key => { const it = allTripsItems().find(x => stopKey(x) === key); return it ? stopItem(it) : null; });
-}
-PaTripStops.onChange = () => { if (openStops.size) { lastHTML = ''; drawView(false); } };
+const stopItemFor = key => { const it = allTripsItems().find(x => stopKey(x) === key); return it ? stopItem(it) : null; };
+PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.size) { lastHTML = ''; drawView(false); } };
 
 function allTripsCardHtml(it, anim, idx) {
   const shown = ALL_TRIPS_PAGE && view.tsDay;
@@ -3319,8 +3322,7 @@ function allTripsCardHtml(it, anim, idx) {
   // Trip Sheets (and "Run N only" sheets): tap the card for its stop list.
   const sheet = (ALL_TRIPS_PAGE || view.run) && !it.layover && !it.from && it.ids;
   const key = sheet ? stopKey(it) : '';
-  const open = key && openStops.has(key);
-  let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (open ? ' st-open' : '') + (anim ? ' fade-in' : '') + '"' +
+  let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (key ? PaTripStops.openCls(key) : '') + (anim ? ' fade-in' : '') + '"' +
        (key ? ' data-stops="' + esc(key) + '"' : '') + ' style="animation-delay:' + (idx * 0.015) + 's">';
   h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
   h += '<div class="prc-head-bottom"><span class="at-time">' + tag + fmtClock(it.s) + ' – ' + fmtClock(it.e) + '</span>' +
@@ -3334,10 +3336,10 @@ function allTripsCardHtml(it, anim, idx) {
     const startAt = firstStopAt(it.blk, it.s);
     const endAt = (it.t && it.t.last) || '';
     if (startAt) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(it.s) + '</span><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
-    if (endAt) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span>' +
-                    (sheet ? '<span class="st-tog" aria-hidden="true">Stops<span class="st-chev">▾</span></span>' : '') + '</div>';
+    if (endAt) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span></div>';
   }
-  if (sheet) h += '<div class="st-wrap"><div class="st-in">' + (open ? stopListHtml(it) : '') + '</div></div>';
+  // Under them: the Stops and Connections buttons and their panels.
+  if (sheet) h += PaTripStops.expandHtml(key, stopItem(it));
   // Third line: where the bus is now — only while it is live.
   const lv = it.live;
   if (lv && lv.next_stop_name) {
@@ -3770,7 +3772,7 @@ function buildBothPage(anim) {
 let lastLiveItems = [];
 let liveMapP = null;
 function liveMapBoxHtml() {
-  return '<div class="lm-box"><div class="lm-slot"></div></div>';
+  return '<div class="lm-box"><div class="lm-slot" data-keep></div></div>';
 }
 function drawLiveMap(dir) {
   const slot = document.querySelector('#content .lm-slot');
@@ -4402,10 +4404,10 @@ function manageLayoverTimers() {
     // Trip Sheets search: "Also on Route 42" opens that route's trips.
     const tr = e.target.closest('[data-ts-route]');
     if (tr) { tsOpenRoute(tr.dataset.tsRoute); window.scrollTo(0, 0); return; }
-    // Trip Sheets card: tap opens / closes its stop list - not a tap on a
-    // button, link or the bus tip, nor inside the open list itself.
-    const card = e.target.closest('.prc[data-stops]');
-    if (card && !e.target.closest('a, button, [data-tip], .st-list') && !(window.getSelection && String(window.getSelection()))) { toggleStops(card); return; }
+    // Trip Sheets card: Stops / Connections open and close their panels; a
+    // tap elsewhere on the card opens / closes Stops (not on a button, link,
+    // the bus tip, nor inside an open panel).
+    if (PaTripStops.onTap(e, stopItemFor)) return;
     // Leaders expand/collapse — only the right-side "Leaders" control toggles
     // the panel; run chips (also on this line) fall through to open their PDF.
     const toggle = e.target.closest('[data-lead-toggle]');
@@ -5009,7 +5011,7 @@ async function loadRoute(route) {
   openLeaders.clear();  // don't carry expanded Leaders panels onto a new route
   loadScheduleData(state.route);
   loadDetours(state.route);  // detours page for the new route
-  isFirstRender = true;
+  isFirstRender = true; contentFresh = true;
   lastHTML = '';
   view.dir = '';  // this route's own saved direction (see currentDir)
   view.run = '';

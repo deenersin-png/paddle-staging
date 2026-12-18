@@ -73,13 +73,16 @@
 .at-arr .at-arr-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Trip Sheets: tap a card for its stop list. */
 .prc.at-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.st-tog{flex-shrink:0;margin-left:8px;padding:2px 8px;border-radius:10px;background:var(--blue-dim,rgba(21,101,192,.1));color:var(--blue);font-size:11.5px;font-weight:700;white-space:nowrap}
-.st-chev{display:inline-block;margin-left:3px;transition:transform .2s}
-.prc.st-open .st-chev{transform:rotate(180deg)}
+/* Two expanders, each on its own: Stops and Connections. */
+.st-bar{display:flex;gap:8px;padding:0 12px 8px}
+.st-btn{flex:1;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 10px;border:1px solid rgba(21,101,192,.25);border-radius:8px;background:var(--blue-dim,rgba(21,101,192,.08));color:var(--blue);font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.st-btn[aria-expanded="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.st-chev{display:inline-block;transition:transform .2s}
+.st-btn[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
 .st-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s ease}
-.prc.st-open .st-wrap{grid-template-rows:1fr}
+.prc.st-open .stw,.prc.cx-open .cxw{grid-template-rows:1fr}
 .st-in{min-height:0;overflow:hidden}
-.prc.st-open .st-in{border-top:1px solid var(--line)}
+.prc.st-open .stw .st-in,.prc.cx-open .cxw .st-in{border-top:1px solid var(--line)}
 .st-msg{padding:10px 12px;font-size:13px;color:var(--dim)}
 .st-list{list-style:none;margin:0;padding:6px 0;max-height:min(60vh,520px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;cursor:auto}
 .st{position:relative;padding:0 12px;font-size:13px;color:var(--text)}
@@ -105,17 +108,24 @@
 .st.st-next .st-row{background:rgba(21,101,192,.10);margin:0 -12px;padding:0 12px;font-weight:700;color:var(--bright)}
 .st.st-next .st-dot::after{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(21,101,192,.25)}
 /* Connecting buses under a stop: one line per route + direction. */
-.cx{margin:0 0 5px 110px;display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:500;color:var(--text)}
-.cx-row{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;line-height:1.35}
-.cx-rt{flex-shrink:0;min-width:22px;padding:0 5px;border-radius:3px;background:#0b4ea2;color:#fff;font-family:var(--mono);font-size:11px;font-weight:700;text-align:center}
-.cx-dir{flex-shrink:0;color:var(--mid);font-weight:600}
-.cx-times{display:flex;flex-wrap:wrap;gap:3px 9px}
-.cx-t{white-space:nowrap;color:var(--dim)}
-.cx-t b{font-family:var(--mono);font-weight:700;color:var(--bright)}
-.cx-t.before{opacity:.75}
-.cx-t.live b{color:var(--green)}
-.cx-t i{margin-left:4px;padding:0 4px;border-radius:3px;background:var(--line);color:var(--dim);font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase}
-.cx-wait{color:var(--dim);font-style:italic}
+.cx-list{max-height:min(60vh,520px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:4px 12px 8px;cursor:auto}
+.cx-key{padding:4px 0 6px;font-size:11px;color:var(--dim)}
+.cx-key b.lv{color:var(--green)}
+.cxs{padding:6px 0;border-top:1px solid var(--line)}
+.cx-key + .cxs{border-top:0}
+.cxs-h{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--bright);line-height:1.3}
+.cxs-h .st-t{color:var(--bright)}
+.cxs-n{flex:1;min-width:0}
+.cx-row{display:flex;align-items:baseline;gap:6px;margin:4px 0 0 74px;min-height:20px;font-size:13px;line-height:1.35;color:var(--text)}
+.cx-rt{flex-shrink:0;min-width:24px;padding:0 5px;border-radius:3px;background:#0b4ea2;color:#fff;font-family:var(--mono);font-size:12px;font-weight:700;text-align:center}
+.cx-dir{flex-shrink:0;min-width:24px;color:var(--mid);font-weight:700;font-size:12px}
+.cx-times{min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--dim)}
+.cx-times b{font-weight:600;color:var(--text)}
+.cx-times b.lv{font-weight:700;color:var(--green)}
+.cx-list i,.cx-key i{margin-left:6px;padding:0 4px;border-radius:3px;background:var(--line);color:var(--dim);font-family:inherit;font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase}
+.cx-key i{margin:0 2px}
+.cx-wait{padding:6px 0;color:var(--dim);font-style:italic;font-size:12.5px}
+@media (max-width:420px){.cx-row{margin-left:20px}}
 .st-tag{flex-shrink:0;padding:1px 6px;border-radius:3px;background:var(--blue);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.04em}
 @media (prefers-reduced-motion:reduce){.st-wrap,.st-chev{transition:none}}
 .at-loc .late-tag{font-size:11px;padding:2px 6px;flex-shrink:0}

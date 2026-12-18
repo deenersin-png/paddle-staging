@@ -928,6 +928,11 @@ function curLabel(p) {
 function renderToday() {
   const c = ctx.current, body = $('today-body');
   if (ctx.lfView && !(ctx.lfOpen && c && c.mode === 'live')) { ctx.lfView.destroy(); ctx.lfView = ctx.lfEl = null; }
+  // The trip sheet cards already on the page are kept (moved into the new
+  // page, then patched), so an open card stays open where it was.
+  const oldMy = $('my-trips'), oldLead = $('leader-cards'), keepY = window.scrollY;
+  body.style.minHeight = body.offsetHeight + 'px';
+  requestAnimationFrame(() => { body.style.minHeight = ''; });
   body.textContent = '';
   $('hd-run').textContent = '';
   if (!c) return;
@@ -1032,8 +1037,9 @@ function renderToday() {
   if (run && !run.synthetic) {
     const ms = el('div', 'live-sect'); ms.id = 'my-trips-box';
     ms.appendChild(el('div', 'live-h', 'My trip sheets · Run ' + r.runNo + ' · ' + S.fmtDate(c.date)));
-    const mt = el('div', 'at-list pa-sc'); mt.id = 'my-trips';
-    mt.innerHTML = ctx.myTripsKey === myTripsKey(c) && ctx.myCards ? ctx.myCards.map(PaTripStops.cardHtml).join('') : '<div class="leader-line">Loading your trips…</div>';
+    const same = ctx.myTripsKey === myTripsKey(c) && ctx.myCards;
+    const mt = same && oldMy ? oldMy : el('div', 'at-list pa-sc'); mt.id = 'my-trips';
+    if (!(same && oldMy)) mt.innerHTML = same ? ctx.myCards.map(PaTripStops.cardHtml).join('') : '<div class="leader-line">Loading your trips…</div>';
     ms.appendChild(mt);
     body.appendChild(ms);
     refreshMyTrips();
@@ -1059,14 +1065,17 @@ function renderToday() {
   const lfBtn = el('button', 'lf-open', 'Leader / Follower ›'); lfBtn.type = 'button';
   lfBtn.addEventListener('click', openLF);
   lb.appendChild(lfBtn);
-  const lcards = el('div', 'leader-cards'); lcards.id = 'leader-cards';
-  lcards.innerHTML = ctx.leaderCards ? leaderCardsHtml(ctx.leaderCards) : ctx.leaderHtml || '<div class="leader-line">Looking up the buses ahead of you…</div>';
+  const lcards = oldLead || el('div', 'leader-cards'); lcards.id = 'leader-cards';
+  if (!oldLead) lcards.innerHTML = ctx.leaderCards ? leaderCardsHtml(ctx.leaderCards) : ctx.leaderHtml || '<div class="leader-line">Looking up the buses ahead of you…</div>';
   lb.appendChild(lcards);
   lb.appendChild(el('div', 'leader-note', 'Countdown above is the scheduled time and does not move with your leaders.'));
   lb.hidden = c.mode !== 'live';
   body.appendChild(lb);
 
   $('meta').textContent = metaLine();
+  // Kept cards: open lists get their scroll position back; the page stays put.
+  PaTripStops.keepScroll(body)();
+  if (Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, keepY);
   tick();
 }
 
@@ -1138,9 +1147,9 @@ function renderStopCards() {
   const put = (box, html, cards) => {
     if (!box || !cards) return;
     cards.forEach(x => ctx.stopItems.set(x.key, x.item));
-    const restore = PaTripStops.keepScroll(box);
-    box.innerHTML = html;
-    restore();
+    // In place: open Stops / Connections stay open, nothing jumps.
+    PaTripStops.patch(box, html);
+    PaTripStops.keepScroll(box)();
   };
   const c = ctx.current;
   if (ctx.myCards && ctx.myTripsKey === myTripsKey(c))
