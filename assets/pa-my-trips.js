@@ -78,14 +78,14 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   });
 }
 
-// The leader line under one of my trips: the leader's trip ahead of it
-// ("2 EB · bus · block LEADER"), linking to that block's Trip Sheets card.
+// The leader lines under one of my trips: the leader's trip ahead of it
+// ("2 EB · bus · block LEADER") and its From / To.
 //   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
 export function leaderLine({ trip, all, vid = '', names = {} }) {
   const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
   const dir = (names[trip.route] || {})[trip.dir] || '';
   return {
     blk: trip.block, route: trip.route, left: starts.size || 1, dirShort: C.dirShort(dir), vid,
-    href: 'block-tracker.html?view=all&route=' + encodeURIComponent(trip.route) + '&jump=' + encodeURIComponent(trip.block + '|' + trip.s),
+    s: trip.s, e: trip.e, first: trip.first || '', last: trip.last || '',
   };
 }

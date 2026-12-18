@@ -337,10 +337,12 @@
     const inner = '<span class="prc-num">' + esc(c.runNo || '—') + '</span><span class="prc-day">' + esc(day) + '</span>';
     const runBtn = c.runLink ? '<a class="at-runbtn" href="' + esc(c.runLink) + '" target="_blank" rel="noopener">' + inner + '</a>'
                              : '<span class="at-runbtn nolink">' + inner + '</span>';
-    h += '<div class="prc-head"><div class="prc-head-top">' + (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div>';
+    // The route top left; the times are on the From / To lines below, so
+    // the second line is only there for IN SERVICE.
     const routes = window.PaTags ? window.PaTags.routeList(c.routes || [c.route], c.route, !!lv && !c.done) : esc(c.route);
-    h += '<div class="prc-head-bottom"><span class="at-time">' + (c.inService ? '<span class="at-tag now">IN SERVICE</span>' : '') +
-      fmtClock(c.s) + ' – ' + fmtClock(c.e) + '</span><div class="prc-routes">' + routes + '</div></div></div>';
+    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt">' + routes + '</div>' +
+      (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div>';
+    h += (c.inService ? '<div class="prc-head-bottom ts-now"><span class="at-time"><span class="at-tag now">IN SERVICE</span></span></div>' : '') + '</div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
     h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
     h += expandHtml(c.key, c.item);
@@ -356,13 +358,15 @@
     const ld = lv && !c.done && LOAD[lv.estimated_seat_availability];
     if (ld) h += '<span class="at-load ' + ld[1] + '" title="Passenger load">' + ld[0] + (ld[2] ? '<span class="ld-x">' + ld[2] + '</span>' : '') + '</span>';
     h += '</div>';
-    // The bus ahead (My Run): tap to go to its Trip Sheets card.
+    // The bus ahead (My Run): its tags, then its own From / To lines.
     const l = c.lead;
-    if (l && !c.done) h += '<a class="at-trips at-lead" href="' + esc(l.href) + '" title="Go to the leader\'s trip sheet">' +
+    if (l && !c.done) h += '<div class="at-lead-box"><div class="at-trips at-lead">' +
       '<span class="at-dir">' + esc(l.left) + ' ' + esc(l.dirShort || '') + '</span>' +
       (l.vid ? '<span class="at-bus">' + BUS_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_ICO + ' Bus# pending</span>') +
       (window.PaTags ? window.PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') +
-      '<span class="at-lead-tag">LEADER</span><span class="at-lead-go">›</span></a>';
+      '<span class="at-lead-tag">LEADER</span></div>' +
+      '<div class="at-start"><span class="at-end-t">' + fmtClock(l.s) + '</span><span class="at-start-lbl">From</span> ' + esc(l.first || '') + '</div>' +
+      '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(l.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(l.last || '') + '</span></div></div>';
     if (c.note) h += '<div class="at-note">' + esc(c.note) + '</div>';
     return h + '</div>';
   }
@@ -385,7 +389,7 @@
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
     if (b && card.contains(b)) { toggle(card, b.dataset.exp, itemFor); return true; }
-    if (e.target.closest('a, button, [data-tip], [data-jump], .st-list, .cx-list')) return false;
+    if (e.target.closest('a, button, [data-tip], .st-list, .cx-list')) return false;
     if (window.getSelection && String(window.getSelection())) return false;
     toggle(card, 'stops', itemFor);
     return true;

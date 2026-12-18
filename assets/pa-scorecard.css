@@ -191,10 +191,10 @@
 /* Finished trips: one bar at the top of the list, tap to show / hide them. */
 .ts-done-bar{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:32px;margin:0 0 10px;padding:0 12px;border:1px solid var(--line3);border-radius:6px;background:var(--ink2,#13151a);color:var(--mid);font:inherit;font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .ts-done-bar[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
-/* The leader line under a trip: same tags as the line above, tap = go to it. */
-.at-trips.at-lead{cursor:pointer;border-top:1px dashed var(--line2);background:rgba(127,127,127,.06);-webkit-tap-highlight-color:transparent}
-.at-trips.at-lead:hover{background:rgba(127,127,127,.12)}
+/* Trip sheets: the route(s) first on the top line; IN SERVICE alone below. */
+.prc-head-top .prc-routes.ts-rt{flex-shrink:0;font-size:13px;text-align:left}
+.prc-head-bottom.ts-now{justify-content:flex-start}
+/* The leader under a trip: its tags, then its From / To lines. */
+.at-lead-box{border-top:1px dashed var(--line2);background:rgba(127,127,127,.06);padding-bottom:1px}
+.at-lead-box .at-trips.at-lead{border-top:0}
 .at-lead-tag{padding:2px 7px;border-radius:3px;background:var(--line);color:var(--mid);font-size:11px;letter-spacing:.06em}
-.at-lead-go{margin-left:auto;color:var(--mid);font-size:18px;line-height:1}
-.prc.ts-flash{animation:tsFlash 1.6s ease}
-@keyframes tsFlash{0%,40%{box-shadow:0 0 0 3px var(--blue)}100%{box-shadow:0 0 0 0 transparent}}
