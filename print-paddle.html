@@ -53,6 +53,9 @@
   tbody.trip{break-inside:avoid;page-break-inside:avoid}
   tbody.trip tr:last-child td{border-bottom:1px solid var(--line)}
   tbody.trip:nth-of-type(even) td{background:#f6f7f9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  tr.ttl td{padding:5px 6px 0;font-size:11px;font-weight:600;color:var(--soft);letter-spacing:.01em}
+  tr.ttl .ar{padding:0 4px}
+  tr.ttl + tr td{padding-top:2px}
   td.tp{padding-top:0;font-size:11.5px;color:#222;line-height:1.5}
   td.tp b{font-weight:800;color:var(--ink)}
   td.tp .ar{color:#888;padding:0 3px}
@@ -291,13 +294,17 @@ async function main() {
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
       prevEnd = t.e;
-      const tpHtml = tps.length > 2 ? tps.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
-      rows.push(`<tbody class="trip"><tr>
+      // The terminals go on a thin title over the trip; the timepoints line
+      // keeps only the stops in between (the ends' times are Leaves / Arrives).
+      const mid = tps.length > 2 ? tps.slice(1, -1) : [];
+      const tpHtml = mid.length ? mid.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
+      const route2 = `<tr class="ttl"><td></td><td colspan="5">${esc(shortStop(t.first))} <span class="ar">→</span> ${esc(shortStop(t.last))}</td></tr>`;
+      rows.push(`<tbody class="trip">${route2}<tr>
         <td><div class="ord">${ordinal(n)} ${esc(ds)}</div>
           <div class="tn">${num ? '#' + num + ' ' + esc(ds) : ''}${pos ? ' · ' + pos[0] + '/' + pos[1] : ''}</div></td>
         <td><span class="rt">${esc(t.route)}</span></td>
-        <td><div class="tm">${esc(clk(t.s))}</div><div class="st">${esc(shortStop(t.first))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
-        <td><div class="tm">${esc(clk(t.e))}</div><div class="st">${esc(shortStop(t.last))}</div></td>
+        <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
+        <td><div class="tm">${esc(clk(t.e))}</div></td>
         <td>${who(ldr)}</td>
         <td>${who(fol)}</td>
       </tr>${tpHtml ? `<tr><td></td><td class="tp" colspan="5">${tpHtml}</td></tr>` : ''}</tbody>`);
