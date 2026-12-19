@@ -309,17 +309,27 @@
       '</span><span class="st-n"><span class="st-at">At</span> ' + esc(x.name || x.id) + '</span></div></li>';
   }
 
-  // The two buttons and their panels, under a card's From / To lines; a closed
-  // panel stays empty. Card classes: st-open (Stops), cx-open (Connections).
+  // Under a card's From / To lines: one location line (where the bus is, or
+  // "Stops · Connections" while it isn't live) that opens / closes a panel of
+  // the trip's main stops and the bus. A switch at the top of the panel flips
+  // it between Stops and Connections. A closed panel stays empty. Card
+  // classes: st-open (Stops), cx-open (Connections).
   const PANELS = {
     stops: { set: () => api.open, cls: 'st-open', wrap: 'stw', y: '|s', list: '.st-list', html: it => listHtml(it) },
     cx:    { set: () => api.openCx, cls: 'cx-open', wrap: 'cxw', y: '|c', list: '.cx-list', html: it => cxListHtml(it) },
   };
   function openCls(key) { return (api.open.has(key) ? ' st-open' : '') + (api.openCx.has(key) ? ' cx-open' : ''); }
-  function expandHtml(key, item) {
-    const btn = (w, label) => '<button type="button" class="st-btn" data-exp="' + w + '" aria-expanded="' + PANELS[w].set().has(key) + '">' + label + '<span class="st-chev">▾</span></button>';
-    const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? PANELS[w].html(item) : '') + '</div></div>';
-    return '<div class="st-bar">' + btn('stops', 'Stops') + btn('cx', 'Connections') + '</div>' + wrap('stops') + wrap('cx');
+  const isOpen = key => api.open.has(key) || api.openCx.has(key);
+  function swHtml(which) {
+    return '<div class="st-sw" data-k="sw">' + [['stops', 'Stops'], ['cx', 'Connections']].map(([w, label]) =>
+      '<button type="button" class="st-sw-b' + (w === which ? ' on' : '') + '" data-exp="' + w + '" aria-pressed="' + (w === which) + '">' + label + '</button>').join('') + '</div>';
+  }
+  //   loc: the line's inside (".at-loc-txt" + its tag), '' when not live
+  function expandHtml(key, item, loc) {
+    const line = '<button type="button" class="at-loc st-loc" data-k="loc" data-exp="loc" aria-expanded="' + isOpen(key) + '">' +
+      (loc || '<span class="at-loc-txt st-loc-idle">Stops · Connections</span>') + '<span class="st-chev">▾</span></button>';
+    const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? swHtml(w) + PANELS[w].html(item) : '') + '</div></div>';
+    return line + wrap('stops') + wrap('cx');
   }
 
   // ---- card (My Run) -------------------------------------------------------
@@ -348,12 +358,13 @@
       (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + ordTag + '</div></div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
     h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
-    h += expandHtml(c.key, c.item);
+    let loc = '';
     if (lv && !c.done && lv.next_stop_name) {
       const late = parseInt(lv.late) || 0;
       const lt = late === 0 ? ['ontime', 'On Time'] : late < 0 ? ['early', Math.abs(late) + 'm early'] : [late < 6 ? 'mild' : 'bad', '+' + late + 'm late'];
-      h += '<div class="at-loc"><span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span><span class="late-tag ' + lt[0] + '">' + lt[1] + '</span></div>';
+      loc = '<span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span><span class="late-tag ' + lt[0] + '">' + lt[1] + '</span>';
     }
+    h += expandHtml(c.key, c.item, loc);
     // First tab: the trip's place among its block's trips that way ("2/4 WB").
     h += '<div class="at-trips">' + (c.pos ? '<span class="at-dir' + (c.done ? ' done' : c.inService ? ' cur' : '') + '">' + posText(c.pos, c.dirShort) + '</span>'
       : c.done ? '<span class="at-dir done">DONE</span>'
@@ -415,18 +426,26 @@
     const card = e.target.closest && e.target.closest('.prc[data-stops]');
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
-    if (b && card.contains(b)) { toggle(card, b.dataset.exp, itemFor); return true; }
-    return false;                  // only the Stops / Connections buttons open a panel
+    if (!b || !card.contains(b)) return false;   // only the location line and the switch
+    const w = b.dataset.exp;
+    // The switch's lit side is already showing: nothing to do.
+    if (w !== 'loc' && PANELS[w] && PANELS[w].set().has(card.dataset.stops)) return true;
+    toggle(card, w, itemFor);
+    return true;
   }
   let revealKey = '';
   function toggle(card, which, itemFor) {
     if (typeof which === 'function') { itemFor = which; which = 'stops'; }
+    // The location line: closes what is open, else opens Stops.
+    if (which === 'loc') which = api.openCx.has(card.dataset.stops) ? 'cx' : 'stops';
     const P = PANELS[which], key = card.dataset.stops;
+    const locAria = () => { const l = card.querySelector('[data-exp="loc"]'); if (l) l.setAttribute('aria-expanded', String(isOpen(key))); };
     const inner = P && card.querySelector('.' + P.wrap + ' > .st-in'), btn = card.querySelector('[data-exp="' + which + '"]');
     if (!key || !inner) return;
     if (P.set().has(key)) {
       P.set().delete(key); listY.delete(key + P.y);
       card.classList.remove(P.cls); if (btn) btn.setAttribute('aria-expanded', 'false');
+      locAria();
       return;
     }
     // Only one panel open at a time: opening this one closes the other.
@@ -439,8 +458,9 @@
     }
     P.set().add(key);
     const it = itemFor(key);
-    if (it) inner.innerHTML = P.html(it);
+    if (it) inner.innerHTML = swHtml(which) + P.html(it);
     if (btn) btn.setAttribute('aria-expanded', 'true');
+    locAria();
     revealKey = key + P.y;
     requestAnimationFrame(() => { if (!P.set().has(key)) return; card.classList.add(P.cls); track(card, which, which === 'stops'); });
     setTimeout(() => reveal(card, which), 280);

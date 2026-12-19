@@ -3289,7 +3289,10 @@ function stopDateOf(it) {
 function stopItem(it) {
   return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
 }
-const stopItemFor = key => { const it = allTripsItems().find(x => stopKey(x) === key); return it ? stopItem(it) : null; };
+const stopItemFor = key => {
+  const it = (lastLiveItems || []).find(x => x.ids && stopKey(x) === key) || allTripsItems().find(x => stopKey(x) === key);
+  return it ? stopItem(it) : null;
+};
 PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.size) { lastHTML = ''; drawView(false); } };
 
 function allTripsCardHtml(it, anim, idx) {
@@ -3330,17 +3333,22 @@ function allTripsCardHtml(it, anim, idx) {
     : (ALL_TRIPS_PAGE || view.run) && !it.liveView ? ''      // trip sheets: no trip number
     : (it.nth || it.liveView) ? numTag(it.nth, it.tagCls) : '';
   const tag = it.inService ? '<span class="at-tag now">IN SERVICE</span>' : '';
-  // Trip Sheets (and "Run N only" sheets): tap the card for its stop list.
-  const sheet = (ALL_TRIPS_PAGE || view.run) && !it.layover && !it.from && it.ids;
+  // Trip Sheets, "Run N only" sheets and the Live pages: one card layout.
+  // A running trip's location line opens its stops / connections.
+  const sheetLook = ALL_TRIPS_PAGE || view.run || it.liveView;
+  const sheet = sheetLook && !it.layover && !it.from && it.ids;
   const key = sheet ? stopKey(it) : '';
   let h = '<div class="prc day-' + day + (it.inService ? ' at-now' : '') + (it.done ? ' at-done' : '') + (sheet ? ' at-tap' : '') + (key ? PaTripStops.openCls(key) : '') + (anim ? ' fade-in' : '') + '"' +
        (key ? ' data-stops="' + esc(key) + '"' : '') + ' data-trip="' + esc(it.blk + '|' + it.s) + '" style="animation-delay:' + (idx * 0.015) + 's">';
-  if (ALL_TRIPS_PAGE || view.run) {
+  if (sheetLook) {
     // Trip sheets: top left the trip's number in its direction for the
     // service day ("#1 EB", the same on every tab), coloured as on the Live
     // pages (no IN SERVICE tag); the times are on the From / To lines.
+    // Live: coloured by leader / follower (tagCls), purple on layover, blue
+    // when it comes over from another route.
     const num = '#' + (it.nth || '?') + ' ' + dirShort(it.dir);
-    const lbl = '<span class="pa-rt-cur ' + (it.stateCls ? 'at-nth ' + esc(it.stateCls) : 'ts-idle') + '">' + esc(num) + '</span>';
+    const cls = it.liveView ? (it.from ? 'from' : it.layover ? 'lay' : it.tagCls || '') : it.stateCls;
+    const lbl = '<span class="pa-rt-cur ' + (cls ? 'at-nth ' + esc(cls) : 'ts-idle') + '">' + esc(num) + '</span>';
     h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt ts-num">' + lbl + '</div>' + nums + '<div class="prc-actions">' + runf + '</div></div></div>';
   } else {
     h += '<div class="prc-head"><div class="prc-head-top">' + nth + nums + '<div class="prc-actions">' + runf + '</div></div>';
@@ -3352,22 +3360,24 @@ function allTripsCardHtml(it, anim, idx) {
   // anchor line already says where the bus is).
   // Below it, where it ends: "9:40 AM To Dock St & Front St", and the
   // control that opens / closes the stop list.
-  if ((ALL_TRIPS_PAGE || view.run) && !it.layover) {
+  if (sheetLook && (!it.layover || it.liveView)) {
     const startAt = firstStopAt(it.blk, it.s);
     const endAt = (it.t && it.t.last) || '';
     if (startAt) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(it.s) + '</span><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
     if (endAt) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span></div>';
   }
-  // Under them: the Stops and Connections buttons and their panels.
-  if (sheet) h += PaTripStops.expandHtml(key, stopItem(it));
-  // Third line: where the bus is now — only while it is live.
+  // Third line: where the bus is now (only while it is live). On a sheet
+  // card it is the line that opens the stops / connections panel.
   const lv = it.live;
+  let loc = '';
   if (lv && lv.next_stop_name) {
     const late = parseInt(lv.late) || 0;
     const lt = late === 0 ? ['ontime', 'On Time'] : late < 0 ? ['early', Math.abs(late) + 'm early'] : [late < LATE_BAD ? 'mild' : 'bad', '+' + late + 'm late'];
-    h += '<div class="at-loc"><span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span>' +
-         (lv._notTracking ? '<span class="not-tracking-tag">NOT TRACKING</span>' : '<span class="late-tag ' + lt[0] + '">' + lt[1] + '</span>') + '</div>';
+    loc = '<span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span>' +
+         (lv._notTracking ? '<span class="not-tracking-tag">NOT TRACKING</span>' : '<span class="late-tag ' + lt[0] + '">' + lt[1] + '</span>');
   }
+  if (sheet) h += PaTripStops.expandHtml(key, stopItem(it), loc);
+  else if (loc) h += '<div class="at-loc">' + loc + '</div>';
   // On layover: where it is parked (anchor, not an arrow — it isn't moving),
   // and the countdown to its next scheduled departure → that trip's number.
   if (it.from) {
@@ -3385,9 +3395,10 @@ function allTripsCardHtml(it, anim, idx) {
   }
   // Trip sheets: the trip's place among its block's trips that way
   // ("2/4 WB"); the Live pages: trips still to do that way. Then the bus.
-  const sheetCard = ALL_TRIPS_PAGE || view.run;
+  const sheetCard = sheetLook;
+  const tp = it.liveView ? it.tpos : it.pos;
   h += '<div class="at-trips">';
-  h += sheetCard && it.pos ? '<span class="at-dir' + (it.done ? ' done' : it.cur ? ' cur' : '') + '">' + posText(it) + '</span>'
+  h += sheetCard && tp ? '<span class="at-dir' + (it.done ? ' done' : it.cur ? ' cur' : '') + '">' + posText({ ...it, pos: tp }) + '</span>'
      : it.done ? '<span class="at-dir done">DONE</span>'
                : '<span class="at-dir' + (it.cur ? ' cur' : '') + '">' + it.left + ' ' + esc(dirShort(it.dir)) + '</span>';
   const vid = tripVid(it);
@@ -3577,6 +3588,13 @@ function firstStopAt(blk, s) {
   return (t && t.first) || '';
 }
 
+// A Live card's trip in the timetable: its row and every GTFS id it runs
+// under (the feed can list one trip twice).
+function liveTimetableTrip(blk, s, dir) {
+  const rows = (sched.blockTrips.get(String(blk)) || []).filter(t => timeStrToMin(t.start) === s && tripDirOf(t) === dir);
+  if (!rows.length) return null;
+  return { t: rows.reduce((a, b) => (timeStrToMin(b.end) > timeStrToMin(a.end) ? b : a)), ids: [...new Set(rows.map(t => String(t.trip_id)))] };
+}
 // The scheduled trip of this route a card is on (live/ghost) or due to run
 // next (layover): { s, e, dir }.
 function cardTrip(b) {
@@ -3731,6 +3749,12 @@ function liveDirItems(dir) {
                  pos: b.next_stop_sequence || 0, ghost: isGhost, mine: !show || show.has(blk),
                  lat: isLive ? b.lat : null, lng: isLive ? b.lng : null };
     if (from) it.from = from;
+    // The same card as Trip Sheets: the trip's GTFS ids (its stop list and
+    // connections), its timetable row (To line) and its place among the
+    // block's trips that way ("2/4 WB").
+    const tt = liveTimetableTrip(blk, trip.s, dir);
+    if (tt) { it.t = tt.t; it.ids = tt.ids; }
+    it.tpos = tripPos(blk, trip.s);
     if (isLay || waiting) { it.layover = true; layover.push(it); } else running.push(it);
   }
   // Leader / follower colours among the buses actually online.

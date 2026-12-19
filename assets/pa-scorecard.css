@@ -74,11 +74,17 @@
 /* Trip Sheets: tap a card for its stop list. */
 .prc.at-tap{cursor:auto;-webkit-tap-highlight-color:transparent}
 /* Two expanders, each on its own: Stops and Connections. */
-.st-bar{display:flex;gap:8px;padding:0 12px 8px}
-.st-btn{flex:1;height:22px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 8px;border:1px solid rgba(21,101,192,.25);border-radius:4px;background:var(--blue-dim,rgba(21,101,192,.08));color:var(--blue);font:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.st-btn[aria-expanded="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+/* The location line as the panel's opener: the whole line taps, arrow right. */
+.at-loc.st-loc{width:100%;margin:0;border:0;border-top:1px solid var(--line);text-align:left;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.st-loc .st-loc-idle{color:var(--blue,#1565c0);font-weight:700}
+.st-loc .st-chev{flex-shrink:0;color:var(--blue,#1565c0);font-size:12px}
 .st-chev{display:inline-block;transition:transform .2s}
-.st-btn[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
+.st-loc[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
+/* Inside the panel: Stops | Connections switch. */
+.st-sw{display:flex;gap:0;margin:8px 12px 2px;border:1px solid rgba(21,101,192,.35);border-radius:6px;overflow:hidden}
+.st-sw-b{flex:1;height:28px;border:0;background:transparent;color:var(--blue,#1565c0);font:inherit;font-size:12px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.st-sw-b+.st-sw-b{border-left:1px solid rgba(21,101,192,.35)}
+.st-sw-b.on{background:var(--blue,#1565c0);color:#fff;cursor:default}
 .st-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s ease}
 .prc.st-open .stw,.prc.cx-open .cxw{grid-template-rows:1fr}
 .st-in{min-height:0;overflow:hidden}
