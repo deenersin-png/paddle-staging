@@ -891,7 +891,7 @@ async function curBus(p) {
   const asked = ctx.current;
   const show = v => {
     const c = ctx.current, b = $('cur-bus');
-    if (b && v && c === asked && c && c.mode === 'live') b.textContent = v;
+    if (b && v && c === asked && c && c.mode === 'live') { b.innerHTML = BUS_TAG_ICO + ' '; b.append(v); b.classList.remove('unknown'); }
   };
   // Your bus is only known once your run has started. Before the report
   // time: nothing (the block's bus now, or last night's, isn't yours).
@@ -913,17 +913,14 @@ async function curBus(p) {
   } catch (_) {}
 }
 
+// The line under the countdown: only the bus, as the trip sheet cards show it
+// ("Bus# pending" until it is known); no route / block (deen, Dec 19).
+const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
 function curLabel(p) {
   const lab = el('div', 'prc-cur');
-  const put = (k, v, id) => {
-    lab.append(el('span', 'prc-cur-k', k + ' '));
-    const b = el('b', null, v); if (id) b.id = id; lab.append(b);
-  };
-  put('Route', p ? p.routeLabel : '—');
-  lab.append(el('span', 'prc-cur-sep', '·'));
-  put('Block', p ? p.block : '—');
-  lab.append(el('span', 'prc-cur-sep', '·'));
-  put('Bus', '—', 'cur-bus');
+  const b = el('span', 'at-bus unknown'); b.id = 'cur-bus';
+  b.innerHTML = BUS_TAG_ICO + ' Bus# pending';
+  lab.append(b);
   return lab;
 }
 
