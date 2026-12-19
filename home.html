@@ -1022,7 +1022,7 @@ function renderToday() {
     // later day) the block's bus right now belongs to someone else: "—".
     if (p && c.mode === 'live') curBus(p);
   }
-  if (r.runNo && run && !run.synthetic) attachPaddleLink(cardEl, r, run, c.date);
+  if (r.runNo && run && !run.synthetic) { attachPaddleLink(cardEl, r, run, c.date); attachPrintLink(cardEl, r, c.date); }
   body.appendChild(RC.stack(top, cardEl, dayType));
   // The day's additional short run, named under the regular run's card. The
   // countdown and alerts above follow the regular run only.
@@ -1383,6 +1383,18 @@ function attachPaddleLink(cardEl, r, run, iso) {
     .then(({ slug }) => S.paddleLinkFor(slug, run.dayType, r.runNo))
     .then(url => { if (url) RC.setPaddleUrl(cardEl, url); })
     .catch(() => {});
+}
+
+// PRINT next to PADDLE: the whole run on paper (print-paddle.html), with
+// every trip's leader, follower and timepoints; Save as PDF from there.
+function attachPrintLink(cardEl, r, iso) {
+  const acts = cardEl.querySelector('.prc-actions');
+  const depot = r.depotKey || (ctx.profile && ctx.profile.depotKey);
+  if (!acts || !depot || acts.querySelector('.prc-print')) return;
+  const a = document.createElement('a');
+  a.className = 'prc-paddle prc-print'; a.textContent = 'PRINT';
+  a.href = 'print-paddle.html?' + new URLSearchParams({ depot, run: r.runNo, date: iso });
+  acts.prepend(a);
 }
 
 // ---- ALERTS ---------------------------------------------------------------

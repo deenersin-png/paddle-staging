@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Print paddle</title>
+<script src="analytics.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!--
+  Printable paddle: one operator's whole run on paper, easier to read than
+  SEPTA's paddle, with what the app knows on top of it - for every trip its
+  number, the leader (block, run, leaving time, the leader's pull-out) and
+  the follower. Open as print-paddle.html?depot=<depot key>&run=<run>&date=YYYY-MM-DD
+  (My Run links here); with no run it shows a small form. "Print / Save as
+  PDF" is the browser's print dialog, which saves a PDF on every phone and
+  computer. Scheduled times only (pa-schedule.js), no live data.
+-->
+<style>
+  :root{--ink:#111;--soft:#555;--line:#bbb;--band:#eef1f5;--accent:#1d4ed8}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#d9dde3;color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#0f172a;color:#fff}
+  .bar a,.bar button{font:600 14px Inter,sans-serif;border-radius:8px;padding:9px 14px;text-decoration:none;cursor:pointer;border:0}
+  .bar .back{color:#cbd5e1;background:transparent;padding-left:0}
+  .bar .print{background:#3b82f6;color:#fff;margin-left:auto}
+  .bar .hint{font-size:12px;color:#94a3b8;flex-basis:100%}
+  .sheet{background:#fff;max-width:8.5in;margin:14px auto 40px;padding:.45in .45in .5in;box-shadow:0 2px 14px rgba(0,0,0,.18)}
+  .msg{padding:30px 0;text-align:center;color:var(--soft);font-size:15px}
+  .err{color:#b91c1c}
+
+  h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.01em}
+  .sub{margin-top:3px;font-size:13px;color:var(--soft)}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:3px solid var(--ink);padding-bottom:8px}
+  .top .brand{font-size:11px;color:var(--soft);text-align:right;line-height:1.4}
+  .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:0;border:1.5px solid var(--ink);border-radius:6px;margin:12px 0 14px;overflow:hidden}
+  .facts div{padding:6px 8px;border-right:1px solid var(--line)}
+  .facts div:last-child{border-right:0}
+  .facts b{display:block;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+  .facts span{font-size:17px;font-weight:800;white-space:nowrap}
+
+  .piece{margin:0 0 16px;break-inside:auto}
+  .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;background:var(--ink);color:#fff;padding:6px 10px;border-radius:6px 6px 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ph .t{font-size:15px;font-weight:800}
+  .ph .m{font-size:12.5px}
+  .ph .m b{font-weight:700}
+  th.phc{padding:0;border:0;text-transform:none;letter-spacing:0;font-weight:400;color:inherit;text-align:left}
+  .relief{font-size:12px;color:var(--soft);padding:5px 10px;border:1px solid var(--line);border-top:0;background:var(--band);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  thead th{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);text-align:left;padding:5px 6px;border-bottom:1.5px solid var(--ink);background:#fff}
+  tbody td{padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody td{border-bottom:0}
+  tbody.trip{break-inside:avoid;page-break-inside:avoid}
+  tbody.trip tr:last-child td{border-bottom:1px solid var(--line)}
+  tbody.trip:nth-of-type(even) td{background:#f6f7f9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  td.tp{padding-top:0;font-size:11.5px;color:#222;line-height:1.5}
+  td.tp b{font-weight:800;color:var(--ink)}
+  td.tp .ar{color:#888;padding:0 3px}
+  .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
+  .ord{font-weight:800;font-size:14px;white-space:nowrap}
+  .tn{font-size:11px;color:var(--soft);white-space:nowrap}
+  .tm{font-weight:800;font-size:15px;white-space:nowrap}
+  .st{font-size:11.5px;color:#333;line-height:1.25}
+  .ld{white-space:nowrap}
+  .ld .k{font-weight:800}
+  .ld .x{font-size:11px;color:var(--soft)}
+  .na{color:#999}
+  .rt{display:inline-block;border:1.5px solid var(--ink);border-radius:4px;padding:0 5px;font-weight:800;font-size:12px}
+
+  .notes{margin-top:10px;border:1.5px solid var(--ink);border-radius:6px;padding:6px 10px;min-height:1in;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+  .foot{margin-top:10px;font-size:10px;color:var(--soft);line-height:1.4}
+
+  form.pick{display:grid;gap:10px;max-width:360px;margin:10px auto}
+  form.pick label{font-size:12px;font-weight:700;color:var(--soft);display:grid;gap:4px}
+  form.pick select,form.pick input{font:16px Inter,sans-serif;padding:8px;border:1px solid var(--line);border-radius:6px}
+  form.pick button{font:700 15px Inter,sans-serif;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff}
+
+  @media (max-width:640px){
+    .sheet{margin:0;padding:14px 10px;box-shadow:none}
+    table{font-size:11.5px}
+    thead th{padding:4px 3px} tbody td{padding:5px 3px}
+    .facts span{font-size:15px}
+    .ld,.tm,.ord,.tn{white-space:normal}
+    .tm{font-size:13.5px} .ord{font-size:13px}
+    .ld .x{font-size:10.5px}
+    td.tp{font-size:11px}
+  }
+  @page{size:letter portrait;margin:.4in}
+  @media print{
+    html,body{background:#fff}
+    .bar{display:none}
+    .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
+    thead{display:table-header-group}
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <a class="back" href="home.html">‹ My Run</a>
+  <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
+  <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
+</div>
+<div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
+
+<script src="assets/pa-trip-num.js"></script>
+<script type="module">
+import * as S from './assets/pa-schedule.js';
+import * as MT from './assets/pa-my-trips.js';
+import * as C from './assets/pa-live-cards.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = new URLSearchParams(location.search);
+const sheet = $('sheet');
+$('print').addEventListener('click', () => window.print());
+
+// The paddle's own words for how a piece starts / ends. O and I are certain;
+// the relief codes are shown as "Relief" with the code beside it.
+const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Change', RE: 'Relief', RS: 'Relief', RN: 'Relief', RW: 'Relief' };
+const typeText = c => { c = String(c || '').toUpperCase(); return c ? (TYPE[c] || 'Relief') + (TYPE[c] && c.length < 2 ? '' : ' (' + c + ')') : ''; };
+const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
+const clk = m => m == null ? '' : S.fmtClock(((m % 1440) + 1440) % 1440);
+// "1Hrs 29Min" -> "1:29".
+const swingText = t => { const m = String(t || '').match(/(\d+)\s*H\w*\s*(\d+)\s*M/i); return m ? m[1] + ':' + m[2].padStart(2, '0') : String(t || ''); };
+const cleanTime = t => String(t || '').replace(/^0(\d:)/, '$1');
+
+// ---- no run asked for: a small form ---------------------------------------
+async function showForm(msg) {
+  const today = S.todayIso();
+  let opts = '';
+  try {
+    const season = S.seasonFor(await S.loadSeasons(), today);
+    const ds = season ? await S.loadManifest(season) : [];
+    opts = ds.map(d => `<option value="${esc(S.depotKeyOf(d.name))}"${S.depotKeyOf(d.name) === q.get('depot') ? ' selected' : ''}>${esc(d.label || d.name)}</option>`).join('');
+  } catch (_) {}
+  sheet.innerHTML = `<h1>Print a paddle</h1>${msg ? `<div class="msg err">${esc(msg)}</div>` : ''}
+    <form class="pick" method="get">
+      <label>Depot <select name="depot" required>${opts}</select></label>
+      <label>Run number <input name="run" inputmode="numeric" required value="${esc(q.get('run') || '')}"></label>
+      <label>Date <input name="date" type="date" required value="${esc(q.get('date') || today)}"></label>
+      <button type="submit">Show paddle</button>
+    </form>`;
+}
+
+// ---- every district's runs per block: who drives each block when ----------
+// block -> [{ runno, depot, startMin, endMin, potype, pitype, pot, pit }] and
+// block -> first pull-out clock, for the leader / follower and relief lines.
+async function blockIndex(districts, dayType, iso) {
+  const label = S.dayLabel(dayType);
+  const pieces = new Map(), firstOut = new Map();
+  await Promise.all(districts.filter(d => (d.days || []).includes(label)).map(async d => {
+    let m; try { m = await S.loadPaddle(d.name, dayType, iso); } catch (_) { return; }
+    for (const row of m.values()) {
+      const run = S.normalizeRun(row, dayType);
+      if (!run) continue;
+      for (const p of run.pieces) {
+        if (!p.block || p.block === '0') continue;
+        if (!pieces.has(p.block)) pieces.set(p.block, []);
+        pieces.get(p.block).push({ runno: run.runNo, depot: d.label || d.name, startMin: p.startMin, endMin: p.endMin,
+          potype: p.startType, pitype: p.endType, pot: p.startClock, pit: p.endClock });
+        if (String(p.startType).toUpperCase() === 'O' && p.startMin != null) {
+          const k = ((p.startMin % 1440) + 1440) % 1440;
+          const was = firstOut.get(p.block);
+          if (!was || k < was.k) firstOut.set(p.block, { k, clock: p.startClock });
+        }
+      }
+    }
+  }));
+  for (const l of pieces.values()) l.sort((a, b) => a.startMin - b.startMin);
+  return { pieces, firstOut };
+}
+// The run driving `block` at minute `s` (GTFS clock: may be +1440 / -1440 off the paddle's).
+function runAt(idx, block, s) {
+  const l = idx.pieces.get(String(block)) || [];
+  for (const d of [0, -1440, 1440, -2880]) {
+    const hit = l.find(p => p.startMin != null && p.endMin != null && s + d >= p.startMin - 3 && s + d <= p.endMin + 3);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Timepoints (the paddle's columns) for a trip, from septa-gtfs stops/<route>.json.
+const stopFiles = new Map();
+function stopFile(route) {
+  if (!stopFiles.has(route)) stopFiles.set(route, fetch(S.GTFS_BASE + '/stops/' + encodeURIComponent(route) + '.json').then(r => r.ok ? r.json() : null).catch(() => null));
+  return stopFiles.get(route);
+}
+const shortStop = n => String(n || '')
+  .replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '')
+  .replace(/\s*(Boarding Area|North Berth|South Berth|Berth|Bay|Platform)\s*\w*$/i, '')
+  .replace(/Transportation Center/i, 'TC').replace(/Transit Center/i, 'TC')
+  .replace(/\bAv\b/g, 'Av').trim();
+async function timepoints(route, ids, shift) {
+  const j = await stopFile(route);
+  if (!j || !j.t) return [];
+  let v = null;
+  for (const id of ids || []) {
+    v = j.t[id] || null;
+    if (!v) { const k = Object.keys(j.t).find(k => k.replace(/~.*$/, '') === String(id)); if (k) v = j.t[k]; }
+    if (v) break;
+  }
+  if (!v) return [];
+  const pat = j.p[v[0]] || [], off = j.o[v[1]] || [];
+  const out = [];
+  pat.forEach((x, i) => { if (x[2] && off[i] != null) out.push({ name: shortStop((j.s[x[1]] || [])[0]), min: v[2] + off[i] + (shift || 0) }); });
+  return out;
+}
+
+// The bus behind me: the first trip after mine that way, from my first stop if one does.
+function followerForTrip(all, block, trip, pullIns) {
+  let best = null, sameStop = null;
+  for (const t of all) {
+    if (t.block === String(block) || t.route !== trip.route || t.dir !== trip.dir) continue;
+    if (S.isPhantomTrip(t, pullIns)) continue;
+    if (t.s <= trip.s) continue;
+    if (!best || t.s < best.s) best = t;
+    if (trip.first && t.first === trip.first && (!sameStop || t.s < sameStop.s)) sameStop = t;
+  }
+  return sameStop || best;
+}
+
+async function main() {
+  const depotKey = q.get('depot'), runNo = (q.get('run') || '').trim();
+  if (!depotKey || !runNo) return showForm();
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : S.todayIso();
+
+  const overrides = await S.loadCalendarOverrides().catch(() => ({}));
+  const dayType = q.get('day') || S.dayTypeFor(iso, overrides);
+  const { season, slug, district } = await S.slugFor(depotKey, iso);
+  if (!slug) return showForm('No paddle for that depot on ' + S.fmtDate(iso) + '.');
+  const run = await S.getRun(slug, dayType, runNo, iso);
+  if (!run) return showForm('Run ' + runNo + ' is not on the ' + S.dayLabel(dayType) + ' paddle at ' + (district.label || depotKey) + '.');
+
+  const districts = await S.loadManifest(season);
+  const [idx, table] = await Promise.all([blockIndex(districts, dayType, iso), S.loadBlockPaddles(districts, dayType, iso).catch(() => null)]);
+  const pullIns = S.pullInMap(table);
+
+  const pieceHtml = [];
+  const dirOrd = new Map();          // 1st EB, 2nd EB ... across the whole run
+  let tripCount = 0;
+  for (const p of run.pieces) {
+    let trips = [];
+    try { trips = MT.groupTrips((await S.pieceTrips(p, dayType)).map(t => ({ ...t }))); } catch (_) {}
+    let all = [];
+    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(p.routeLabel), dayType); } catch (_) {}
+    const routes = [...new Set(trips.map(t => t.route))];
+    const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
+
+    // Who has this block before and after me.
+    const onBlock = idx.pieces.get(p.block) || [];
+    const mineAt = onBlock.findIndex(x => x.runno === run.runNo && x.startMin === p.startMin);
+    // Another run only: my own next piece on the same block is no relief.
+    const before = mineAt > 0 && onBlock[mineAt - 1].runno !== run.runNo ? onBlock[mineAt - 1] : null;
+    const after = mineAt >= 0 && mineAt < onBlock.length - 1 && onBlock[mineAt + 1].runno !== run.runNo ? onBlock[mineAt + 1] : null;
+    const relief = [];
+    if (before) relief.push(`Takes over from <b>Run ${esc(before.runno)}</b>${before.depot !== district.label ? ' (' + esc(before.depot) + ')' : ''}`);
+    if (after) relief.push(`Relieved by <b>Run ${esc(after.runno)}</b>${after.depot !== district.label ? ' (' + esc(after.depot) + ')' : ''} at ${esc(cleanTime(after.pot))}`);
+    const out = idx.firstOut.get(p.block);
+    const ownOut = run.pieces.some(x => x.block === p.block && String(x.startType).toUpperCase() === 'O' && x.startMin < p.startMin);
+    if (out && String(p.startType).toUpperCase() !== 'O' && !ownOut) relief.push(`Block ${esc(p.block)} pulled out at ${esc(cleanTime(out.clock))}`);
+
+    const rows = [];
+    let prevEnd = null;
+    for (const t of trips) {
+      tripCount++;
+      const dir = (names[t.route] || {})[t.dir] || '';
+      const ds = C.dirShort(dir);
+      const n = (dirOrd.get(ds) || 0) + 1; dirOrd.set(ds, n);
+      const gS = t.s - (t.dayShift || 0);
+      const tripIso = MT.tripIso(iso, t);
+      const { num, pos } = await MT.tripNumbers(t.route, tripIso, dayType, pullIns, !t.dayShift, t.block, gS);
+      const me = { ...t, s: gS };
+      const ldr = C.leaderForTrip(all, p.block, me, pullIns);
+      const fol = followerForTrip(all, p.block, me, pullIns);
+      const who = x => {
+        if (!x) return '<span class="na">—</span>';
+        const r = runAt(idx, x.block, x.s);
+        const po = idx.firstOut.get(x.block);
+        const gap = Math.abs(x.s - gS);
+        return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
+          <div class="ld x">Leaves ${esc(clk(x.s + (t.dayShift || 0)))} (${gap} min ${x.s < gS ? 'ahead' : 'behind'})</div>
+          ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
+          ${po ? `<div class="ld x">Pulled out ${esc(cleanTime(po.clock))}</div>` : ''}`;
+      };
+      const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
+      const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
+      prevEnd = t.e;
+      const tpHtml = tps.length > 2 ? tps.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
+      rows.push(`<tbody class="trip"><tr>
+        <td><div class="ord">${ordinal(n)} ${esc(ds)}</div>
+          <div class="tn">${num ? '#' + num + ' ' + esc(ds) : ''}${pos ? ' · ' + pos[0] + '/' + pos[1] : ''}</div></td>
+        <td><span class="rt">${esc(t.route)}</span></td>
+        <td><div class="tm">${esc(clk(t.s))}</div><div class="st">${esc(shortStop(t.first))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
+        <td><div class="tm">${esc(clk(t.e))}</div><div class="st">${esc(shortStop(t.last))}</div></td>
+        <td>${who(ldr)}</td>
+        <td>${who(fol)}</td>
+      </tr>${tpHtml ? `<tr><td></td><td class="tp" colspan="5">${tpHtml}</td></tr>` : ''}</tbody>`);
+    }
+    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
+        <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
+      ${relief.length ? `<div class="relief">${relief.join(' · ')}</div>` : ''}`;
+    // The piece's heading rides in the table head: printed again on top of
+    // each page the piece runs onto, never left alone at a page's foot.
+    pieceHtml.push(`<section class="piece">
+      ${rows.length ? `<table><thead><tr><th colspan="6" class="phc">${head}</th></tr><tr><th>Trip</th><th>Rt</th><th>Leaves</th><th>Arrives</th><th>Leader (ahead)</th><th>Follower (behind)</th></tr></thead>${rows.join('')}</table>`
+        : head + '<div class="msg">No trips found for this piece.</div>'}
+    </section>`);
+  }
+
+  const fact = (k, v) => v ? `<div><b>${k}</b><span>${esc(v)}</span></div>` : '';
+  sheet.innerHTML = `
+    <div class="top">
+      <div><h1>Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</h1>
+        <div class="sub">${esc(S.dayLabel(dayType))}${run.versionLabel ? ' (' + esc(run.versionLabel) + ')' : ''} · ${esc(S.fmtDate(iso))} · ${esc(season.label || season.name || '')}${season.label || season.name ? ' pick' : ''} · Route ${esc(run.routes.join(' / '))}</div></div>
+      <div class="brand">Paddle App<br>printed ${esc(new Date().toLocaleDateString())}</div>
+    </div>
+    <div class="facts">
+      ${fact('Report', cleanTime(run.startText))}
+      ${fact('Pull out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}
+      ${fact('Pull in', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}
+      ${fact('Finish', run.finishText)}
+      ${fact('Work', run.workTime)}
+      ${fact('Pay', run.payText ? run.payText + ' h' : '')}
+      ${fact('Swing', swingText(run.swingDur))}
+      ${fact('Trips', String(tripCount))}
+    </div>
+    ${pieceHtml.join('')}
+    <div class="notes">Notes</div>
+    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the bus that leaves your first stop just before you that way; follower = the one just after. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Trip "#12 EB" is the trip's number on the route that day, "2/4" its place among its block's trips that way. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+  document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
+  $('print').disabled = false;
+  if (q.get('print') === '1') setTimeout(() => window.print(), 300);
+}
+main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
+</script>
+</body>
+</html>
