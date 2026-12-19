@@ -115,9 +115,10 @@ const sheet = $('sheet');
 $('print').addEventListener('click', () => window.print());
 
 // The paddle's own words for how a piece starts / ends.
-// Only O / I / CG are spelled out; any other code (RE, RW, RS, RN) is shown
-// as the paddle prints it, not guessed at.
-const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Change (CG)' };
+// deen: RE / RW / RS / RN = street relief east / west / south / north; CG =
+// route change on the same bus, same run. Any other code shows as printed.
+const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Route change', RE: 'Street relief East', RW: 'Street relief West', RS: 'Street relief South', RN: 'Street relief North' };
+const isRelief = c => /^R[EWSN]$/i.test(String(c || ''));
 const typeText = c => { c = String(c || '').toUpperCase(); return TYPE[c] || c; };
 const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
 const clk = m => m == null ? '' : S.fmtClock(((m % 1440) + 1440) % 1440);
@@ -213,7 +214,7 @@ async function timepoints(route, ids, shift) {
 // (RW in, RE out) is a new pull-out for the run that takes it (deen).
 function pulledOutFor(idx, block, s) {
   const r = runAt(idx, block, s);
-  if (!r) return '';
+  if (!r) return null;
   let p = r;
   const same = (idx.pieces.get(String(block)) || []).filter(x => x.runno === r.runno);
   for (let n = 0; n < 5 && String(p.potype).toUpperCase() === 'CG'; n++) {
@@ -221,7 +222,7 @@ function pulledOutFor(idx, block, s) {
     if (!prev) break;
     p = prev;
   }
-  return p.pot;
+  return { clock: p.pot, relief: isRelief(p.potype) };
 }
 
 // The bus behind me: the first trip after mine that way, from my first stop if one does.
@@ -285,7 +286,7 @@ async function main() {
         return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
           <div class="ld x">Leaves ${esc(clk(x.s + (t.dayShift || 0)))} (${gap} min ${x.s < gS ? 'ahead' : 'behind'})</div>
           ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
-          ${po ? `<div class="ld x">Pulled out ${esc(cleanTime(po))}</div>` : ''}`;
+          ${po ? `<div class="ld x">${po.relief ? 'Took bus on street' : 'Pulled out'} ${esc(cleanTime(po.clock))}</div>` : ''}`;
       };
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
@@ -321,8 +322,8 @@ async function main() {
     </div>
     <div class="facts">
       ${fact('Report', cleanTime(run.startText))}
-      ${fact('Pull out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}
-      ${fact('Pull in', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}
+      ${fact(run.pieces[0] && isRelief(run.pieces[0].startType) ? 'Relief (start)' : 'Pull out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}
+      ${fact(run.pieces.length && isRelief(run.pieces[run.pieces.length - 1].endType) ? 'Relieved (end)' : 'Pull in', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}
       ${fact('Finish', run.finishText)}
       ${fact('Work', run.workTime)}
       ${fact('Pay', run.payText ? run.payText + ' h' : '')}
