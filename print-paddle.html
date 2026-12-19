@@ -53,15 +53,12 @@
   tbody.trip{break-inside:avoid;page-break-inside:avoid}
   tbody.trip tr:last-child td{border-bottom:1px solid var(--line)}
   tbody.trip:nth-of-type(even) td{background:#f6f7f9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  tr.ttl td{padding:5px 6px 0;font-size:11px;font-weight:600;color:var(--soft);letter-spacing:.01em}
-  tr.ttl .ar{padding:0 4px}
-  tr.ttl + tr td{padding-top:2px}
   td.tp{padding-top:0;font-size:11.5px;color:#222;line-height:1.5}
   td.tp b{font-weight:800;color:var(--ink)}
   td.tp .ar{color:#888;padding:0 3px}
   .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
   .ord{font-weight:800;font-size:14px;white-space:nowrap}
-  .tn{font-size:11px;color:var(--soft);white-space:nowrap}
+  .tn{font-size:11px;color:var(--soft);line-height:1.25;max-width:1.3in}
   .tm{font-weight:800;font-size:15px;white-space:nowrap}
   .st{font-size:11.5px;color:#333;line-height:1.25}
   .ld{white-space:nowrap}
@@ -260,7 +257,6 @@ async function main() {
       const n = (dirOrd.get(ds) || 0) + 1; dirOrd.set(ds, n);
       const gS = t.s - (t.dayShift || 0);
       const tripIso = MT.tripIso(iso, t);
-      const { num, pos } = await MT.tripNumbers(t.route, tripIso, dayType, pullIns, !t.dayShift, t.block, gS);
       const me = { ...t, s: gS };
       const ldr = C.leaderForTrip(all, p.block, me, pullIns);
       const fol = followerForTrip(all, p.block, me, pullIns);
@@ -276,14 +272,13 @@ async function main() {
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
       prevEnd = t.e;
-      // The terminals go on a thin title over the trip; the timepoints line
+      // Where it leaves from sits under "1st EB" (deen); the timepoints line
       // keeps only the stops in between (the ends' times are Leaves / Arrives).
       const mid = tps.length > 2 ? tps.slice(1, -1) : [];
       const tpHtml = mid.length ? mid.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
-      const route2 = `<tr class="ttl"><td></td><td colspan="5">${esc(shortStop(t.first))} <span class="ar">→</span> ${esc(shortStop(t.last))}</td></tr>`;
-      rows.push(`<tbody class="trip">${route2}<tr>
+      rows.push(`<tbody class="trip"><tr>
         <td><div class="ord">${ordinal(n)} ${esc(ds)}</div>
-          <div class="tn">${num ? '#' + num + ' ' + esc(ds) : ''}${pos ? ' · ' + pos[0] + '/' + pos[1] : ''}</div></td>
+          <div class="tn">${esc(shortStop(t.first))}</div></td>
         <td><span class="rt">${esc(t.route)}</span></td>
         <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
         <td><div class="tm">${esc(clk(t.e))}</div></td>
@@ -321,7 +316,7 @@ async function main() {
     </div>
     ${pieceHtml.join('')}
     <div class="notes">Notes</div>
-    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the bus that leaves your first stop just before you that way; follower = the one just after. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Trip "#12 EB" is the trip's number on the route that day, "2/4" its place among its block's trips that way. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the bus that leaves your first stop just before you that way; follower = the one just after. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
