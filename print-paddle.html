@@ -246,14 +246,12 @@ async function main() {
     const routes = [...new Set(trips.map(t => t.route))];
     const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
 
-    // Who has this block before and after me.
+    // Who relieves me on this block (the run before me is not shown: deen, Dec 19).
     const onBlock = idx.pieces.get(p.block) || [];
     const mineAt = onBlock.findIndex(x => x.runno === run.runNo && x.startMin === p.startMin);
     // Another run only: my own next piece on the same block is no relief.
-    const before = mineAt > 0 && onBlock[mineAt - 1].runno !== run.runNo ? onBlock[mineAt - 1] : null;
     const after = mineAt >= 0 && mineAt < onBlock.length - 1 && onBlock[mineAt + 1].runno !== run.runNo ? onBlock[mineAt + 1] : null;
     const relief = [];
-    if (before) relief.push(`Takes over from <b>Run ${esc(before.runno)}</b>${before.depot !== district.label ? ' (' + esc(before.depot) + ')' : ''}`);
     if (after) relief.push(`Relieved by <b>Run ${esc(after.runno)}</b>${after.depot !== district.label ? ' (' + esc(after.depot) + ')' : ''} at ${esc(cleanTime(after.pot))}`);
     const out = idx.firstOut.get(p.block);
     const ownOut = run.pieces.some(x => x.block === p.block && String(x.startType).toUpperCase() === 'O' && x.startMin < p.startMin);
