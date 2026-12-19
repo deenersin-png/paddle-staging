@@ -81,16 +81,10 @@
   form.pick select,form.pick input{font:16px Inter,sans-serif;padding:8px;border:1px solid var(--line);border-radius:6px}
   form.pick button{font:700 15px Inter,sans-serif;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff}
 
-  @media (max-width:640px){
-    .sheet{margin:0;padding:14px 10px;box-shadow:none}
-    table{font-size:11.5px}
-    thead th{padding:4px 3px} tbody td{padding:5px 3px}
-    .facts span{font-size:15px}
-    .ld,.tm,.ord,.tn{white-space:normal}
-    table{table-layout:auto} col.c1,col.c2,col.c3,col.c4{width:auto}
-    .tm{font-size:13.5px} .ord{font-size:13px}
-    .ld .x{font-size:10.5px}
-    td.tp{font-size:11px}
+  /* Phone: the same sheet as the printout, shrunk to the screen width
+     (pinch to zoom), so it looks exactly like the PDF. */
+  @media screen and (max-width:8.6in){
+    .sheet{width:8.5in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
   }
   @page{size:letter portrait;margin:.4in}
   @media print{
@@ -120,6 +114,16 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const q = new URLSearchParams(location.search);
 const sheet = $('sheet');
 $('print').addEventListener('click', () => window.print());
+// Narrow screens: scale the letter-size sheet down to fit (zoom keeps the page
+// height right; print is untouched - zoom is set for the screen only).
+function fitSheet() {
+  const w = document.documentElement.clientWidth, full = 8.5 * 96;
+  sheet.style.zoom = w < full + 10 ? String(w / full) : '';
+}
+addEventListener('resize', fitSheet);
+addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
+addEventListener('afterprint', fitSheet);
+fitSheet();
 
 // The paddle's own words for how a piece starts / ends.
 // deen: RE / RW / RS / RN = street relief east / west / south / north; CG =
