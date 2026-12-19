@@ -58,18 +58,18 @@
   td.tp .ar{color:#888;padding:0 3px}
   .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
   .ord{font-weight:800;font-size:14px;white-space:nowrap}
-  .tn{font-size:11px;color:#333;line-height:1.25;margin-top:2px}
+  .tn{font-size:11px;color:#333;line-height:1.25;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* Fixed column widths: the trip label (with From / To, running down
      beside the timepoints line) is widest; the rest only as wide as they need. */
   table{table-layout:fixed}
-  col.c1{width:1.75in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:.95in}
+  col.c1{width:2.45in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:.95in}
   .tn .fl{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--soft)}
   .tm{font-weight:800;font-size:15px;white-space:nowrap}
   .st{font-size:11.5px;color:#333;line-height:1.25}
   .ld{white-space:nowrap}
   .ld .k{font-weight:800}
   .ld .x{font-size:11px;color:var(--soft)}
-  .ld.lt{font-size:13px;font-weight:600}
+  .ld .lt{font-weight:600}
   .na{color:#999}
   .rt{display:inline-block;border:1.5px solid var(--ink);border-radius:4px;padding:0 5px;font-weight:800;font-size:12px}
 
@@ -87,6 +87,7 @@
     thead th{padding:4px 3px} tbody td{padding:5px 3px}
     .facts span{font-size:15px}
     .ld,.tm,.ord,.tn{white-space:normal}
+    table{table-layout:auto} col.c1,col.c2,col.c3,col.c4{width:auto}
     .tm{font-size:13.5px} .ord{font-size:13px}
     .ld .x{font-size:10.5px}
     td.tp{font-size:11px}
@@ -268,11 +269,7 @@ async function main() {
       const fol = followerForTrip(all, p.block, me, pullIns);
       const who = x => {
         if (!x) return '<span class="na">—</span>';
-        const r = runAt(idx, x.block, x.s);
-        return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
-          <div class="ld lt">${esc(clk(x.s + (t.dayShift || 0)))}</div>
-          ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
-`;
+        return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span> · <span class="lt">${esc(clk(x.s + (t.dayShift || 0)))}</span></div>`;
       };
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
@@ -322,7 +319,7 @@ async function main() {
     </div>
     ${pieceHtml.join('')}
     <div class="notes">Notes</div>
-    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the bus that leaves your first stop just before you that way; follower = the one just after. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the block that leaves your first stop just before you that way; follower = the one just after, with its leaving time. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
