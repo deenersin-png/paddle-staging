@@ -62,6 +62,9 @@ export async function tripNumbers(route, iso, dayType, pullIns, ownDay, block, g
 }
 
 
+// 1 -> "1st", 2 -> "2nd", 11 -> "11th".
+const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
+
 // The run's trips as card models.
 //   { run, runNo, date, mode ('live' | 'next'), nowMin, runLink }
 export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = '', pullIns = null }) {
@@ -97,6 +100,13 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
     const b = busOf(t.block);
     if (b && b.trip != null && t.ids.includes(String(b.trip))) liveIdx.set(t.block, i);
   });
+  // Each trip's place in the run in its direction: 1st EB, 2nd EB, 1st WB...
+  const ordSeen = new Map();
+  const runOrd = trips.map(t => {
+    const d = C.dirShort((names[t.route] || {})[t.dir] || '');
+    const n = (ordSeen.get(d) || 0) + 1; ordSeen.set(d, n);
+    return ordinal(n) + ' ' + d;
+  });
   return trips.map((t, i) => {
     const b = live ? busOf(t.block) : null;
     const onThis = b && b.trip != null && t.ids.includes(String(b.trip));
@@ -119,7 +129,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
     }
     return {
       key, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
-      num: nums[i].num, pos: nums[i].pos, runRoutes: runRoutes.get(t.runNo) || [],
+      num: nums[i].num, pos: nums[i].pos, runOrd: runOrd[i], runRoutes: runRoutes.get(t.runNo) || [],
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,

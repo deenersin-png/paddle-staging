@@ -342,8 +342,10 @@
     // while the number isn't known. The times are on the From / To lines.
     const routes = c.num ? '<span class="pa-rt-cur ' + (c.stateCls ? 'at-nth ' + esc(c.stateCls) : 'ts-idle') + '">#' + esc(c.num) + ' ' + esc(c.dirShort || '') + '</span>'
       : window.PaTags ? stateRoutes(window.PaTags.routeList(c.routes || [c.route], c.route, false), c.stateCls) : esc(c.route);
-    h += '<div class="prc-head"><div class="prc-head-top"><div class="prc-routes ts-rt' + (c.num ? ' ts-num' : '') + '">' + routes + '</div>' +
-      (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + '</div></div>';
+    // My Run: the trip's place in the run that way ("2nd EB"), far right.
+    const ordTag = c.runOrd ? '<div class="prc-routes ts-rt ts-num ts-ord"><span class="pa-rt-cur ' + (c.stateCls ? 'at-nth ' + esc(c.stateCls) : 'ts-idle') + '">' + esc(c.runOrd) + '</span></div>' : '';
+    h += '<div class="prc-head"><div class="prc-head-top">' + (c.runOrd ? '' : '<div class="prc-routes ts-rt' + (c.num ? ' ts-num' : '') + '">' + routes + '</div>') +
+      (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + ordTag + '</div></div>';
     if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
     h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
     h += expandHtml(c.key, c.item);
