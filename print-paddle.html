@@ -287,7 +287,7 @@ async function main() {
           <div class="tn"><span class="fl">From</span> ${esc(shortStop(t.first))}</div>
           <div class="tn"><span class="fl">To</span> ${esc(shortStop(t.last))}</div></td>
         <td><span class="rt">${esc(t.route)}</span></td>
-        <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
+        <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">${lay} min</div>` : ''}</td>
         <td><div class="tm">${esc(clk(t.e))}</div></td>
         <td>${who(ldr)}</td>
         <td>${who(fol)}</td>
@@ -299,7 +299,7 @@ async function main() {
     // The piece's heading rides in the table head: printed again on top of
     // each page the piece runs onto, never left alone at a page's foot.
     pieceHtml.push(`<section class="piece">
-      ${rows.length ? `<table><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col><col></colgroup><thead><tr><th colspan="6" class="phc">${head}</th></tr><tr><th>Trip</th><th>Rt</th><th>Leaves</th><th>Arrives</th><th>Leader (ahead)</th><th>Follower (behind)</th></tr></thead>${rows.join('')}</table>`
+      ${rows.length ? `<table><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col><col></colgroup><thead><tr><th colspan="6" class="phc">${head}</th></tr><tr><th>Trip</th><th>Rt</th><th>Leaves</th><th>Arrives</th><th>Leader</th><th>Follower</th></tr></thead>${rows.join('')}</table>`
         : head + '<div class="msg">No trips found for this piece.</div>'}
     </section>`);
   }
@@ -323,7 +323,7 @@ async function main() {
     </div>
     ${pieceHtml.join('')}
     <div class="notes">Notes</div>
-    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the block that leaves your first stop just before you that way; follower = the one just after, with its leaving time. The small line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the block that leaves your first stop just before you that way; follower = the one just after, with its leaving time. The time under Leaves is your layover before the trip. The line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
