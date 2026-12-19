@@ -9,7 +9,7 @@
 <!--
   Printable paddle: one operator's whole run on paper, easier to read than
   SEPTA's paddle, with what the app knows on top of it - for every trip its
-  number, the leader (block, run, leaving time, the leader's pull-out) and
+  number, the leader (block, run, leaving time, minutes ahead) and
   the follower. Open as print-paddle.html?depot=<depot key>&run=<run>&date=YYYY-MM-DD
   (My Run links here); with no run it shows a small form. "Print / Save as
   PDF" is the browser's print dialog, which saves a PDF on every phone and
@@ -149,7 +149,7 @@ async function showForm(msg) {
 
 // ---- every district's runs per block: who drives each block when ----------
 // block -> [{ runno, depot, startMin, endMin, potype, pitype, pot, pit }] and
-// block -> first pull-out clock (kept for reference; pulledOutFor is what the sheet shows).
+// block -> first pull-out clock.
 async function blockIndex(districts, dayType, iso) {
   const label = S.dayLabel(dayType);
   const pieces = new Map(), firstOut = new Map();
@@ -211,23 +211,6 @@ async function timepoints(route, ids, shift) {
   return out;
 }
 
-// When the leader's operator took the bus out: the start of the run's piece
-// on that block (a CG change of route on the same bus goes back to the piece
-// before it). Never another run's pull-out: a bus handed over at the depot
-// (RW in, RE out) is a new pull-out for the run that takes it (deen).
-function pulledOutFor(idx, block, s) {
-  const r = runAt(idx, block, s);
-  if (!r) return null;
-  let p = r;
-  const same = (idx.pieces.get(String(block)) || []).filter(x => x.runno === r.runno);
-  for (let n = 0; n < 5 && String(p.potype).toUpperCase() === 'CG'; n++) {
-    const prev = same.find(x => x.endMin === p.startMin);
-    if (!prev) break;
-    p = prev;
-  }
-  return { clock: p.pot, relief: isRelief(p.potype) };
-}
-
 // The bus behind me: the first trip after mine that way, from my first stop if one does.
 function followerForTrip(all, block, trip, pullIns) {
   let best = null, sameStop = null;
@@ -284,12 +267,11 @@ async function main() {
       const who = x => {
         if (!x) return '<span class="na">—</span>';
         const r = runAt(idx, x.block, x.s);
-        const po = pulledOutFor(idx, x.block, x.s);
         const gap = Math.abs(x.s - gS);
         return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
           <div class="ld x">Leaves ${esc(clk(x.s + (t.dayShift || 0)))} (${gap} min ${x.s < gS ? 'ahead' : 'behind'})</div>
           ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
-          ${po ? `<div class="ld x">${po.relief ? 'Took bus on street' : 'Pulled out'} ${esc(cleanTime(po.clock))}</div>` : ''}`;
+`;
       };
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
