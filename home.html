@@ -1037,8 +1037,8 @@ function renderToday() {
   // My trip sheets: every trip of the run (and the short run) in order, the
   // Trip Sheets scorecards - tap one for its stops, the bus and connections.
   if (run && !run.synthetic) {
-    const ms = el('div', 'live-sect'); ms.id = 'my-trips-box';
-    ms.appendChild(el('div', 'live-h', 'My trip sheets · Run ' + r.runNo + ' · ' + S.fmtDate(c.date)));
+    // Straight under the scorecard, no heading: the direction tabs lead in.
+    const ms = el('div', 'live-sect mt-box'); ms.id = 'my-trips-box';
     const same = ctx.myTripsKey === myTripsKey(c) && ctx.myCards;
     const mt = same && oldMy ? oldMy : el('div', 'at-list pa-sc'); mt.id = 'my-trips';
     if (!(same && oldMy)) mt.innerHTML = same ? myCardsHtml() : '<div class="leader-line">Loading your trips…</div>';
@@ -1130,20 +1130,21 @@ const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 // My cards with the leader line under each trip that has a bus ahead, the
 // finished ones folded behind one bar.
 const myLeadKey = c => c.key.replace(/^my\|/, '');
-// Direction tabs under the scorecard: All, then each direction the run drives
-// (EB / WB, NB / SB), in the order it first drives them. A tab shows only
-// that direction's trip sheets; the pick is kept for next time.
+// Direction tabs under the scorecard: one per direction the run drives
+// (EB / WB, NB / SB), in the order it first drives them; a tab shows only
+// that direction's trip sheets. Opens on the tab picked last, else on the
+// direction of the next trip still to drive. One direction: no tabs.
 const DIR_TAB_KEY = 'pa-mytrips-dir';
-ctx.dirTab = (() => { try { return localStorage.getItem(DIR_TAB_KEY) || 'all'; } catch (_) { return 'all'; } })();
+ctx.dirTab = (() => { try { return localStorage.getItem(DIR_TAB_KEY) || ''; } catch (_) { return ''; } })();
 function dirTabsHtml(all) {
   const dirs = [];
   all.forEach(c => { if (c.dirShort && c.dirShort !== '—' && !dirs.includes(c.dirShort)) dirs.push(c.dirShort); });
   if (dirs.length < 2) return { html: '', dir: 'all' };
-  const dir = dirs.includes(ctx.dirTab) ? ctx.dirTab : 'all';
-  const btn = (k, label, n) => '<button type="button" class="mt-dir' + (k === dir ? ' on' : '') + '" data-dir-tab="' + k + '" aria-pressed="' + (k === dir) + '">' +
-    label + '<span class="mt-dir-n">' + n + '</span></button>';
-  return { dir, html: '<div class="mt-dirs" data-k="dirtabs">' + btn('all', 'All', all.length) +
-    dirs.map(d => btn(d, d, all.filter(c => c.dirShort === d).length)).join('') + '</div>' };
+  const next = all.find(c => !c.done && dirs.includes(c.dirShort));
+  const dir = dirs.includes(ctx.dirTab) ? ctx.dirTab : (next ? next.dirShort : dirs[0]);
+  const btn = d => '<button type="button" class="mt-dir' + (d === dir ? ' on' : '') + '" data-dir-tab="' + d + '" aria-pressed="' + (d === dir) + '">' +
+    d + '<span class="mt-dir-n">' + all.filter(c => c.dirShort === d).length + '</span></button>';
+  return { dir, html: '<div class="mt-dirs" data-k="dirtabs">' + dirs.map(btn).join('') + '</div>' };
 }
 function myCardsHtml() {
   const open = ctx.rtOpen || new Set();
@@ -1195,7 +1196,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest || !e.target.closest('#my-trips')) return;
   // Finished trips bar: show / hide them.
   if (e.target.closest('[data-done-toggle]')) { ctx.showDone = !ctx.showDone; renderStopCards(); return; }
-  // Direction tab: show only that direction's trips (All = every trip).
+  // Direction tab: show only that direction's trips.
   const dt = e.target.closest('[data-dir-tab]');
   if (dt) { ctx.dirTab = dt.dataset.dirTab; try { localStorage.setItem(DIR_TAB_KEY, ctx.dirTab); } catch (_) {} renderStopCards(); return; }
   // Route tag with "+2 ▾": show / hide the run's routes.
