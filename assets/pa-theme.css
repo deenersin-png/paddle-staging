@@ -130,6 +130,7 @@ header, .header { top: 60px !important; }
 .at-list .at-dir { background: rgba(21,101,192,0.10); color: #1565c0; }
 .at-list .at-dir.cur { background: rgba(18,117,58,0.12); color: #12753a; box-shadow: inset 0 0 0 1px rgba(18,117,58,0.45); }
 .at-list .at-runf.on { border-color: #0b4ea2; color: #0b4ea2; background: rgba(11,78,162,0.08); }
+.at-list .mt-dir.on { border-color: #0b4ea2; color: #0b4ea2; background: rgba(11,78,162,0.08); }
 .at-list .at-empty { color: #3a4660; }
 
 /* Run scorecards (My run + All Trips): square corners like the rest of the app. */
