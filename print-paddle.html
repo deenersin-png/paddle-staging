@@ -58,7 +58,9 @@
   td.tp .ar{color:#888;padding:0 3px}
   .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
   .ord{font-weight:800;font-size:14px;white-space:nowrap}
-  .tn{font-size:11px;color:var(--soft);line-height:1.25;max-width:1.3in}
+  .tn{font-size:11px;color:#333;line-height:1.25;margin-top:2px}
+  tbody.trip tr:first-child td:first-child{width:1.7in}
+  .tn .fl{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--soft)}
   .tm{font-weight:800;font-size:15px;white-space:nowrap}
   .st{font-size:11.5px;color:#333;line-height:1.25}
   .ld{white-space:nowrap}
@@ -278,7 +280,8 @@ async function main() {
       const tpHtml = mid.length ? mid.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
       rows.push(`<tbody class="trip"><tr>
         <td><div class="ord">${ordinal(n)} ${esc(ds)}</div>
-          <div class="tn">${esc(shortStop(t.first))}</div></td>
+          <div class="tn"><span class="fl">From</span> ${esc(shortStop(t.first))}</div>
+          <div class="tn"><span class="fl">To</span> ${esc(shortStop(t.last))}</div></td>
         <td><span class="rt">${esc(t.route)}</span></td>
         <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">after ${lay} min layover</div>` : ''}</td>
         <td><div class="tm">${esc(clk(t.e))}</div></td>
