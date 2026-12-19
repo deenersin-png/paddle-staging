@@ -114,10 +114,11 @@ const q = new URLSearchParams(location.search);
 const sheet = $('sheet');
 $('print').addEventListener('click', () => window.print());
 
-// The paddle's own words for how a piece starts / ends. O and I are certain;
-// the relief codes are shown as "Relief" with the code beside it.
-const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Change', RE: 'Relief', RS: 'Relief', RN: 'Relief', RW: 'Relief' };
-const typeText = c => { c = String(c || '').toUpperCase(); return c ? (TYPE[c] || 'Relief') + (TYPE[c] && c.length < 2 ? '' : ' (' + c + ')') : ''; };
+// The paddle's own words for how a piece starts / ends.
+// Only O / I / CG are spelled out; any other code (RE, RW, RS, RN) is shown
+// as the paddle prints it, not guessed at.
+const TYPE = { O: 'Pull out', I: 'Pull in', CG: 'Change (CG)' };
+const typeText = c => { c = String(c || '').toUpperCase(); return TYPE[c] || c; };
 const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
 const clk = m => m == null ? '' : S.fmtClock(((m % 1440) + 1440) % 1440);
 // "1Hrs 29Min" -> "1:29".
@@ -144,7 +145,7 @@ async function showForm(msg) {
 
 // ---- every district's runs per block: who drives each block when ----------
 // block -> [{ runno, depot, startMin, endMin, potype, pitype, pot, pit }] and
-// block -> first pull-out clock, for the leader / follower and relief lines.
+// block -> first pull-out clock (kept for reference; pulledOutFor is what the sheet shows).
 async function blockIndex(districts, dayType, iso) {
   const label = S.dayLabel(dayType);
   const pieces = new Map(), firstOut = new Map();
@@ -206,6 +207,23 @@ async function timepoints(route, ids, shift) {
   return out;
 }
 
+// When the leader's operator took the bus out: the start of the run's piece
+// on that block (a CG change of route on the same bus goes back to the piece
+// before it). Never another run's pull-out: a bus handed over at the depot
+// (RW in, RE out) is a new pull-out for the run that takes it (deen).
+function pulledOutFor(idx, block, s) {
+  const r = runAt(idx, block, s);
+  if (!r) return '';
+  let p = r;
+  const same = (idx.pieces.get(String(block)) || []).filter(x => x.runno === r.runno);
+  for (let n = 0; n < 5 && String(p.potype).toUpperCase() === 'CG'; n++) {
+    const prev = same.find(x => x.endMin === p.startMin);
+    if (!prev) break;
+    p = prev;
+  }
+  return p.pot;
+}
+
 // The bus behind me: the first trip after mine that way, from my first stop if one does.
 function followerForTrip(all, block, trip, pullIns) {
   let best = null, sameStop = null;
@@ -246,17 +264,6 @@ async function main() {
     const routes = [...new Set(trips.map(t => t.route))];
     const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
 
-    // Who relieves me on this block (the run before me is not shown: deen, Dec 19).
-    const onBlock = idx.pieces.get(p.block) || [];
-    const mineAt = onBlock.findIndex(x => x.runno === run.runNo && x.startMin === p.startMin);
-    // Another run only: my own next piece on the same block is no relief.
-    const after = mineAt >= 0 && mineAt < onBlock.length - 1 && onBlock[mineAt + 1].runno !== run.runNo ? onBlock[mineAt + 1] : null;
-    const relief = [];
-    if (after) relief.push(`Relieved by <b>Run ${esc(after.runno)}</b>${after.depot !== district.label ? ' (' + esc(after.depot) + ')' : ''} at ${esc(cleanTime(after.pot))}`);
-    const out = idx.firstOut.get(p.block);
-    const ownOut = run.pieces.some(x => x.block === p.block && String(x.startType).toUpperCase() === 'O' && x.startMin < p.startMin);
-    if (out && String(p.startType).toUpperCase() !== 'O' && !ownOut) relief.push(`Block ${esc(p.block)} pulled out at ${esc(cleanTime(out.clock))}`);
-
     const rows = [];
     let prevEnd = null;
     for (const t of trips) {
@@ -273,12 +280,12 @@ async function main() {
       const who = x => {
         if (!x) return '<span class="na">—</span>';
         const r = runAt(idx, x.block, x.s);
-        const po = idx.firstOut.get(x.block);
+        const po = pulledOutFor(idx, x.block, x.s);
         const gap = Math.abs(x.s - gS);
         return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
           <div class="ld x">Leaves ${esc(clk(x.s + (t.dayShift || 0)))} (${gap} min ${x.s < gS ? 'ahead' : 'behind'})</div>
           ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
-          ${po ? `<div class="ld x">Pulled out ${esc(cleanTime(po.clock))}</div>` : ''}`;
+          ${po ? `<div class="ld x">Pulled out ${esc(cleanTime(po))}</div>` : ''}`;
       };
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
@@ -296,7 +303,7 @@ async function main() {
     }
     const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
         <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
-      ${relief.length ? `<div class="relief">${relief.join(' · ')}</div>` : ''}`;
+`;
     // The piece's heading rides in the table head: printed again on top of
     // each page the piece runs onto, never left alone at a page's foot.
     pieceHtml.push(`<section class="piece">
