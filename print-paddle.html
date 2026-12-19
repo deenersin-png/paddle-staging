@@ -66,6 +66,7 @@
   .ld{white-space:nowrap}
   .ld .k{font-weight:800}
   .ld .x{font-size:11px;color:var(--soft)}
+  .ld.lt{font-size:13px;font-weight:600}
   .na{color:#999}
   .rt{display:inline-block;border:1.5px solid var(--ink);border-radius:4px;padding:0 5px;font-weight:800;font-size:12px}
 
@@ -265,9 +266,8 @@ async function main() {
       const who = x => {
         if (!x) return '<span class="na">—</span>';
         const r = runAt(idx, x.block, x.s);
-        const gap = Math.abs(x.s - gS);
         return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span>${r ? ` · Run ${esc(r.runno)}` : ''}</div>
-          <div class="ld x">Leaves ${esc(clk(x.s + (t.dayShift || 0)))} (${gap} min ${x.s < gS ? 'ahead' : 'behind'})</div>
+          <div class="ld lt">${esc(clk(x.s + (t.dayShift || 0)))}</div>
           ${r && r.depot !== district.label ? `<div class="ld x">${esc(r.depot)}</div>` : ''}
 `;
       };
