@@ -33,6 +33,9 @@
     ['Trip Sheets', 'block-tracker.html?view=all'],
     ['Pull Outs & Pull Ins', 'pullouts.html'],
     ['Relief Runs', 'holdowner-fall-2026.html'],
+    // [name, link, badge, kind, first day it is gone]: Comly relief runs,
+    // shown 14 days (Dec 20 - Jan 2), then only the Relief Runs link stays.
+    ['Comly Relief Runs', 'holdowner-fall-2026.html?district=comly', 'new', '', '2027-01-03'],
     ['Detours',    'detours.html'],
     ['Alternates', 'index.html?alt=1'],
     ['Older Picks', 'index.html?pick=older'],
@@ -100,7 +103,9 @@
       '<div class="pam-top"><span class="pam-title">Paddle App</span>' +
       '<button class="pam-x" type="button" aria-label="Close menu" data-pam="close">&times;</button></div>' +
       '';
+    var d0 = new Date(), today = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2) + '-' + ('0' + d0.getDate()).slice(-2);
     APP.forEach(function (it) {
+      if (it[4] && today >= it[4]) return;   // time-limited link whose days are over
       if (it[3] === 'fb') {
         html += '<a class="pam-fb" href="' + esc(it[1]) + '" target="_blank" rel="noopener">' +
           '<span class="pam-fb-l">' + FB_ICON + esc(it[0]) + '</span><span class="ext" aria-hidden="true">&#8599;</span></a>';
