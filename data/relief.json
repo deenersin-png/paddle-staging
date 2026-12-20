@@ -1,0 +1,22 @@
+{
+  "tabs": [
+    {
+      "key": "callowhill",
+      "name": "Callowhill",
+      "folder": "callowhillb-fall-2026",
+      "added": "2026-08-14"
+    },
+    {
+      "key": "allegheny",
+      "name": "Allegheny",
+      "folder": "allegheny-fall-2026",
+      "added": "2026-11-25"
+    },
+    {
+      "key": "comly",
+      "name": "Comly",
+      "folder": "comly-fall-2026",
+      "added": "2026-12-20"
+    }
+  ]
+}

@@ -183,12 +183,11 @@
 </div>
 
 <div class="controls">
-  <div class="pa-days dist-tabs" id="distSeg" role="tablist" aria-label="District">
-    <button type="button" class="pa-day pa-day-weekday" role="tab" data-d="callowhill">Callowhill</button>
-    <button type="button" class="pa-day pa-day-weekday" role="tab" data-d="allegheny">Allegheny<span class="pa-today" id="distNew" style="display:none">NEW</span></button>
-  </div>
+  <!-- Tabs are built from data/relief.json: one per current-pick district
+       with a holdowner.csv (tools/relief-tabs.py, "Relief tabs" Action). -->
+  <div class="pa-days dist-tabs" id="distSeg" role="tablist" aria-label="District"></div>
   <div class="pa-note" id="distNotice" style="display:none">
-    <span class="pa-note-txt"><b>New: Allegheny relief runs</b></span>
+    <span class="pa-note-txt" id="distNoticeTxt" style="cursor:pointer"></span>
     <button type="button" class="pa-note-x" id="distNoticeClose" aria-label="Dismiss">&times;</button>
   </div>
   <div class="filter-label">Exclude Routes (tap to exclude)</div>
@@ -223,12 +222,36 @@ const REPO   = "deenersin-png/septa-scheduler";
 const BRANCH = "main";
 const BASE   = "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH + "/data/callowhillb-fall-2026/";
 
-// Districts on this page. Same CSV names / parsing for each; only the folder
-// changes. Vac/Sick runs come from a Callowhill-only Google Sheet.
-const DISTRICTS = {
-  callowhill: {name:"Callowhill", base:BASE,                        vacSick:true},
-  allegheny:  {name:"Allegheny",  base:"data/allegheny-fall-2026/", vacSick:false},
-};
+// Districts on this page = data/relief.json: every current-pick district with
+// a holdowner.csv, written by tools/relief-tabs.py whenever a holdowner.csv is
+// uploaded. Same CSV names / parsing for each; only the folder changes.
+// Callowhill still reads raw GitHub main; Vac/Sick runs are Callowhill-only.
+const RELIEF_LIST = "data/relief.json";
+const FALLBACK_TABS = [
+  {key:"callowhill", name:"Callowhill", folder:"callowhillb-fall-2026", added:"2026-08-14"},
+  {key:"allegheny",  name:"Allegheny",  folder:"allegheny-fall-2026",   added:"2026-11-25"},
+];
+const NEW_DAYS = 14;   // a tab says NEW this many days after its first upload
+let DISTRICTS = {}, TAB_ORDER = [];
+function setDistricts(tabs){
+  DISTRICTS = {}; TAB_ORDER = [];
+  tabs.forEach(t=>{
+    if(!t || !t.key || !t.folder || DISTRICTS[t.key]) return;
+    const callowhill = t.key==="callowhill";
+    DISTRICTS[t.key] = {name:t.name||t.key, base: callowhill ? BASE : "data/"+t.folder+"/",
+                        vacSick:callowhill, added:t.added||""};
+    TAB_ORDER.push(t.key);
+  });
+}
+async function loadDistricts(){
+  let tabs = null;
+  try{
+    const r = await fetch(RELIEF_LIST, {cache:"no-cache"});
+    if(r.ok){ const j = await r.json(); if(Array.isArray(j.tabs) && j.tabs.length) tabs = j.tabs; }
+  }catch(e){ console.warn("Relief tab list failed, using built-in list:", e); }
+  setDistricts(tabs || FALLBACK_TABS);
+  if(!TAB_ORDER.length) setDistricts(FALLBACK_TABS);
+}
 function csvUrls(d){
   const b=DISTRICTS[d].base;
   return {weekday:b+"weekday.csv", saturday:b+"saturday.csv", sunday:b+"sunday.csv",
@@ -248,6 +271,14 @@ const ROUTE_COLORS = {
   "49":"#d62828","54":"#3a86ff","60":"#ff006e","HRS":"#6c757d",
   "40":"#a8dadc","46":"#06d6a0","L1 OWL":"#9b5de5","WCS":"#f15bb5",
 };
+// Routes not listed above (a district added later, e.g. Comly) get a steady
+// colour from their name, so each route keeps one colour on every visit.
+const AUTO_COLORS = ["#e63946","#457b9d","#2a9d8f","#e76f51","#219ebc","#7b2cbf","#588157",
+                     "#bc6c25","#d62828","#3a86ff","#ff006e","#264653","#6a4c93","#06d6a0","#f15bb5","#1d3557"];
+function autoRouteColor(route){
+  let h=0; for(const c of String(route)) h=(h*31+c.charCodeAt(0))>>>0;
+  return AUTO_COLORS[h%AUTO_COLORS.length];
+}
 // Sunday-first, matching holdowner.csv's own column order (relief_run,sunday,
 // monday,...) and how the week is read everywhere else.
 const DAY_ORDER   = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
@@ -264,9 +295,14 @@ let openRelief = null;
 // be the reason the whole picker fails to render.
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
-let district = lsGet("reliefDistrict"); if(!DISTRICTS[district]) district="callowhill";
-// Menu / Paddles banner links: ?district=allegheny opens (and remembers) that district.
-{ const q=(location.search.match(/[?&]district=([a-z]+)/i)||[])[1]; if(q&&DISTRICTS[q.toLowerCase()]){ district=q.toLowerCase(); lsSet("reliefDistrict",district); lsSet("reliefNewBadge","off"); } }
+let district = "";   // chosen in init() once the tab list is in
+function pickDistrict(){
+  district = lsGet("reliefDistrict"); if(!DISTRICTS[district]) district = TAB_ORDER[0];
+  // Menu / Paddles banner links: ?district=comly opens (and remembers) that district.
+  const q=(location.search.match(/[?&]district=([a-z0-9-]+)/i)||[])[1];
+  if(q && DISTRICTS[q.toLowerCase()]){ district=q.toLowerCase(); lsSet("reliefDistrict",district); }
+  markSeen(district);
+}
 const dName = ()=>DISTRICTS[district].name;
 let loadToken = 0, loadFailed = false;
 
@@ -495,21 +531,57 @@ async function loadData(){
   render();
 }
 
-// ── District switcher, "New" badge, one-time notice ───────────
+// ── District tabs, "New" badge, one-line notice ───────────────
+// A tab is NEW for NEW_DAYS days after its holdowner.csv first went up, until
+// this browser opens it. The notice names the newest such tab; tapping it
+// opens that tab, the x hides it for that tab only.
+function seenList(){ try{ return JSON.parse(lsGet("reliefSeen")||"[]"); }catch(e){ return []; } }
+function markSeen(k){ const s=seenList(); if(k && !s.includes(k)){ s.push(k); lsSet("reliefSeen",JSON.stringify(s)); } }
+function isNew(k){
+  const a=DISTRICTS[k]?.added; if(!a || seenList().includes(k)) return false;
+  const days=(Date.now()-new Date(a+"T00:00:00").getTime())/864e5;
+  return days>=0 && days<NEW_DAYS;
+}
+function newestNewTab(){
+  return TAB_ORDER.filter(isNew).sort((a,b)=>DISTRICTS[b].added.localeCompare(DISTRICTS[a].added))[0] || "";
+}
+function buildTabs(){
+  const seg=document.getElementById("distSeg");
+  seg.innerHTML="";
+  TAB_ORDER.forEach(k=>{
+    const b=document.createElement("button");
+    b.type="button"; b.className="pa-day pa-day-weekday"; b.setAttribute("role","tab"); b.dataset.d=k;
+    b.textContent=DISTRICTS[k].name;
+    const pill=document.createElement("span"); pill.className="pa-today"; pill.textContent="NEW"; pill.style.display="none";
+    b.appendChild(pill);
+    b.addEventListener("click",()=>openDistrict(k));
+    seg.appendChild(b);
+  });
+}
+function openDistrict(k){
+  if(!DISTRICTS[k] || k===district) return;
+  district=k; lsSet("reliefDistrict",district); markSeen(k);
+  allRoutes=[]; loadData();
+}
 function applyDistrictUI(){
   const n=dName();
   document.title=n+" Relief Runs";
-  document.querySelectorAll("#distSeg button").forEach(b=>{ const on=b.dataset.d===district; b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
-  document.getElementById("distNew").style.display = lsGet("reliefNewBadge")==="off" ? "none" : "";
-  document.getElementById("distNotice").style.display = lsGet("reliefNoticeDismissed")==="1" ? "none" : "flex";
+  document.querySelectorAll("#distSeg button").forEach(b=>{
+    const k=b.dataset.d, on=k===district;
+    b.classList.toggle("on",on); b.setAttribute("aria-selected",on);
+    b.querySelector(".pa-today").style.display = isNew(k) ? "" : "none";
+  });
+  const nk=newestNewTab(), box=document.getElementById("distNotice");
+  if(nk && lsGet("reliefNoticeDismissed")!==nk){
+    const t=document.getElementById("distNoticeTxt");
+    t.innerHTML=""; const b=document.createElement("b"); b.textContent="New: "+DISTRICTS[nk].name+" relief runs"; t.appendChild(b);
+    t.onclick=()=>openDistrict(nk);
+    box.style.display="flex";
+  }else box.style.display="none";
 }
-function hideNewBadge(){ lsSet("reliefNewBadge","off"); applyDistrictUI(); }
-document.querySelectorAll("#distSeg button").forEach(b=>b.addEventListener("click",()=>{
-  if(b.dataset.d===district) return;
-  district=b.dataset.d; lsSet("reliefDistrict",district); lsSet("reliefNewBadge","off");
-  allRoutes=[]; loadData();
-}));
-document.getElementById("distNoticeClose").addEventListener("click",()=>{ lsSet("reliefNoticeDismissed","1"); hideNewBadge(); });
+document.getElementById("distNoticeClose").addEventListener("click",()=>{
+  lsSet("reliefNoticeDismissed",newestNewTab()); applyDistrictUI();
+});
 
 // Show/hide the two buttons based on the A2 master switch AND the K2 pick
 // target; force reliefs-only when unavailable. The vac/sick runs belong to one
@@ -530,7 +602,7 @@ function applyVacSickUI(){
     box.style.display="none";
     if(viewMode!=="reliefs"){
       viewMode="reliefs";
-      // Browsing Allegheny must not wipe a saved Callowhill vac/sick choice.
+      // Browsing another district must not wipe a saved Callowhill vac/sick choice.
       if(district==="callowhill") lsSet("vacSickViewMode","reliefs");
     }
   }
@@ -587,7 +659,7 @@ function spanHM(a,b){
 }
 
 function routeTag(route,small){
-  const bg=ROUTE_COLORS[route]||"#555";
+  const bg=ROUTE_COLORS[route]||autoRouteColor(route);
   return '<span class="route-tag'+(small?' small':'')+'" style="background:'+bg+'">'+route+'</span>';
 }
 
@@ -756,7 +828,12 @@ function setViewMode(mode){
 document.getElementById("vsAddBtn").addEventListener("click",()=>setViewMode("add"));
 document.getElementById("vsOnlyBtn").addEventListener("click",()=>setViewMode("vsonly"));
 
-loadData();
+(async function init(){
+  await loadDistricts();
+  buildTabs();
+  pickDistrict();
+  loadData();
+})();
 </script>
 <script type="module" src="assets/pa-account-ui.js"></script>
 </body>

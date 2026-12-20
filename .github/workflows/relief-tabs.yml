@@ -1,0 +1,52 @@
+# Relief Runs tabs (data/relief.json).
+#
+# Upload a holdowner.csv into a current-pick folder (data/<district>/holdowner.csv,
+# e.g. data/comly-fall-2026/holdowner.csv) and this adds that district's tab to
+# the Relief Runs page. Also runs when data/manifest.json changes (new pick) and
+# by hand (Actions -> Relief tabs -> Run workflow). Commits only when the list
+# changed. What goes in the file is at the top of tools/relief-tabs.py.
+
+name: Relief tabs
+
+on:
+  push:
+    paths:
+      - 'data/*/holdowner.csv'
+      - 'data/manifest.json'
+      - 'tools/relief-tabs.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: relief-tabs
+  cancel-in-progress: false
+
+jobs:
+  tabs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # git history gives a new tab's "added" day
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build data/relief.json
+        run: python -I tools/relief-tabs.py .
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/relief.json
+          if git diff --staged --quiet; then
+            echo "Relief tabs unchanged."
+          else
+            git commit -m "data: Relief Runs tabs from holdowner.csv uploads"
+            git pull --rebase --autostash
+            git push
+          fi
