@@ -179,6 +179,9 @@ h2.k{margin-bottom:10px}
 .prc-cur b{color:var(--bright);font-weight:700;font-size:13px}
 .prc-cur-k{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
+.prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
+.prc-cur-note[hidden]{display:none}
+.at-bus.stale{opacity:.75}
 </style>
 <style>
 /* My pick(s): Fill a whole pick */
@@ -885,36 +888,78 @@ function currentPiece(c) {
 // The bus on the current piece's block, found the way the Live page finds it:
 // the live feed first, then the block <-> bus pairing (a bus keeps its block
 // all day, even while it rests at a terminal and drops out of the feed).
+//
+// On a layover SEPTA's feed usually drops the bus ("not tracking"), and a
+// lost signal drops everything. The bus seen on this run is therefore kept
+// on the phone (per run day, run and block) and stays on screen, with a note
+// that it is the last bus seen, not live. "Bus# pending" only when no bus was
+// ever seen on this run (deen, Dec 20).
+const LS_RUN_BUS = 'pa_run_bus';
+function runBusKey(c, p) { return c && p ? [c.date, c.r && c.r.runNo, p.block].join('|') : ''; }
+function runBusGet(key) {
+  try { const m = JSON.parse(localStorage.getItem(LS_RUN_BUS) || '{}'); return (key && m[key]) || null; } catch (_) { return null; }
+}
+function runBusSet(key, vid, live) {
+  if (!key || !vid) return;
+  try {
+    const m = JSON.parse(localStorage.getItem(LS_RUN_BUS) || '{}');
+    const ex = m[key];
+    // The first bus seen stays, unless the live feed shows another one on the
+    // block later (a bus swap); a memory guess never replaces a live sighting.
+    if (ex && ex.vid !== vid && ex.live && !live) return;
+    m[key] = { vid, live: !!(live || (ex && ex.vid === vid && ex.live)), ts: Date.now() };
+    // Keep only the last few days.
+    const cut = Date.now() - 3 * 86400000;
+    for (const k of Object.keys(m)) if (!(m[k].ts > cut)) delete m[k];
+    localStorage.setItem(LS_RUN_BUS, JSON.stringify(m));
+  } catch (_) {}
+}
+// Bus phases: before the report time nothing; reported but not pulled out,
+// only a bus out on the block right now; under way, live or the bus seen.
+function busPhase(c) {
+  const phase = c && c.mode === 'live' && c.st ? c.st.phase : null;
+  return !phase || phase === 'before_report' ? null : phase === 'before_pullout' ? 'live_only' : 'under_way';
+}
+function paintBus(vid, live) {
+  const b = $('cur-bus'), n = $('cur-bus-note');
+  if (!b || !vid) return;
+  b.innerHTML = BUS_TAG_ICO + ' '; b.append(vid); b.classList.remove('unknown');
+  b.classList.toggle('stale', !live);
+  if (n) { n.hidden = !!live; n.textContent = live ? '' : 'Live data not available · last bus number was ' + vid; }
+}
+
 async function curBus(p) {
-  // The answer arrives later; write it only if this run is still the one on
-  // screen and still on now (not replaced by the next, unstarted run).
-  const asked = ctx.current;
-  const show = v => {
-    const c = ctx.current, b = $('cur-bus');
-    if (b && v && c === asked && c && c.mode === 'live') { b.innerHTML = BUS_TAG_ICO + ' '; b.append(v); b.classList.remove('unknown'); }
-  };
-  // Your bus is only known once your run has started. Before the report
-  // time: nothing (the block's bus now, or last night's, isn't yours).
-  // Reported, not pulled out yet: only a bus out on the block right now
-  // (a relief run's bus; a pull-out bus isn't out yet). Under way: live
-  // first, then the block's bus from memory, seen on this run's own day.
-  const phase = asked && asked.st ? asked.st.phase : null;
-  if (!asked || asked.mode !== 'live' || !phase || phase === 'before_report') return;
-  const liveOnly = phase === 'before_pullout';
+  // The answer arrives later; write it only if the same run and piece are
+  // still on screen (the screen is rebuilt often: a phase change, the app
+  // coming back to the front), and still on now.
+  const asked = ctx.current, key = runBusKey(asked, p), bp = busPhase(asked);
+  const same = () => { const c = ctx.current; return c && c.mode === 'live' && runBusKey(c, currentPiece(c)) === key; };
+  if (!bp) return;
   const rep = asked.run && asked.run.reportMin != null ? asked.run.reportMin : 0;
   const since = S.minToMs(asked.date, Math.min(0, rep));        // the run's day (a night liner's evening before)
+  let live = null;
   try {
     const routes = p.routes || [];
     const buses = await L.fetchRoutes(routes);
-    const live = buses.find(b => String(b.BlockID || '') === String(p.block));
-    if (live) show(String(live.VehicleID || live.label || ''));
+    live = buses.find(b => String(b.BlockID || '') === String(p.block));
+    const vid = live ? String(live.VehicleID || live.label || '') : '';
+    if (vid) { runBusSet(key, vid, true); ctx.busLiveKey = key; ctx.busLiveVid = vid; if (same()) paintBus(vid, true); return; }
     await L.learnPairs(routes, buses, p.block);
-    if (!live && !liveOnly) show(L.knownBus(p.block, routes[0] || '', undefined, since));
+    if (bp === 'under_way') {
+      const known = L.knownBus(p.block, routes[0] || '', undefined, since);
+      if (known) runBusSet(key, known, false);
+    }
   } catch (_) {}
+  // No live bus on the block (layover, or no signal): the bus seen on this run.
+  if (ctx.busLiveKey === key) ctx.busLiveKey = ctx.busLiveVid = null;
+  const kept = bp === 'under_way' ? runBusGet(key) : null;
+  if (kept && same()) paintBus(kept.vid, false);
 }
 
 // The line under the countdown: only the bus, as the trip sheet cards show it
-// ("Bus# pending" until it is known); no route / block (deen, Dec 19).
+// ("Bus# pending" until it is known); no route / block (deen, Dec 19). A bus
+// seen earlier on this run shows straight away, marked as not live until the
+// feed confirms it.
 const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
 function curLabel(p) {
   const lab = el('div', 'prc-cur');
@@ -922,6 +967,14 @@ function curLabel(p) {
   b.innerHTML = BUS_TAG_ICO + ' Bus# pending';
   lab.append(b);
   return lab;
+}
+function curNote() {
+  const n = el('div', 'prc-cur-note'); n.id = 'cur-bus-note'; n.hidden = true;
+  return n;
+}
+function curBusKept(c, p) {
+  const kept = busPhase(c) === 'under_way' ? runBusGet(runBusKey(c, p)) : null;
+  if (kept) paintBus(kept.vid, !!(ctx.busLiveKey === runBusKey(c, p) && ctx.busLiveVid === kept.vid));
 }
 
 function renderToday() {
@@ -1015,9 +1068,10 @@ function renderToday() {
     const hBot = cardEl.querySelector('.prc-head-bottom'); if (hBot) hBot.remove();   // routes are already on the line above
     const p = currentPiece(c);
     hTop.prepend(curLabel(p));
+    hTop.after(curNote());
     // The bus is only known for a run that is on now. For the next run (a
     // later day) the block's bus right now belongs to someone else: "—".
-    if (p && c.mode === 'live') curBus(p);
+    if (p && c.mode === 'live') { curBusKept(c, p); curBus(p); }
   }
   if (r.runNo && run && !run.synthetic) { attachPaddleLink(cardEl, r, run, c.date); attachPrintLink(cardEl, r, c.date); }
   body.appendChild(RC.stack(top, cardEl, dayType));
