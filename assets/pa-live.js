@@ -257,22 +257,33 @@ export async function learnPairs(routes, buses, block) {
   const fromFeed = list => list.map(b => ({ block: b.BlockID, vehicleId: b.VehicleID || b.label, route: String(b.route_id || route0), ts: now }));
   notePairs(fromFeed(buses));
   if (typeof document === 'undefined' || buses.some(b => String(b.BlockID || '') === String(block))) return;
+  // Same sources as the Live page (block-tracker.html): SEPTA's all-routes
+  // feed and the poller's state.json, which still knows a bus resting at the
+  // terminal after TransitView has dropped it. A failed try (no signal, the
+  // app in the background) is retried on the next call instead of waiting
+  // out the whole interval, or My Run said "pending" for up to 10 minutes.
+  const jobs = [];
   if (now - allFetchedAt > 2 * 60000) {
     allFetchedAt = now;
-    try {
-      const raw = await request(ALL_ENDPOINTS, '');
-      const all = [];
-      for (const g of (raw && raw.routes) || []) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) all.push({ ...v, route_id: v.route_id || r });
-      notePairs(fromFeed(all));
-    } catch (_) {}
+    jobs.push((async () => {
+      try {
+        const raw = await request(ALL_ENDPOINTS, '');
+        const all = [];
+        for (const g of (raw && raw.routes) || []) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) all.push({ ...v, route_id: v.route_id || r });
+        notePairs(fromFeed(all));
+      } catch (_) { allFetchedAt = 0; }
+    })());
   }
-  if (now - stateFetchedAt > 10 * 60000) {
+  if (now - stateFetchedAt > 2 * 60000) {
     stateFetchedAt = now;
-    try {
-      const st = await (await fetch(STATE_URL + '?t=' + now)).json();
-      notePairs(Object.values(st.blocks || {}).map(b => ({ block: b.blockId, vehicleId: b.vehicleId, route: b.routeId, ts: b.lastSeenAtMs || b.endedAtMs || 0 })));
-    } catch (_) {}
+    jobs.push((async () => {
+      try {
+        const st = await (await fetch(STATE_URL + '?t=' + now)).json();
+        notePairs(Object.values(st.blocks || {}).map(b => ({ block: b.blockId, vehicleId: b.vehicleId, route: b.routeId, ts: b.lastSeenAtMs || b.endedAtMs || 0 })));
+      } catch (_) { stateFetchedAt = 0; }
+    })());
   }
+  await Promise.all(jobs);
 }
 
 /**
