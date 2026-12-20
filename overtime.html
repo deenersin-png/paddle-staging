@@ -159,7 +159,9 @@ let seasons = [], curDistricts = [], hdata = { days: {}, ov: {} }, entries = [];
 const routeSel = new Set(lsGet('ot_routes').split(',').filter(Boolean));
 let showPast = false;
 let loadSeq = 0;
-let items = [];                        // [{ e, run, row, url, dayType, info }] for the depot
+let items = [];
+let builtFor = null;                   // the depot the cards on screen are for
+let listHtml = null;                   // what the list was last drawn from (before the route tags fill in)                        // [{ e, run, row, url, dayType, info }] for the depot
 const today = () => H.todayIso();
 
 /** Sign-up closes at the end of the "Pick Date by" day (or at its time). */
@@ -189,7 +191,9 @@ async function build() {
   const my = ++loadSeq;
   const label = $('otDepot').value;
   const mine = entries.filter(e => depotMatches(e.depot, label));
-  $('otList').innerHTML = mine.length ? '<div class="ot-msg">Loading ' + esc(label) + ' runs…</div>' : '';
+  // "Loading" only for a new depot: a fresh copy of the sheet keeps the cards on
+  // screen until the new ones are ready, so the page doesn't jump.
+  if (builtFor !== label) putList(mine.length ? '<div class="ot-msg">Loading ' + esc(label) + ' runs…</div>' : '');
   // One group per date + schedule (the sheet's Day, else SEPTA's calendar).
   const groups = [...new Set(mine.map(e => e.iso + '|' + e.day))];
   const out = [];
@@ -226,7 +230,7 @@ async function build() {
     });
   }));
   if (my !== loadSeq) return;
-  items = out;
+  items = out; builtFor = label;
   render();
 }
 
@@ -241,12 +245,25 @@ function fillRoutes() {
   for (const r of [...routeSel]) if (!routes.includes(r)) routeSel.delete(r);
   const box = $('otRoutes');
   box.hidden = routes.length < 2;
-  box.innerHTML = (routeSel.size ? '<button type="button" class="fchip all" data-ot-route="">ALL ROUTES</button>' : '')
+  const html = (routeSel.size ? '<button type="button" class="fchip all" data-ot-route="">ALL ROUTES</button>' : '')
     + routes.map(r => {
       const n = list.filter(x => routesOf(x).includes(r)).length;
       return '<button type="button" class="fchip' + (routeSel.has(r) ? ' active' : '') + '" data-ot-route="' + esc(r) + '" aria-pressed="' + routeSel.has(r) + '" title="Route ' + esc(r) + ': ' + n + ' run' + (n === 1 ? '' : 's') + '">'
         + esc(r) + '<span class="cnt">' + n + '</span></button>';
     }).join('');
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+// The list is redrawn only when something on it changed, at the same scroll
+// spot: the page refreshes its data every few minutes, and redrawing every
+// card made the page jump while reading.
+function putList(html) {
+  if (html === listHtml) return;
+  listHtml = html;
+  const box = $('otList'), y = window.scrollY;
+  box.innerHTML = html;
+  if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  PaTags.resolveBlockTags(box);
 }
 
 // ---- filters + sort ------------------------------------------------------------------
@@ -316,10 +333,9 @@ function render() {
   fillRoutes();
   const t = today(), label = $('otDepot').value;
   const note = (PREVIEW ? '<div class="ot-note"><b>PREVIEW:</b> unpublished holidays show too. Workers only see a holiday while Online is YES and the pick time has not passed.</div>' : '') + (sheetStale ? '<div class="ot-note">No connection: showing the list saved ' + esc(new Date(sheetSavedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '.</div>' : '');
-  $('otNote').innerHTML = note;
-  const box = $('otList');
+  if ($('otNote').innerHTML !== note) $('otNote').innerHTML = note;
   if (!entries.length) {
-    box.innerHTML = '<div class="ot-msg"><b>No holiday overtime open right now.</b><br>When the runs for a holiday are posted, they show up here until the pick date.</div>';
+    putList('<div class="ot-msg"><b>No holiday overtime open right now.</b><br>When the runs for a holiday are posted, they show up here until the pick date.</div>');
     $('otCount').textContent = ''; return;
   }
   const base = items.filter(x => showPast || x.e.iso >= t);
@@ -328,16 +344,16 @@ function render() {
   const past = items.filter(x => x.e.iso < t).length;
   const pastBtn = past && !showPast ? '<button type="button" class="ot-past" id="otPastBtn">Show past dates (' + past + ' runs)</button>' : '';
   if (!items.length) {
-    box.innerHTML = '<div class="ot-msg"><b>Check at the dispatcher window.</b></div>';
+    putList('<div class="ot-msg"><b>Check at the dispatcher window.</b></div>');
     return;
   }
   if (!list.length) {
     let why = 'No runs match your filters.';
     if (!base.length) why = '<b>Check at the dispatcher window.</b>';
-    box.innerHTML = '<div class="ot-msg">' + why + '</div>' + pastBtn;
+    putList('<div class="ot-msg">' + why + '</div>' + pastBtn);
     return;
   }
-  box.innerHTML = '';
+  const box = document.createElement('div');
   const byDate = new Map();
   list.forEach(x => { if (!byDate.has(x.e.iso)) byDate.set(x.e.iso, []); byDate.get(x.e.iso).push(x); });
   [...byDate.keys()].sort().forEach(iso => {
@@ -353,7 +369,7 @@ function render() {
     box.appendChild(sec);
   });
   if (pastBtn) box.insertAdjacentHTML('beforeend', pastBtn);
-  PaTags.resolveBlockTags(box);
+  putList(box.innerHTML);
 }
 
 // ---- controls ---------------------------------------------------------------------------
@@ -426,7 +442,7 @@ function fillDepots() {
     await build();
     if (location.hash) { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); }
   } catch (e) {
-    $('otList').innerHTML = '<div class="ot-msg">Could not load the overtime list. Check your connection and try again.</div>';
+    putList('<div class="ot-msg">Could not load the overtime list. Check your connection and try again.</div>');
   }
 })();
 </script>
