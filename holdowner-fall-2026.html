@@ -233,10 +233,13 @@ const FALLBACK_TABS = [
 ];
 const NEW_DAYS = 14;   // a tab says NEW this many days after its first upload
 let DISTRICTS = {}, TAB_ORDER = [];
+// Districts taken offline for now (data stays in data/<folder>/ and
+// data/relief.json). To turn one back on, remove its key from this list.
+const HIDDEN_TABS = ["comly"];   // Comly: offline Dec 20 2026 until deen checks the runs
 function setDistricts(tabs){
   DISTRICTS = {}; TAB_ORDER = [];
   tabs.forEach(t=>{
-    if(!t || !t.key || !t.folder || DISTRICTS[t.key]) return;
+    if(!t || !t.key || !t.folder || DISTRICTS[t.key] || HIDDEN_TABS.includes(t.key)) return;
     const callowhill = t.key==="callowhill";
     DISTRICTS[t.key] = {name:t.name||t.key, base: callowhill ? BASE : "data/"+t.folder+"/",
                         vacSick:callowhill, added:t.added||""};
