@@ -3,7 +3,7 @@
    .at-nth in pa-scorecard.css. */
 .bl{margin:6px 0 12px;user-select:none;-webkit-user-select:none}
 .bl-ends{display:grid;grid-template-columns:1fr minmax(0,1.3fr) 1fr;align-items:center;gap:6px;min-height:30px}
-.bl-ends.top{margin-bottom:6px}
+.bl-ends.top{margin:8px 0 6px}
 .bl-ends.bot{margin-top:6px}
 .bl-lbl{font-size:14px;font-weight:800;color:var(--blue);letter-spacing:.04em;white-space:nowrap}
 .bl-ends .bl-lbl:first-child{text-align:right;padding-right:10px}
@@ -32,17 +32,17 @@
 /* Block number: the app's block-tag teal (pa-tags.css). */
 .bl-blk{background:var(--pa-blk-bg,#00798c);border:1px solid var(--pa-blk-bg,#00798c);color:#fff}
 .bl-blk.none{opacity:.6}
-/* Bus number, departure time, on time / late: the switch's other choices. */
+/* Bus number, departure time, on time / late: the round button's other choices. */
 .bl-val{display:inline-flex;align-items:center;font-size:12px;font-weight:700;border-radius:4px;padding:3px 5px;line-height:1.2;background:var(--card);border:1px solid var(--border-light);color:var(--text);font-variant-numeric:tabular-nums}
 .bl-val.none{border-style:dashed;color:var(--text-dim)}
 .bl-late.ontime{background:var(--green-dim);border-color:transparent;color:var(--green)}
 .bl-late.early,.bl-late.mild{background:var(--yellow-dim);border-color:transparent;color:var(--yellow)}
 .bl-late.bad{background:var(--red-dim);border-color:transparent;color:var(--red)}
-/* The switch on top: what every tag shows. */
-.bl-sw{display:flex;margin:2px 16px 10px;border:1px solid rgba(21,101,192,.35);border-radius:8px;overflow:hidden}
-.bl-sw-b{flex:1 1 0;min-width:0;height:38px;padding:0 2px;border:0;background:transparent;color:var(--blue,#1565c0);font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.bl-sw-b+.bl-sw-b{border-left:1px solid rgba(21,101,192,.35)}
-.bl-sw-b.on{background:var(--blue,#1565c0);color:#fff}
+/* The round button in the free top corner: a tap changes what every tag shows. */
+.bl-btn{width:64px;height:64px;padding:0;border:0;border-radius:50%;background:var(--blue,#1565c0);color:#fff;font:inherit;font-size:13px;font-weight:800;line-height:1.1;letter-spacing:0;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.bl-btn:active{transform:scale(.95)}
+/* Buses each way and on layover, under the top terminal's name. */
+.bl-info{display:block;margin-top:3px;font-size:12px;font-weight:800;color:var(--text);white-space:nowrap}
 .bl-due{color:#6a3fc1;background:var(--card);border:1px solid #6a3fc1;height:17px;padding:0 5px}
 .bl-due:has(.late){color:#c8102e;border-color:#c8102e}
 .bl-from .bl-due{color:#1565c0;border-color:#1565c0}

@@ -9,8 +9,9 @@
 // renumbered as buses finish), not the trip sheet number. Tap a tag for run,
 // bus and where it is. Between the two lines: the route's main stops (SEPTA's
 // timepoints, bold on the paddle) at their height, so a bus's place on the
-// street can be read off the line. A switch on top picks what every tag shows
-// next to its #: block, bus number, departure time or on time / late.
+// street can be read off the line. The round button on top changes what
+// every tag shows next to its #: block, bus number, departure time, on time /
+// late, then block again; it is labelled with what a tap brings next.
 //
 // Both lines share ONE ruler, so the same street sits at the same height in
 // both columns: west / north at the top, east / south at the bottom.
@@ -21,12 +22,13 @@
 // No shapes file for the route → the buses keep the cards' order, evenly
 // spaced, and no stops are shown.
 //
-//   bothLinesHtml({ shapes, cols: [left, right], nowMin, stopFile, show })
+//   bothLinesHtml({ shapes, cols: [left, right], nowMin, stopFile, show, info })
 //   col: { dir, label, up, items: [{ cls, nth, seq, blk, tip, dueMs, dueTxt,
 //          lat, lng, s, e, layStop, layover, pos, pat,
 //          tags: { blk, bus, dep, late: [css class, text] } }] }   (items in the cards' order)
 //   stopFile: septa-gtfs data/stops/<route>.json (null = none, undefined = loading)
 //   show: which of SHOWS the tags carry
+//   info: short count lines under the top terminal's name (text)
 // ==========================================================================
 
 import { dirOf, project } from './pa-lf.js';
@@ -223,10 +225,11 @@ function majorStops(ruler, H) {
 }
 
 // ── What the tags show ───────────────────────────────────────
-export const SHOWS = [['blk', 'Block'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'On time']];
-function switchHtml(show) {
-  return '<div class="bl-sw" role="group" aria-label="Show on each bus">' + SHOWS.map(([k, label]) =>
-    '<button type="button" class="bl-sw-b' + (k === show ? ' on' : '') + '" data-bl-show="' + k + '" aria-pressed="' + (k === show) + '">' + label + '</button>').join('') + '</div>';
+// In the button's order; the label is what the button says when a tap shows it.
+export const SHOWS = [['blk', 'Block #'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'On time']];
+function buttonHtml(show) {
+  const [k, label] = SHOWS[(SHOWS.findIndex(x => x[0] === show) + 1) % SHOWS.length];
+  return '<button type="button" class="bl-btn" data-bl-show="' + k + '" aria-label="Show ' + label + ' on every bus">' + label.replace(' ', '<br>') + '</button>';
 }
 function valueHtml(it, show) {
   const t = it.tags || {};
@@ -278,7 +281,7 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops, show) {
     svg += '<circle class="bl-dot" fill="' + c + '" cx="' + x + '" cy="' + yDot.toFixed(1) + '" r="5"/>';
     // 1, 2, 3… in trip sheet order per direction (seq), not the trip sheet number.
     const tag = '<span class="at-nth ' + esc(it.cls) + '">#' + esc(it.seq || it.nth || '?') + '</span>';
-    // What the switch on top picked (run, bus and place: tap the tag).
+    // What the round button picked (run, bus and place: tap the tag).
     const val = valueHtml(it, show);
     const row = '<span class="bl-row1">' + (side === 'left' ? val + tag : tag + val) + '</span>';
     // Came over from another route: its departure time here, no countdown.
@@ -291,7 +294,7 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops, show) {
   return '<div class="bl-col bl-' + side + '" style="height:' + H + 'px">' + (side === 'left' ? tags + svg : svg + tags) + '</div>';
 }
 
-export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
+export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show, info = [] }) {
   if (!SHOWS.some(([k]) => k === show)) show = 'blk';
   const ruler = rulerOf(shapes, cols);
   const need = c => c.items.reduce((s, it) => s + (it.layover ? LAY_H : PILL_H) + SEP, 0);
@@ -306,15 +309,19 @@ export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
     if (st.length) { topStop = st[0].name; botStop = st[st.length - 1].name; }
     if (ruler.flip) [topStop, botStop] = [botStop, topStop];
   }
+  const btn = buttonHtml(show);
   const lbl = (col, where) => {
     const show = where === 'top' ? col.up : !col.up;
+    // The free corner on top holds the round button.
+    if (!show && where === 'top') return '<div class="bl-lbl">' + btn + '</div>';
     return '<div class="bl-lbl' + (show ? '' : ' off') + '">' + (show ? (col.up ? '▲ ' : '') + esc(col.label) + (col.up ? '' : ' ▼') : '') + '</div>';
   };
   const mid = '<div class="bl-mid" style="height:' + H + 'px">' +
     stops.map(s => '<span class="bl-stop" style="top:' + s.y.toFixed(1) + 'px">' + esc(s.name) + '</span>').join('') + '</div>';
   const [L, R] = cols;
-  let h = switchHtml(show) + '<div class="bl">';
-  h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) + '</div>' + lbl(R, 'top') + '</div>';
+  let h = '<div class="bl">';
+  h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) +
+    info.map(t => '<span class="bl-info">' + esc(t) + '</span>').join('') + '</div>' + lbl(R, 'top') + '</div>';
   h += '<div class="bl-cols">' + columnHtml(L, ruler, shapes, nowMin, H, 'left', stops, show) + mid + columnHtml(R, ruler, shapes, nowMin, H, 'right', stops, show) + '</div>';
   h += '<div class="bl-ends bot">' + lbl(L, 'bot') + '<div class="bl-end">' + esc(botStop) + '</div>' + lbl(R, 'bot') + '</div>';
   return h + '</div>';

@@ -3846,7 +3846,7 @@ function bothTip(it) {
   }
   return parts.join(' · ');
 }
-// What the tags on the Both lines show, picked on the switch above them (kept
+// What the tags on the Both lines show, picked with the round button (kept
 // on this phone): blk = block (default), bus = bus number, dep = when the
 // trip leaves its first stop, late = on time / early / late.
 let bothShow = 'blk';
@@ -3896,9 +3896,12 @@ function buildBothPage(anim) {
       }),
     };
   });
-  const label = cols.map(c => c.count + ' ' + esc(c.label)).join(' · ') + (lay ? ' · ' + lay + ' on layover' : '') + fromCountTxt(from);
+  // The counts sit under the top terminal's name, no label row of their own.
+  const info = [cols.map(c => c.count + ' ' + c.label).join(' · ')];
+  if (lay) info.push(lay + ' on layover');
+  if (from) info.push(from + ' from other route' + (from > 1 ? 's' : ''));
   if (!cols[0].items.length && !cols[1].items.length) return head('Both directions') + '<div class="at-empty">No buses right now</div>';
-  return head(label) + bothMod.bothLinesHtml({ shapes: bothShapes.get(state.route), cols, nowMin, show: bothShow,
+  return bothMod.bothLinesHtml({ info, shapes: bothShapes.get(state.route), cols, nowMin, show: bothShow,
     stopFile: PaTripStops.fileOf(sched.gtfsName || state.route) });
 }
 
