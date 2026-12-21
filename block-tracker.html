@@ -3293,7 +3293,7 @@ const stopItemFor = key => {
   const it = (lastLiveItems || []).find(x => x.ids && stopKey(x) === key) || allTripsItems().find(x => stopKey(x) === key);
   return it ? stopItem(it) : null;
 };
-PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.size) { lastHTML = ''; drawView(false); } };
+PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.size || view.mode === 'both') { lastHTML = ''; drawView(false); } };
 
 function allTripsCardHtml(it, anim, idx) {
   const shown = ALL_TRIPS_PAGE && view.tsDay;
@@ -3846,6 +3846,26 @@ function bothTip(it) {
   }
   return parts.join(' · ');
 }
+// What the tags on the Both lines show, picked on the switch above them (kept
+// on this phone): blk = block (default), bus = bus number, dep = when the
+// trip leaves its first stop, late = on time / early / late.
+let bothShow = 'blk';
+try { bothShow = localStorage.getItem('bt_both_show') || 'blk'; } catch(e) {}
+function setBothShow(k) {
+  bothShow = k;
+  try { localStorage.setItem('bt_both_show', k); } catch(e) {}
+  lastHTML = ''; drawView(false);
+}
+function bothLate(it) {
+  if (it.layover) return ['none', 'Layover'];
+  const late = it.live ? parseInt(it.live.late) : NaN;
+  if (!it.live || it.live._notTracking || !isFinite(late) || Math.abs(late) >= 500) return ['none', 'No signal'];
+  return late === 0 ? ['ontime', 'On time'] : late < 0 ? ['early', -late + 'm early'] : [late < 6 ? 'mild' : 'bad', late + 'm late'];
+}
+function bothTags(it) {
+  const vid = it.vid && it.vid !== '0' ? it.vid : knownVehicleFor(it.blk);
+  return { bus: vid || '', dep: fmtClock(it.s), late: bothLate(it) };
+}
 function buildBothPage(anim) {
   const dirs = routeDirs();
   const head = (txt) => '<div class="section-label' + (anim ? ' fade-in' : '') + '">' + txt + '</div>';
@@ -3866,7 +3886,7 @@ function buildBothPage(anim) {
       items: items.map(it => {
         return {
           cls: it.from ? 'from' : it.layover ? 'lay' : (it.tagCls || 'green'), nth: it.nth, seq: it.seq, layover: !!it.layover,
-          blk: it.blk, tip: bothTip(it),
+          blk: it.blk, tip: bothTip(it), tags: bothTags(it),
           dueMs: it.layover ? serviceMinToMs(it.s) : '', dueTxt: it.layover ? dueText(serviceMinToMs(it.s)) : '',
           depTxt: it.from ? 'Dep ' + fmtClock(it.s) : '',
           lat: it.lat, lng: it.lng, s: it.s, e: it.e,
@@ -3878,7 +3898,8 @@ function buildBothPage(anim) {
   });
   const label = cols.map(c => c.count + ' ' + esc(c.label)).join(' · ') + (lay ? ' · ' + lay + ' on layover' : '') + fromCountTxt(from);
   if (!cols[0].items.length && !cols[1].items.length) return head('Both directions') + '<div class="at-empty">No buses right now</div>';
-  return head(label) + bothMod.bothLinesHtml({ shapes: bothShapes.get(state.route), cols, nowMin });
+  return head(label) + bothMod.bothLinesHtml({ shapes: bothShapes.get(state.route), cols, nowMin, show: bothShow,
+    stopFile: PaTripStops.fileOf(sched.gtfsName || state.route) });
 }
 
 // ── LIVE MAP ─────────────────────────────────────────────────
@@ -4539,6 +4560,8 @@ function manageLayoverTimers() {
     // tap elsewhere on the card opens / closes Stops (not on a button, link,
     // the bus tip, nor inside an open panel).
     // Finished trips bar: show / hide them.
+    const bs = e.target.closest('[data-bl-show]');
+    if (bs) { setBothShow(bs.dataset.blShow); return; }
     if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
     // Route tag with "+2 ▾": show / hide the run's routes.
     const rtb = e.target.closest('[data-rt-toggle]');

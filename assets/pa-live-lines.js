@@ -7,8 +7,10 @@
 // purple on layover with the countdown to its next trip), each with its block
 // number; the tag's # is 1, 2, 3… in trip sheet order (seq: earliest trip = 1,
 // renumbered as buses finish), not the trip sheet number. Tap a tag for run,
-// bus and where it is. Between the two lines: the route's major stops at their height,
-// so a bus's place on the street can be read off the line.
+// bus and where it is. Between the two lines: the route's main stops (SEPTA's
+// timepoints, bold on the paddle) at their height, so a bus's place on the
+// street can be read off the line. A switch on top picks what every tag shows
+// next to its #: block, bus number, departure time or on time / late.
 //
 // Both lines share ONE ruler, so the same street sits at the same height in
 // both columns: west / north at the top, east / south at the bottom.
@@ -19,9 +21,12 @@
 // No shapes file for the route → the buses keep the cards' order, evenly
 // spaced, and no stops are shown.
 //
-//   bothLinesHtml({ shapes, cols: [left, right], nowMin })
+//   bothLinesHtml({ shapes, cols: [left, right], nowMin, stopFile, show })
 //   col: { dir, label, up, items: [{ cls, nth, seq, blk, tip, dueMs, dueTxt,
-//          lat, lng, s, e, layStop, layover, pos, pat }] }   (items in the cards' order)
+//          lat, lng, s, e, layStop, layover, pos, pat,
+//          tags: { blk, bus, dep, late: [css class, text] } }] }   (items in the cards' order)
+//   stopFile: septa-gtfs data/stops/<route>.json (null = none, undefined = loading)
+//   show: which of SHOWS the tags carry
 // ==========================================================================
 
 import { dirOf, project } from './pa-lf.js';
@@ -137,7 +142,68 @@ function stopScore(name) {
   if (m) { const n = +m[1]; if (n % 10 === 0) return 2; if (n % 5 === 0) return 1; }
   return 0;
 }
-// The stops worth a name between the lines: major ones first, each at least
+// SEPTA's main stops: the timepoints of the route's regular trips, both
+// directions. Returns [{ name, y, tick }] - one entry per name; y in px, tick =
+// { left, right } heights of the marks on each line. A stop whose neighbour
+// street is the other direction's timepoint (21: 23rd St EB, 22nd St WB)
+// shares its line with it. null = no timepoints known for this route.
+const REG_SHARE = 0.1;     // a pattern counts from this share of its direction's trips
+const OFF_LINE = 0.35;     // miles; further from the line = on a branch, not shown
+const PAIR_MI = 0.2;       // miles; two directions' neighbour streets share a label
+const END_MI = 0.12;       // miles; this close to an end = that terminal
+const LABEL_SP = 30;       // px between two names
+const dirKey = d => String(d || '').trim().charAt(0).toUpperCase();
+function timepoints(file, ruler, col) {
+  const id = Object.keys(file.d || {}).find(k => dirKey(file.d[k]) === dirKey(col.dir));
+  if (id == null) return [];
+  const trips = new Map();
+  let total = 0;
+  for (const t of Object.values(file.t)) if (String(t[4]) === id) { trips.set(t[0], (trips.get(t[0]) || 0) + 1); total++; }
+  const all = new Map(), flagged = new Set();
+  for (const [pi, n] of trips) for (const [, sid, tp] of file.p[pi]) {
+    const x = file.s[sid];
+    if (!x) continue;
+    all.set(sid, { name: x[0], lat: x[1], lng: x[2] });
+    if (tp && n >= total * REG_SHARE) flagged.add(sid);
+  }
+  const ids = [...all.keys()], names = shortNames([...all.values()]), out = [];
+  ids.forEach((sid, i) => {
+    if (!flagged.has(sid)) return;
+    const s = all.get(sid), p = project(ruler.line, s.lat, s.lng);
+    if (!p || p.off > OFF_LINE || p.d < END_MI || p.d > ruler.line.len - END_MI) return;
+    if (!out.some(o => o.name === names[i])) out.push({ name: names[i], d: ruler.flip ? ruler.line.len - p.d : p.d });
+  });
+  return out.sort((a, b) => a.d - b.d);
+}
+// "23rd St" + "22nd St" → "23rd / 22nd St"
+function pairName(a, b) {
+  const end = a.match(/ \S+$/), short = end && !/&/.test(a) && b.endsWith(end[0]) ? a.slice(0, -end[0].length) : a;
+  return short + ' / ' + b;
+}
+function mainStops(file, ruler, cols) {
+  const [L, R] = cols.map(c => timepoints(file, ruler, c));
+  if (!L.length && !R.length) return null;
+  const rows = L.map(l => ({ l, r: R.find(r => r.name === l.name) || null }));
+  const free = R.filter(r => !rows.some(x => x.r === r));
+  for (const r of free) {
+    const near = rows.filter(x => !x.r && Math.abs(x.l.d - r.d) <= PAIR_MI).sort((a, b) => Math.abs(a.l.d - r.d) - Math.abs(b.l.d - r.d))[0];
+    if (near) near.r = r; else rows.push({ l: null, r });
+  }
+  return rows.map(({ l, r }) => ({
+    name: l && r && l.name !== r.name ? pairName(l.name, r.name) : (l || r).name,
+    d: l && r ? (l.d + r.d) / 2 : (l || r).d, left: l && l.d, right: r && r.d,
+  })).sort((a, b) => a.d - b.d);
+}
+// Names at their stops' heights, moved apart just enough not to overlap.
+function placeStops(rows, len, H) {
+  const y = d => PAD + clamp01(d / len) * (H - 2 * PAD);
+  const tops = spread(rows.map(r => y(r.d) - LABEL_SP / 2 + SEP / 2), rows.map(() => LABEL_SP - SEP), H);
+  return rows.map((r, i) => ({ name: r.name, y: tops[i] + (LABEL_SP - SEP) / 2,
+    tick: { left: r.left == null ? null : y(r.left), right: r.right == null ? null : y(r.right) } }));
+}
+
+// Routes without timepoints in the timetable: a guess from the names. The
+// stops worth a name between the lines: major ones first, each at least
 // STOP_SP from the next, none on top of the end terminals' names.
 function majorStops(ruler, H) {
   const st = ruler.dir.stops.filter(s => s.d != null);
@@ -153,11 +219,25 @@ function majorStops(ruler, H) {
     if (out.some(o => Math.abs(o.y - c.y) < STOP_SP)) continue;
     out.push(c); seen.add(c.name);
   }
-  return out.sort((a, b) => a.y - b.y);
+  return out.sort((a, b) => a.y - b.y).map(o => ({ name: o.name, y: o.y, tick: { left: o.y, right: o.y } }));
+}
+
+// ── What the tags show ───────────────────────────────────────
+export const SHOWS = [['blk', 'Block'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'On time']];
+function switchHtml(show) {
+  return '<div class="bl-sw" role="group" aria-label="Show on each bus">' + SHOWS.map(([k, label]) =>
+    '<button type="button" class="bl-sw-b' + (k === show ? ' on' : '') + '" data-bl-show="' + k + '" aria-pressed="' + (k === show) + '">' + label + '</button>').join('') + '</div>';
+}
+function valueHtml(it, show) {
+  const t = it.tags || {};
+  if (show === 'bus') return '<span class="bl-val bl-bus' + (t.bus ? '' : ' none') + '">' + esc(t.bus || 'Pending') + '</span>';
+  if (show === 'dep') return '<span class="bl-val bl-dep">' + esc(t.dep || '—') + '</span>';
+  if (show === 'late') { const [cls, txt] = t.late || ['none', '—']; return '<span class="bl-val bl-late ' + esc(cls) + '">' + esc(txt) + '</span>'; }
+  return '<span class="bl-blk' + (it.blk ? '' : ' none') + '">' + esc(it.blk || '—') + '</span>';
 }
 
 // ── One direction's line ─────────────────────────────────────
-function columnHtml(col, ruler, shapes, nowMin, H, side, stops) {
+function columnHtml(col, ruler, shapes, nowMin, H, side, stops, show) {
   const n = col.items.length;
   // Wanted centre of each tag's dot on the line.
   let fr = ruler ? col.items.map(it => fracOf(it, col, ruler, shapes, nowMin)) : col.items.map(() => null);
@@ -183,10 +263,11 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops) {
   let svg = '<svg class="bl-svg" width="' + TRACK + '" height="' + H + '" viewBox="0 0 ' + TRACK + ' ' + H + '" aria-hidden="true">';
   svg += '<line class="bl-line" x1="' + x + '" y1="0" x2="' + x + '" y2="' + H + '"/>';
   // A tick on the line at each named stop.
-  for (const s of stops) svg += '<line class="bl-tick" x1="' + (x - 5) + '" y1="' + s.y.toFixed(1) + '" x2="' + (x + 5) + '" y2="' + s.y.toFixed(1) + '"/>';
+  const ticks = stops.map(s => s.tick[side]).filter(y => y != null);
+  for (const y of ticks) svg += '<line class="bl-tick" x1="' + (x - 5) + '" y1="' + y.toFixed(1) + '" x2="' + (x + 5) + '" y2="' + y.toFixed(1) + '"/>';
   // Arrows on the line: which way its buses go (between the stop ticks).
   for (let y = 40; y < H - 30; y += 110) {
-    if (stops.some(s => Math.abs(s.y - y) < 12)) continue;
+    if (ticks.some(t => Math.abs(t - y) < 12)) continue;
     svg += col.up ? '<path class="bl-chev" d="M' + (x - 4) + ' ' + (y + 3) + ' L' + x + ' ' + (y - 2) + ' L' + (x + 4) + ' ' + (y + 3) + '"/>'
                   : '<path class="bl-chev" d="M' + (x - 4) + ' ' + (y - 3) + ' L' + x + ' ' + (y + 2) + ' L' + (x + 4) + ' ' + (y - 3) + '"/>';
   }
@@ -197,11 +278,11 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops) {
     svg += '<circle class="bl-dot" fill="' + c + '" cx="' + x + '" cy="' + yDot.toFixed(1) + '" r="5"/>';
     // 1, 2, 3… in trip sheet order per direction (seq), not the trip sheet number.
     const tag = '<span class="at-nth ' + esc(it.cls) + '">#' + esc(it.seq || it.nth || '?') + '</span>';
-    // The block number, always shown (bus, run and place: tap the tag).
-    const blk = '<span class="bl-blk' + (it.blk ? '' : ' none') + '">' + esc(it.blk || '—') + '</span>';
-    const row = '<span class="bl-row1">' + (side === 'left' ? blk + tag : tag + blk) + '</span>';
+    // What the switch on top picked (run, bus and place: tap the tag).
+    const val = valueHtml(it, show);
+    const row = '<span class="bl-row1">' + (side === 'left' ? val + tag : tag + val) + '</span>';
     // Came over from another route: its departure time here, no countdown.
-    const due = it.depTxt ? '<span class="bl-due">' + esc(it.depTxt) + '</span>'
+    const due = it.depTxt && show === 'dep' ? '' : it.depTxt ? '<span class="bl-due">' + esc(it.depTxt) + '</span>'
       : it.layover ? '<span class="bl-due">⚓ <span data-due-ms="' + esc(it.dueMs) + '">' + esc(it.dueTxt) + '</span></span>' : '';
     pills += '<button type="button" class="bl-pill bl-' + esc(it.cls) + '" style="top:' + tops[i].toFixed(1) + 'px" data-tip="' + esc(it.tip) + '">' + row + due + '</button>';
   });
@@ -210,13 +291,16 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops) {
   return '<div class="bl-col bl-' + side + '" style="height:' + H + 'px">' + (side === 'left' ? tags + svg : svg + tags) + '</div>';
 }
 
-export function bothLinesHtml({ shapes, cols, nowMin }) {
+export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
+  if (!SHOWS.some(([k]) => k === show)) show = 'blk';
   const ruler = rulerOf(shapes, cols);
   const need = c => c.items.reduce((s, it) => s + (it.layover ? LAY_H : PILL_H) + SEP, 0);
-  const H = Math.max(640, Math.max(...cols.map(need)) + 2 * PAD + 20);
+  const main = ruler && stopFile && stopFile.t ? mainStops(stopFile, ruler, cols) : null;
+  const H = Math.max(640, Math.max(...cols.map(need)) + 2 * PAD + 20, main ? main.length * LABEL_SP + 2 * PAD : 0);
   // The two ends of the route (the ruler's first and last stop).
   let topStop = '', botStop = '';
-  const stops = ruler ? majorStops(ruler, H) : [];
+  // While the timepoints load: no names rather than guessed ones.
+  const stops = main ? placeStops(main, ruler.line.len, H) : ruler && stopFile !== undefined ? majorStops(ruler, H) : [];
   if (ruler) {
     const st = ruler.dir.stops.filter(s => s.d != null).sort((a, b) => a.d - b.d);
     if (st.length) { topStop = st[0].name; botStop = st[st.length - 1].name; }
@@ -229,9 +313,9 @@ export function bothLinesHtml({ shapes, cols, nowMin }) {
   const mid = '<div class="bl-mid" style="height:' + H + 'px">' +
     stops.map(s => '<span class="bl-stop" style="top:' + s.y.toFixed(1) + 'px">' + esc(s.name) + '</span>').join('') + '</div>';
   const [L, R] = cols;
-  let h = '<div class="bl">';
+  let h = switchHtml(show) + '<div class="bl">';
   h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) + '</div>' + lbl(R, 'top') + '</div>';
-  h += '<div class="bl-cols">' + columnHtml(L, ruler, shapes, nowMin, H, 'left', stops) + mid + columnHtml(R, ruler, shapes, nowMin, H, 'right', stops) + '</div>';
+  h += '<div class="bl-cols">' + columnHtml(L, ruler, shapes, nowMin, H, 'left', stops, show) + mid + columnHtml(R, ruler, shapes, nowMin, H, 'right', stops, show) + '</div>';
   h += '<div class="bl-ends bot">' + lbl(L, 'bot') + '<div class="bl-end">' + esc(botStop) + '</div>' + lbl(R, 'bot') + '</div>';
   return h + '</div>';
 }
