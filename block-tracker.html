@@ -2593,6 +2593,8 @@ let contentFresh = true;     // a new route: draw the content anew once
 // goes to the top as before.
 let refreshScrollY = null;   // set by tick() for the time of a refresh
 function setContent(html) {
+  // The two-line view's floating button goes with it.
+  if (bothMod) bothMod.showButton(html.includes('class="bl"'), bothShow, setBothShow);
   if (html === lastHTML) return;
   lastHTML = html;
   const el = document.getElementById('content');
@@ -4582,8 +4584,6 @@ function manageLayoverTimers() {
     // tap elsewhere on the card opens / closes Stops (not on a button, link,
     // the bus tip, nor inside an open panel).
     // Finished trips bar: show / hide them.
-    const bs = e.target.closest('[data-bl-show]');
-    if (bs) { setBothShow(bs.dataset.blShow); return; }
     if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
     // Route tag with "+2 ▾": show / hide the run's routes.
     const rtb = e.target.closest('[data-rt-toggle]');

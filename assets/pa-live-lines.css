@@ -38,9 +38,12 @@
 .bl-late.ontime{background:var(--green-dim);border-color:transparent;color:var(--green)}
 .bl-late.early,.bl-late.mild{background:var(--yellow-dim);border-color:transparent;color:var(--yellow)}
 .bl-late.bad{background:var(--red-dim);border-color:transparent;color:var(--red)}
-/* The round button in the free top corner: a tap changes what every tag shows. */
-.bl-btn{width:64px;height:64px;padding:0;border:0;border-radius:50%;background:var(--blue,#1565c0);color:#fff;font:inherit;font-size:13px;font-weight:800;line-height:1.1;letter-spacing:0;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* The floating round button: a tap changes what every tag shows, a drag moves it. */
+.bl-btn{position:fixed;z-index:19;width:60px;height:60px;padding:0;border:0;border-radius:50%;background:var(--blue,#1565c0);color:#fff;font:inherit;font-size:13px;font-weight:800;line-height:1.1;letter-spacing:0;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.bl-btn[hidden]{display:none}
 .bl-btn:active{transform:scale(.95)}
+/* Room to scroll the last buses clear of it. */
+.bl{padding-bottom:64px}
 .bl-due{color:#6a3fc1;background:var(--card);border:1px solid #6a3fc1;height:17px;padding:0 5px}
 .bl-due:has(.late){color:#c8102e;border-color:#c8102e}
 .bl-from .bl-due{color:#1565c0;border-color:#1565c0}

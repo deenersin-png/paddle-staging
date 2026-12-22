@@ -9,7 +9,7 @@
 // renumbered as buses finish), not the trip sheet number. Tap a tag for run,
 // bus and where it is. Between the two lines: the route's main stops (SEPTA's
 // timepoints, bold on the paddle) at their height, so a bus's place on the
-// street can be read off the line. The round button on top changes what
+// street can be read off the line. The floating round button changes what
 // every tag shows next to its #: block, bus number, departure time, on time /
 // late, then block again; it is labelled with what a tap brings next.
 //
@@ -226,9 +226,62 @@ function majorStops(ruler, H) {
 // ── What the tags show ───────────────────────────────────────
 // In the button's order; the label is what the button says when a tap shows it.
 export const SHOWS = [['blk', 'Block #'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'On time']];
-function buttonHtml(show) {
+// One floating button for the page: stays on screen while the lines scroll,
+// and can be dragged anywhere (kept on this phone, as a share of the free
+// area so it fits any screen). A tap calls onPick with the next choice.
+const POS_KEY = 'bt_both_btn';
+let btn = null, btnPos = null, pick = null;
+function btnArea() {
+  const bar = document.getElementById('bottomBar'), hdr = document.querySelector('.header, header');
+  const top = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.offsetHeight : 0;
+  const end = bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight;
+  return { x0: 6, x1: Math.max(6, document.documentElement.clientWidth - btn.offsetWidth - 6), y0: top + 6, y1: Math.max(top + 6, end - btn.offsetHeight - 8) };
+}
+function placeBtn() {
+  if (!btn || btn.hidden) return;
+  const a = btnArea(), p = btnPos || { x: 1, y: 1 };       // bottom right until it is moved
+  btn.style.left = a.x0 + clamp01(p.x) * (a.x1 - a.x0) + 'px';
+  btn.style.top = a.y0 + clamp01(p.y) * (a.y1 - a.y0) + 'px';
+}
+function makeBtn() {
+  btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'bl-btn';
+  try { const p = JSON.parse(localStorage.getItem(POS_KEY)); if (p && isFinite(p.x) && isFinite(p.y)) btnPos = p; } catch (_) {}
+  let from = null, moved = false;
+  btn.addEventListener('pointerdown', e => {
+    const r = btn.getBoundingClientRect();
+    from = { x: e.clientX, y: e.clientY, l: r.left, t: r.top }; moved = false;
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  btn.addEventListener('pointermove', e => {
+    if (!from) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    if (!moved && Math.hypot(dx, dy) < 8) return;          // a shaky tap is still a tap
+    moved = true;
+    const a = btnArea();
+    btnPos = { x: clamp01((from.l + dx - a.x0) / ((a.x1 - a.x0) || 1)), y: clamp01((from.t + dy - a.y0) / ((a.y1 - a.y0) || 1)) };
+    placeBtn();
+  });
+  const end = () => {
+    if (from && moved) try { localStorage.setItem(POS_KEY, JSON.stringify(btnPos)); } catch (_) {}
+    from = null;
+  };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('click', () => { if (moved) { moved = false; return; } if (pick) pick(btn.dataset.next); });
+  window.addEventListener('resize', placeBtn);
+  document.body.appendChild(btn);
+}
+export function showButton(visible, show, onPick) {
+  if (!btn) { if (!visible) return; makeBtn(); }
+  pick = onPick;
+  btn.hidden = !visible;
+  if (!visible) return;
   const [k, label] = SHOWS[(SHOWS.findIndex(x => x[0] === show) + 1) % SHOWS.length];
-  return '<button type="button" class="bl-btn" data-bl-show="' + k + '" aria-label="Show ' + label + ' on every bus">' + label.replace(' ', '<br>') + '</button>';
+  btn.dataset.next = k;
+  btn.setAttribute('aria-label', 'Show ' + label + ' on every bus');
+  btn.innerHTML = label.replace(' ', '<br>');
+  placeBtn();
 }
 function valueHtml(it, show) {
   const t = it.tags || {};
@@ -308,11 +361,8 @@ export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
     if (st.length) { topStop = st[0].name; botStop = st[st.length - 1].name; }
     if (ruler.flip) [topStop, botStop] = [botStop, topStop];
   }
-  const btn = buttonHtml(show);
   const lbl = (col, where) => {
     const show = where === 'top' ? col.up : !col.up;
-    // The free corner on top holds the round button.
-    if (!show && where === 'top') return '<div class="bl-lbl">' + btn + '</div>';
     return '<div class="bl-lbl' + (show ? '' : ' off') + '">' + (show ? (col.up ? '▲ ' : '') + esc(col.label) + (col.up ? '' : ' ▼') : '') + '</div>';
   };
   const mid = '<div class="bl-mid" style="height:' + H + 'px">' +
