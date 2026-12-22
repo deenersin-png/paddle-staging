@@ -75,18 +75,25 @@ function lateHtml(late) {
 function topHtml(v) {
   const s = v.stops, n = v.next;
   let line, tag, off = '';
+  const busNo = v.bus && v.bus.bus && !demo ? '<span class="tag plain">Bus ' + esc(v.bus.bus) + '</span>' : '';
   if (v.state === 'live') {
     line = n === 0 ? 'At ' + s[0].name + ', leaving about ' + clock(s[0].g + v.delay) : 'Next stop: ' + s[n].name;
     tag = v.feedOk === false ? '<span class="tag old">Live data paused</span>' : v.staleMin >= STALE_MIN ? '<span class="tag old">Last seen ' + v.staleMin + ' min ago</span>'
       : '<span class="tag live"><i></i>LIVE</span>' + lateHtml(v.late);
-    if (v.bus.bus && !demo) tag += '<span class="tag plain">Bus ' + esc(v.bus.bus) + '</span>';
+    tag += busNo;
+  } else if (v.state === 'layover') {
+    line = 'Next trip leaves ' + s[0].name + ' at ' + clock(s[0].g + v.delay);
+    tag = (v.feedOk === false ? '<span class="tag old">Live data paused</span>' : '<span class="tag live"><i></i>LIVE</span>') + '<span class="tag plain">Waiting between trips</span>' + busNo;
   } else {
     // Off the feed: say so first, then where the timetable puts it.
     const due = v.startsAt > v.clockNow.min;
     line = due ? 'Leaves at ' + clock(v.startsAt) : 'Should be near ' + s[n].name;
     tag = '<span class="tag old">Not live</span><span class="tag plain">Timetable only</span>';
-    off = '<div class="nolive"><b>' + (v.feedOk === false ? 'SEPTA’s live data is not answering.' : 'This bus is currently not live.') + '</b> By the timetable it ' +
-      (due ? 'should leave ' + esc(s[0].name) + ' at ' + clock(v.startsAt) : 'is supposed to be near ' + esc(s[n].name) + ' now') + '. The connections below are timetable estimates for this bus.</div>';
+    // Hours before its next trip the bus isn't missing, it just isn't out.
+    const later = due && v.startsAt - v.clockNow.min > 60;
+    off = '<div class="nolive"><b>' + (later ? 'Block ' + esc(block) + ' is not out now.' : v.feedOk === false ? 'SEPTA’s live data is not answering.' : 'This bus is currently not live.') + '</b> ' +
+      (later ? 'Its next trip leaves ' : 'By the timetable it ' + (due ? 'should leave ' : 'is supposed to be near ')) + esc(due ? s[0].name : s[n].name) + (due ? ' at ' + clock(v.startsAt) : ' now') +
+      '. The connections below are timetable estimates for ' + (later ? 'that trip' : 'this bus') + '.</div>';
   }
   return (notice ? '<p class="notice">' + esc(notice) + '</p>' : '') +
     '<div class="rt"><span class="rt-no">' + esc(v.route) + '</span><div><div class="rt-to">to ' + esc(v.to) + '</div><div class="rt-at">' + esc(line) + '</div></div></div>' +
@@ -133,6 +140,7 @@ function draw() {
   const v = view;
   if (!v) return;
   if (v.state === 'unknown') return message('No bus with block ' + block, 'Check the number on the sign, or type it again.');
+  if (v.state === 'done' && v.bus) return message('This bus has finished its trips', 'Bus ' + v.bus.bus + ' is still on SEPTA’s live feed, but block ' + block + ' has no more trips today.');
   if (v.state === 'done') return message('No more trips today', 'Block ' + block + ' has no trips left on today’s timetable.');
   if (v.state === 'nostops') return message('This trip has no stop list', 'The bus is running, but its trip is not in the timetable we have. Please check septa.org for connections.');
   const rows = v.connect(files), last = v.stops.length - 1;
@@ -150,7 +158,7 @@ function draw() {
   // The stretch the bus is on: from the last stop to the next one listed.
   const prev = v.next > 0 ? v.next - 1 : 0, to = shown[0] ? shown[0].i : last;
   h += stopHtml(v.stops[prev], v.stops[prev].g + (v.next > 0 ? 0 : v.delay), 'past').replace(/<i>.*?<\/i>/, v.next > 0 ? '<i>passed</i>' : '$&');
-  h += '<div class="run" id="run"><div class="me' + (v.state === 'live' ? '' : ' off') + '" id="me" data-a="' + v.stops[prev].g + '" data-z="' + v.stops[to].g + '" data-n="' + v.stops[v.next].g + '">' + BUS + '<span>Your bus</span></div></div>';
+  h += '<div class="run" id="run"><div class="me' + (v.state === 'waiting' ? ' off' : '') + '" id="me" data-a="' + v.stops[prev].g + '" data-z="' + v.stops[to].g + '" data-n="' + v.stops[v.next].g + '">' + BUS + '<span>Your bus</span></div></div>';
   for (const { i, routes } of shown) h += stopHtml(v.stops[i], v.stops[i].g + v.delay, i === last ? 'end' : routes.length ? '' : 'plain') + routes.map(crossHtml).join('');
   if (only && !rows.some(r => r.routes.some(x => x.route === only))) h = '<p class="note">No ' + esc(only) + ' connection left on this trip.</p>' + h;
   const pending = v.need.filter(r => !files.has(r)).length;

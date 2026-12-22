@@ -122,17 +122,21 @@ function jsonp(i = 0) {
     document.head.appendChild(el);
   });
 }
-// Every bus with a usable position report: { list, byTrip }.
+// Every bus on the feed: { list, byTrip }. late = null when SEPTA sends 998
+// ("no data"): nearly always a bus that finished its trip and waits at the end
+// of the line for the next one. It is live (fresh GPS), but it is on no trip,
+// so byTrip leaves it out.
 export function readFeed(raw) {
   const list = [];
   for (const group of (raw && raw.routes) || []) for (const [route, buses] of Object.entries(group)) for (const b of buses || []) {
     const late = parseInt(b.late), off = num(b.Offset);
-    if (!b || b.trip == null || (off != null && Math.abs(off) >= 500) || Math.abs(late) >= 500) continue;
+    if (!b || b.trip == null) continue;
+    const noData = (off != null && Math.abs(off) >= 500) || Math.abs(late) >= 500;
     list.push({ route: String(b.route_id || route).replace(/_/g, ' '), trip: String(b.trip).replace(/~.*$/, ''), block: String(b.BlockID || '').trim(),
-      bus: String(b.VehicleID || b.label || ''), late: late || 0, seq: parseInt(b.next_stop_sequence) || 0,
+      bus: String(b.VehicleID || b.label || ''), late: noData ? null : late || 0, seq: parseInt(b.next_stop_sequence) || 0,
       lat: num(b.lat), lng: num(b.lng), at: parseInt(b.timestamp) || 0, dest: String(b.destination || '') });
   }
-  return { list, byTrip: new Map(list.map(b => [b.trip, b])) };
+  return { list, byTrip: new Map(list.filter(b => b.late != null).map(b => [b.trip, b])) };
 }
 export const fetchFeed = () => jsonp().then(raw => {
   if (!raw || !Array.isArray(raw.routes)) throw new Error('bad answer');
@@ -180,6 +184,13 @@ export function nextIndex(stops, bus) {
     if (d < bd) { bd = d; best = i; }
   });
   return Math.min(best + 1, stops.length - 1);
+}
+// A bus SEPTA has no lateness for: has it finished this trip? Yes when it is by
+// the last stop, or the trip's time is over.
+function tripOver(stops, bus, now) {
+  const z = stops[stops.length - 1], end = ((z.g - now) % DAY + DAY * 1.5) % DAY - DAY / 2;    // minutes from now
+  if (end < 0 || bus.lat == null || bus.lng == null) return true;
+  return Math.hypot(z.lat - bus.lat, (z.lng - bus.lng) * Math.cos(z.lat * Math.PI / 180)) * 111320 < 400;
 }
 // Minutes to add to the timetable from stop `n` on. The next stop can't be
 // reached before now, and a bus still at its first stop won't leave early.
@@ -287,8 +298,9 @@ export function connections(own, file, stops, from, ctx) {
 
 /**
  * The whole view for a block.
- *   { state: 'live' | 'waiting' | 'done' | 'unknown', feedOk, ... }
- *   live     the bus is on SEPTA's feed
+ *   { state: 'live' | 'layover' | 'waiting' | 'done' | 'unknown', feedOk, ... }
+ *   live     the bus is on SEPTA's feed, on a trip
+ *   layover  it is on the feed between two trips: the view is its next trip
  *   waiting  it is not: its current or next trip, by the timetable
  *   done     no trips left today     unknown  no such block
  *   nostops  on the feed, but its trip is not in the timetable files
@@ -304,10 +316,20 @@ export async function buildView(block, { feed, feedOk, clockNow = nowET(), trips
   for (const bus of mine) {
     const file = await loadStops(bus.route), stops = tripStops(file, bus.trip);
     if (!stops) { pick = pick || { bus }; continue; }
-    if (!pick || !pick.stops || stops[0].g < pick.stops[0].g) pick = { bus, file, stops };
+    const c = { bus, file, stops, over: bus.late == null && tripOver(stops, bus, clockNow.min) };
+    if (!pick || !pick.stops || (pick.over && !c.over) || (pick.over === c.over && stops[0].g < pick.stops[0].g)) pick = c;
   }
   let state, route, file, stops, bus = null, startsAt = null, id;
-  if (pick && pick.stops) {
+  if (pick && pick.over) {
+    const t = await (trips || blockTrips(block, cal, clockNow.iso)), near = x => Math.abs(x.e - clockNow.min) < DAY / 2;
+    const i = t.trips.findIndex(x => x.id === pick.bus.trip && near(x));
+    const cur = i >= 0 ? t.trips[i + 1] : t.trips.find(x => x.s >= clockNow.min - 10);
+    if (!cur) return { ...base, state: 'done', bus: pick.bus };
+    state = 'layover'; route = cur.route; startsAt = cur.s; id = cur.id;
+    file = await loadStops(route); stops = tripStops(file, id);
+    if (!stops) return { ...base, state: 'nostops' };
+    stops = stops.map(s => ({ ...s, g: s.g + cur.off * DAY }));
+  } else if (pick && pick.stops) {
     ({ bus, file, stops } = pick);
     state = 'live'; route = bus.route; id = bus.trip;
   } else {
@@ -325,13 +347,15 @@ export async function buildView(block, { feed, feedOk, clockNow = nowET(), trips
   else if (bus && stops[0].g + DAY / 2 < clockNow.min) stops = stops.map(s => ({ ...s, g: s.g + DAY }));
 
   const now = clockNow.min;
+  // On the road without a lateness from SEPTA: worked out from its GPS spot.
+  if (bus && bus.late == null) bus = { ...bus, late: Math.round(now - stops[Math.max(0, nextIndex(stops, bus) - 1)].g) };
   const ahead = stops.findIndex(s => s.g >= now);
-  const next = bus ? nextIndex(stops, bus) : ahead < 0 ? stops.length - 1 : ahead;
+  const next = bus ? nextIndex(stops, bus) : state === 'layover' ? 0 : ahead < 0 ? stops.length - 1 : ahead;
   const delay = bus ? delayOf(bus.late, stops[next].g, now, next) : Math.max(0, now - stops[next].g);
   const need = new Set();
   for (let i = Math.max(1, next); i < stops.length; i++) for (const e of (file.x && file.x[stops[i].id]) || []) if (e[0] !== route) need.add(e[0]);
   return {
-    ...base, state, route, bus, stops, next, delay, startsAt, need: [...need], file,
+    ...base, state, route, bus: bus || (pick && pick.bus) || null, stops, next, delay, startsAt, need: [...need], file,
     dir: DIRS[(file.d || {})[file.t[id][4]]] || '',
     to: stops[stops.length - 1].name, late: bus ? bus.late : null,
     staleMin: bus && bus.at > 1e9 ? Math.floor((Date.now() / 1000 - bus.at) / 60) : 0,
