@@ -3087,7 +3087,7 @@ function renderBottomBar() {
   const n = routeDetours.length;
   h += '<button type="button" class="page-dot detour-dot' + (view.mode === 'detours' ? ' active' : '') + '" data-view="detours">Detours' +
        (n ? ' <span class="dot-count">' + n + '</span>' : '') + '</button>';
-  h += '<button type="button" class="refresh-btn' + (refreshing ? ' spinning' : '') + '" data-refresh aria-label="Refresh now">&#8635;</button>';
+  // Refresh is on the top line here (rbRefresh), next to the countdown.
   if (bar.innerHTML !== h) bar.innerHTML = h;
 }
 
