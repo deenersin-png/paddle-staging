@@ -830,14 +830,6 @@ html,body{max-width:100%;overflow-x:clip}
     min-width: 0;
   }
 
-  /* The two sorts share one line */
-  .sort-sel:has(+ #tie-sel:not([hidden])),
-  #tie-sel {
-    flex: 1 1 0;
-    padding-left: 8px;
-    padding-right: 4px;
-  }
-
   /* bigger tap target on phones */
   .btn-only {
     padding: 12px;
@@ -1115,7 +1107,7 @@ header { flex-wrap: wrap !important; }
 /* Top row: depot (always more than half) and a small run / block box. */
 header .hd-depot { gap: 8px !important; flex-wrap: wrap; }
 header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
-.hd-num { position: relative; flex: 0 0 148px; min-width: 0; }
+.hd-num { position: relative; align-self: flex-end; flex: 0 0 148px; min-width: 0; }
 .hd-num input {
   width: 100%; min-height: 46px; background: #fff; color: #0b4ea2; border: 0; outline: 0;
   border-bottom: 3px solid #c8102e; border-radius: 8px; padding: 10px 10px 9px;
@@ -1132,13 +1124,26 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
 @media (min-width: 769px) { .hd-num { flex-basis: 220px; } }
 .hd-tools .pa-days { margin-top: 0; }
 
-/* Search button, the search in use, then the sorts. */
+/* The "MY RUN ... OPEN" line (assets/pa-strip.js) is not shown here: the
+   account icon opens My Run. */
+.pa-strip { display: none !important; }
+/* Notices in the blue block: one line each, as tall as the depot box. The
+   details are at the top of the page each one opens. */
+.hd-tools .pa-ot { gap: 8px; }
+.hd-tools .pa-ot-btn, .hd-tools .pa-note { height: 46px; min-height: 0; padding: 0 12px; margin: 0; }
+.hd-tools .pa-ot-btn b, .hd-tools .pa-note b { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* One line: search button, sort, how many runs. The search in use is under it. */
 .toolbar { gap: 10px !important; }
 .fs-open {
-  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex: 0 0 auto; min-height: 46px; padding: 0 14px;
   background: #0b4ea2; color: #fff; border: 0; border-bottom: 3px solid #c8102e; border-radius: 8px; cursor: pointer;
-  font: 700 18px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; box-shadow: 0 2px 6px rgba(8,18,43,.25);
+  font: 700 16px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; box-shadow: 0 2px 6px rgba(8,18,43,.25); white-space: nowrap;
 }
+.toolbar .tool-end { flex-wrap: nowrap; gap: 8px; }
+.toolbar .sort-sel { min-width: 0; }
+@media (max-width: 768px) { .toolbar .tool-end { flex: 0 0 auto; } }
+@media (max-width: 380px) { .fs-open { padding: 0 10px; } .fs-open svg { display: none; } }
 .fs-open svg { width: 20px; height: 20px; flex: 0 0 20px; }
 .fs-open:active { background: #06295a; }
 .fs-on { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
@@ -1221,8 +1226,10 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
 <div class="older-banner" id="older-banner" role="alert" hidden>
   <span class="older-banner-ico" aria-hidden="true">&#9888;</span>
   <span class="older-banner-txt"><b id="older-banner-kind">OLDER PICK</b> &mdash; you are looking at <b id="older-banner-pick">an older pick</b>, not the current<b id="older-banner-cur"></b> pick.</span>
-  <a class="older-banner-back" href="index.html">Back to current pick</a>
+  <a class="older-banner-back" href="staging2.html">Back to current pick</a>
 </div>
+<!-- Alternates page only: what runs today / tomorrow (renderHoliday). -->
+<div id="pa-holiday"></div>
 
 <header>
   <div class="hd-depot">
@@ -1254,17 +1261,7 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
   </div>
 </header>
 
-<!-- Holiday / alternate schedule notice (assets/pa-holiday.js, renderHoliday). -->
-<div id="pa-holiday"></div>
-
 <div class="toolbar">
-
-  <button type="button" class="fs-open" id="fs-open" aria-haspopup="dialog">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.4-4.4"/></svg>
-    <span id="fs-open-txt">Detailed search</span>
-  </button>
-  <!-- The search in use, one tag per condition; tap one to drop it. -->
-  <div class="fs-on" id="fs-on" hidden></div>
 
   <div class="gone-runs-row" id="gone-runs-toolbar" style="display:none">
     <button class="btn-only" id="btn-open-only" onclick="toggleOpenOnly()">Open Runs Only</button>
@@ -1272,6 +1269,10 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
   </div>
 
   <div class="tool-end">
+    <button type="button" class="fs-open" id="fs-open" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.4-4.4"/></svg>
+      <span id="fs-open-txt">Detailed search</span>
+    </button>
     <select class="sort-sel" id="sort-sel" onchange="render()">
       <option value="run-asc">Run</option>
       <option value="pay-desc">Pay (Highest)</option>
@@ -1287,11 +1288,10 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
       <option value="lay-desc">Most Layover</option>
       <option value="rat-desc">Highest Layover % of Service</option>
     </select>
-    <!-- Second sort: orders the runs the first sort leaves equal (fillTie). -->
-    <select class="sort-sel" id="tie-sel" aria-label="Then by" onchange="tieWant = this.value; render()" hidden></select>
-
     <div class="result-line"><strong id="res-n">0</strong></div>
   </div>
+  <!-- The search in use, one tag per condition; tap one to drop it. -->
+  <div class="fs-on" id="fs-on" hidden></div>
 </div>
 
 <div class="grid-wrap">
@@ -1524,7 +1524,7 @@ async function initSeasons() {
     // An upcoming pick's own page. Gone from the sheet, or now the current
     // pick: Paddles shows it.
     const one = SEASONS.find(s => s.id === ONE_PICK);
-    if (!one || one.id === CURRENT_SEASON.id) { location.replace('index.html'); return; }
+    if (!one || one.id === CURRENT_SEASON.id) { location.replace('staging2.html'); return; }
     PAGE_SEASONS = [one];
   } else {
     PAGE_SEASONS = OLDER_PICKS ? SEASONS.filter(s => s.startDate < CURRENT_SEASON.startDate) : [CURRENT_SEASON];
@@ -1780,6 +1780,7 @@ PaHoliday.load().then(d => {
   HOLIDAY_DATA = d;
   applyTodayLabel();
   renderHoliday();
+  renderOvertime();
 });
 // "Today" sits on the day whose paddles are used today: the sheet's "Use
 // Sunday Paddles" dates first (the app owner's word), else SEPTA's calendar.
@@ -1825,29 +1826,45 @@ function depotHasAlternates() {
   const d = STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   return !!d && ALT_LABELS.has(d.label || d.name);
 }
+// What SEPTA runs today / tomorrow for this depot ({ today, tomorrow }, each a
+// PaHoliday.info or null on a plain day).
+function specialDays() {
+  if (!HOLIDAY_DATA || !STATE.runs.length) return {};
+  const routes = [...new Set(STATE.runs.flatMap(getRunRoutes))], t = PaHoliday.todayIso();
+  const day = iso => { const i = PaHoliday.info(iso, routes, HOLIDAY_DATA); return PaHoliday.isSpecial(i) ? i : null; };
+  return { today: day(t), tomorrow: day(PaHoliday.addDays(t, 1)) };
+}
+const HOL_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], HOL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const holDate = iso => { const x = PaHoliday.dateOf(iso); return HOL_DOW[x.getDay()] + ' ' + HOL_MON[x.getMonth()] + ' ' + x.getDate(); };
+// Alternate paddles exist for an alternate WEEKDAY only.
+const altWeekday = i => i.alt && !i.changed && i.dayLabel === 'Weekday';
+// The one-line banner in the blue block: "Alternate paddles tomorrow Wed Dec 23".
+// It opens the alternate paddles, or the Holidays page when the depot has none.
+function specialBanner(i, when) {
+  const alt = altWeekday(i) && depotHasAlternates();
+  const text = (alt ? 'Alternate paddles ' : i.changed ? i.dayLabel + ' paddles ' : 'Alternate schedule ') + when + ' ' + holDate(i.iso);
+  return '<a class="pa-ot-btn ' + (i.changed ? 'pa-ot-sun' : 'pa-ot-alt') + '" href="' + (alt ? 'staging2.html?alt=1' : 'holidays.html#d-' + i.iso) + '"><b>' + PaTags.esc(text) + '</b></a>';
+}
+// The Alternates page: the details, at the very top.
 function renderHoliday() {
   const el = document.getElementById('pa-holiday');
   if (!el) return;
   let html = '';
-  if (HOLIDAY_DATA && !NOT_REGULAR && STATE.runs.length) {
-    const routes = [...new Set(STATE.runs.flatMap(getRunRoutes))];
-    const today = PaHoliday.todayIso();
-    const ti = PaHoliday.info(today, routes, HOLIDAY_DATA);
-    const tmr = PaHoliday.info(PaHoliday.addDays(today, 1), routes, HOLIDAY_DATA);
-    const opts = { page: 'paddles', curDay: STATE.currentDay, liveHref: 'block-tracker.html', listHref: 'holidays.html',
-                   altHref: depotHasAlternates() ? 'index.html?alt=1' : '' };
-    // A date on the sheet's H-K columns has its own button under the day
-    // tags (renderOvertime) - no second banner for it here.
-    if (PaHoliday.isSpecial(ti) && !sheetNotices().length) html = PaHoliday.noticeHtml(ti, Object.assign(opts, { next: [tmr] }));
-    else if (PaHoliday.isSpecial(tmr)) html = PaHoliday.noticeHtml(tmr, Object.assign(opts, { tomorrow: true }));
+  if (ALT_MODE) {
+    const esc = PaTags.esc, d = specialDays();
+    const list = [['today', d.today], ['tomorrow', d.tomorrow]].filter(x => x[1] && altWeekday(x[1]));
+    if (list.length) {
+      html = '<div class="pa-hol pa-hol-alt" role="status"><span class="pa-hol-ico" aria-hidden="true">&#9888;</span><div class="pa-hol-txt">'
+        + list.map(([when, i]) => '<b class="pa-hol-title">' + esc((when + ' · ' + (i.name ? i.name + ' · ' : '') + holDate(i.iso)).toUpperCase()) + '</b>'
+          + '<span>SEPTA runs an <b>alternate Weekday schedule</b> ' + when + ' on '
+          + esc(i.allRoutes ? "all of this depot's routes" : (i.altRoutes.length === 1 ? 'route ' : 'routes ') + i.altRoutes.join(', '))
+          + '. The runs below are its paddles.</span>').join('')
+        + '<span>Live and Trip Sheets show the real trips on the day, from SEPTA\'s live data.</span></div>'
+        + '<div class="pa-hol-btns"><a class="pa-hol-btn pa-hol-btn2" href="holidays.html">All holidays</a></div></div>';
+    }
   }
   if (el.innerHTML !== html) el.innerHTML = html;
 }
-document.getElementById('pa-holiday').addEventListener('click', e => {
-  const b = e.target.closest('[data-pa-hol-day]');
-  if (b && STATE.availableDays.includes(b.dataset.paHolDay)) chooseDay(b.dataset.paHolDay);
-});
-
 function renderDayTags() {
   const el = document.getElementById('day-selector');
   const html = PaTags.dayTags(STATE.availableDays, STATE.currentDay, TODAY_LABEL, 'data-day');
@@ -1880,31 +1897,31 @@ function renderOvertime() {
   if (!el) return;
   let html = '';
   const esc = PaTags.esc;
-  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const when = iso => { const x = PaHoliday.dateOf(iso); return DW[x.getDay()] + ' ' + MON[x.getMonth()] + ' ' + x.getDate(); };
+  let days = '';   // under the overtime links
   // Every depot, on that date only: what to use today (the sheet's H-K columns).
-  html += sheetNotices().map(n => {
+  days += sheetNotices().map(n => {
     const name = n.name || PaHoliday.holidayName(n.iso) || 'Today';
     if (n.kind === 'sunday') {
-      const tap = STATE.currentDay !== 'Sunday' && STATE.availableDays.includes('Sunday') ? ' · tap for the Sunday runs' : '';
-      return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b>'
-        + '<small>' + esc('Today, ' + when(n.iso) + ': SEPTA runs the Sunday schedule' + tap) + '</small></button>';
+      return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b></button>';
     }
     // Depots with alternates in the app: the Alternates page. Others: SEPTA's picking page.
     if (depotHasAlternates()) {
-      return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b>'
-        + '<small>Today, ' + esc(when(n.iso)) + ' · Tap for the alternate paddles</small></a>';
+      return '<a class="pa-ot-btn pa-ot-alt" href="staging2.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b></a>';
     }
-    return '<a class="pa-ot-btn pa-ot-alt" href="https://www4.septa.org/picking/" target="_blank" rel="noopener"><b>' + esc(name + ' · ' + n.title) + '</b>'
-      + '<small>Not available on Paddle App · Tap to check on SEPTA\'s page</small></a>';
+    return '<a class="pa-ot-btn pa-ot-alt" href="https://www4.septa.org/picking/" target="_blank" rel="noopener"><b>' + esc(n.title + ' on SEPTA\'s site') + ' &#8599;</b></a>';
   }).join('');
+  if (!NOT_REGULAR) {
+    const d = specialDays();
+    if (d.today && !sheetNotices().length) days += specialBanner(d.today, 'today');
+    if (d.tomorrow) days += specialBanner(d.tomorrow, 'tomorrow');
+  }
   // Depot announcements (ANNOUNCEMENTS below), one format: .pa-note.
   const cur = !NOT_REGULAR && STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   if (cur) {
     const label = cur.label || cur.name, today = PaHoliday.todayIso();
-    html += ANNOUNCEMENTS.filter(a => (a.depots.includes('*') || a.depots.includes(label)) && (!a.from || today >= a.from) && today <= a.until)
+    days += ANNOUNCEMENTS.filter(a => (a.depots.includes('*') || a.depots.includes(label)) && (!a.from || today >= a.from) && today <= a.until)
       .map(a => '<a class="pa-note" href="' + esc(a.href) + '"><span class="pa-note-txt"><b>' + esc(a.title) + '</b>'
-        + (a.sub ? '<small>' + esc(a.sub) + '</small>' : '') + '</span></a>').join('');
+        + '</span></a>').join('');
   }
   const d = OT_DATA && !NOT_REGULAR && STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   if (d) {
@@ -1912,17 +1929,28 @@ function renderOvertime() {
     const mine = OT_DATA.entries.filter(e => PaOvertime.depotMatches(e.depot, label) && (prev || PaOvertime.published(e.holiday)));
     const byIso = new Map();
     mine.forEach(e => { if (!byIso.has(e.iso)) byIso.set(e.iso, []); byIso.get(e.iso).push(e); });
-    const clock = m => { const h = Math.floor(m / 60) % 24; return (h % 12 || 12) + ':' + String(m % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
     html += [...byIso.keys()].sort().map(iso => {
       const list = byIso.get(iso), e = list[0];
-      const name = e.name || PaHoliday.holidayName(iso) || when(iso);
-      const by = e.pickIso ? 'Sign up by ' + when(e.pickIso) + (e.pickMin != null ? ' ' + clock(e.pickMin) : '') + ' · ' : '';
-      return '<a class="pa-ot-btn" href="overtime.html' + (prev ? '?preview=1' : '') + '#d-' + iso + '"><b>Open Runs for Overtime on ' + esc(name) + '</b>'
-        + '<small>' + esc(by + list.length + (list.length === 1 ? ' run' : ' runs') + ' · ' + when(iso)) + '</small></a>';
+      const name = e.name || PaHoliday.holidayName(iso) || holDate(iso);
+      return '<a class="pa-ot-btn" href="overtime.html' + (prev ? '?preview=1' : '') + '#d-' + iso + '"><b>Open Runs for Overtime on ' + esc(name) + '</b></a>';
     }).join('');
   }
-  if (el.innerHTML !== html) el.innerHTML = html;
+  html += days;
+  if (el.innerHTML !== html) { el.innerHTML = html; fitBanners(); }
 }
+// One line whatever the name: the letters get smaller until it fits.
+function fitBanners() {
+  const text = document.createRange();
+  document.querySelectorAll('#pa-ot b').forEach(b => {
+    let px = 16;
+    text.selectNodeContents(b);
+    const room = b.getBoundingClientRect().width - 1;
+    b.style.fontSize = px + 'px';
+    while (room > 0 && text.getBoundingClientRect().width > room && px > 11) b.style.fontSize = (px -= .5) + 'px';
+  });
+}
+window.addEventListener('resize', fitBanners);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBanners);
 loadOvertime(false);
 setInterval(() => loadOvertime(true), 5 * 60000);
 setInterval(renderOvertime, 60000);
@@ -2541,19 +2569,9 @@ function compareBy(sk, sd, a, b) {
   return sd === 'asc' ? av - bv : bv - av;
 }
 
-// The second dropdown: every sort of the first one except its own kind (after
-// Pay (Highest) no Pay (Lowest), after Earliest Start no Latest Start). Not
-// after Run: no two runs share a number. The choice made stays while it fits.
-let tieWant = '', tieFor = '';
-function fillTie(sk) {
-  const sel = document.getElementById('tie-sel');
-  sel.hidden = sk === 'run';
-  if (tieFor === sk) return;
-  tieFor = sk;
-  const opts = [...document.getElementById('sort-sel').options].filter(o => o.value.split('-')[0] !== sk);
-  sel.replaceChildren(...opts.map(o => new Option(o.text, o.value)));
-  sel.value = opts.some(o => o.value === tieWant) ? tieWant : sk === 'start' ? 'pay-desc' : 'start-asc';
-}
+// Runs the sort leaves equal go by the earliest start (by the highest pay when
+// the sort itself is by start).
+const tieSort = sk => sk === 'start' ? ['pay', 'desc'] : ['start', 'asc'];
 
 function render() {
   const sort = document.getElementById('sort-sel').value;
@@ -2561,8 +2579,7 @@ function render() {
   let filtered = filterRuns(STATE.routeMode);
 
   const [sk, sd] = sort.split('-');
-  fillTie(sk);
-  const [tk, td] = document.getElementById('tie-sel').value.split('-');
+  const [tk, td] = tieSort(sk);
   filtered.sort((a, b) => compareBy(sk, sd, a, b) || (sk === 'run' ? 0 : compareBy(tk, td, a, b)));
 
   document.getElementById('res-n').textContent = filtered.length;
