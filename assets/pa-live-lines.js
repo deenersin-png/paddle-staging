@@ -22,13 +22,12 @@
 // No shapes file for the route → the buses keep the cards' order, evenly
 // spaced, and no stops are shown.
 //
-//   bothLinesHtml({ shapes, cols: [left, right], nowMin, stopFile, show, info })
+//   bothLinesHtml({ shapes, cols: [left, right], nowMin, stopFile, show })
 //   col: { dir, label, up, items: [{ cls, nth, seq, blk, tip, dueMs, dueTxt,
 //          lat, lng, s, e, layStop, layover, pos, pat,
 //          tags: { blk, bus, dep, late: [css class, text] } }] }   (items in the cards' order)
 //   stopFile: septa-gtfs data/stops/<route>.json (null = none, undefined = loading)
 //   show: which of SHOWS the tags carry
-//   info: short count lines under the top terminal's name (text)
 // ==========================================================================
 
 import { dirOf, project } from './pa-lf.js';
@@ -294,7 +293,7 @@ function columnHtml(col, ruler, shapes, nowMin, H, side, stops, show) {
   return '<div class="bl-col bl-' + side + '" style="height:' + H + 'px">' + (side === 'left' ? tags + svg : svg + tags) + '</div>';
 }
 
-export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show, info = [] }) {
+export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
   if (!SHOWS.some(([k]) => k === show)) show = 'blk';
   const ruler = rulerOf(shapes, cols);
   const need = c => c.items.reduce((s, it) => s + (it.layover ? LAY_H : PILL_H) + SEP, 0);
@@ -320,8 +319,7 @@ export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show, info = [] 
     stops.map(s => '<span class="bl-stop" style="top:' + s.y.toFixed(1) + 'px">' + esc(s.name) + '</span>').join('') + '</div>';
   const [L, R] = cols;
   let h = '<div class="bl">';
-  h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) +
-    info.map(t => '<span class="bl-info">' + esc(t) + '</span>').join('') + '</div>' + lbl(R, 'top') + '</div>';
+  h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) + '</div>' + lbl(R, 'top') + '</div>';
   h += '<div class="bl-cols">' + columnHtml(L, ruler, shapes, nowMin, H, 'left', stops, show) + mid + columnHtml(R, ruler, shapes, nowMin, H, 'right', stops, show) + '</div>';
   h += '<div class="bl-ends bot">' + lbl(L, 'bot') + '<div class="bl-end">' + esc(botStop) + '</div>' + lbl(R, 'bot') + '</div>';
   return h + '</div>';
