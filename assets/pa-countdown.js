@@ -71,6 +71,10 @@ export function computeState({ run, nowMin, tripsByBlock }) {
                labelOverride: p.endType === 'I' ? 'Pull-in' : null };
     }
     if (p.startMin != null && nowMin < p.startMin) {
+      // On the swing: first the paddle's Start 2, then the pull-out / relief.
+      if (p.reportMin != null && nowMin < p.reportMin) {
+        return { phase: 'swing', targetMin: p.reportMin, piece: p, labelOverride: 'Start 2' };
+      }
       return { phase: 'swing', targetMin: p.startMin, piece: p };
     }
   }

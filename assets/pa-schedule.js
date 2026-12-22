@@ -295,6 +295,19 @@ export function routesOfLabel(label) {
 }
 
 /**
+ * The paddle's Start 2 ("1:07", printed without AM/PM) as a minute of the
+ * run: the last such clock time before the piece starts. null when blank, or
+ * when it does not fall inside the break before the piece.
+ */
+export function start2Min(text, startMin, prevEndMin) {
+  const m = String(text || '').match(/^\s*(\d{1,2}):(\d{2})/);
+  if (!m || startMin == null || prevEndMin == null) return null;
+  const before = (((startMin - (m[1] % 12) * 60 - +m[2]) % 720) + 720) % 720;
+  const v = startMin - before;
+  return before > 0 && v > prevEndMin ? v : null;
+}
+
+/**
  * Normalise a paddle row into the run model the rest of the app uses.
  * Times are made monotonic: walking report -> piece1 start/end -> ... ->
  * finish, any value smaller than the one before it is a midnight crossing
@@ -323,7 +336,8 @@ export function normalizeRun(row, dayType) {
       endMin: clockToMin(row['pit' + i]),
       durLabel: row['stime' + i] || '',
       startClock: row['pot' + i] || '',
-      endClock: row['pit' + i] || ''
+      endClock: row['pit' + i] || '',
+      report2Text: i > 1 ? row['start2' + i] || '' : ''
     });
   }
   const shift = (row._dayOffset || 0) * 1440;
@@ -334,6 +348,9 @@ export function normalizeRun(row, dayType) {
   let prev = reportMin != null ? reportMin : ((pieces[0] && pieces[0].startMin) || 0);
   const bump = v => { if (v == null) return v; while (v < prev) v += 1440; prev = v; return v; };
   for (const p of pieces) { p.startMin = bump(p.startMin); p.endMin = bump(p.endMin); }
+  // Start 2: when the operator reports back after the swing. null when the
+  // paddle leaves it blank.
+  pieces.forEach((p, i) => { p.reportMin = i ? start2Min(p.report2Text, p.startMin, pieces[i - 1].endMin) : null; });
   finishMin = bump(finishMin);
   // Some short runs' paddle rows carry the finish with AM/PM flipped (Victory
   // 132: last pull-in 2:52 PM, finish "2:55 AM"; Callowhill 711: 8:39 AM,
