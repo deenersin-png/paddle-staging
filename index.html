@@ -259,55 +259,7 @@ header {
 html,body{max-width:100%;overflow-x:clip}
 .search-wrap input::placeholder{color:var(--dim);}
 
-.filter-row { 
-  display:flex;
-  gap:6px;
-  flex-wrap:wrap;
-  flex: 1 1 auto;
-}
-
-.fchip {
-  background:var(--ink3);
-  border:1px solid var(--line2);
-  color:var(--mid);
-  font-family:var(--mono);
-  font-size:12px;
-  padding:7px 12px;
-  border-radius:3px;
-  cursor:pointer;
-  transition:all .15s;
-  white-space:nowrap;
-}
-
-.fchip:hover{border-color:var(--line3);color:var(--text);}
-.fchip.active{background:var(--amber-dim);border-color:var(--amber);color:var(--amber);}
-
-/* count badge inside a route chip: how many runs this route alone would show
-   under the CURRENT match mode */
-.fchip .cnt {
-  font-size:10px;
-  font-weight:600;
-  opacity:.6;
-  margin-left:5px;
-}
-
-/* route returns nothing under the current mode */
-.fchip.dead {
-  color:var(--dim);
-  border-color:var(--line);
-  border-style:dashed;
-}
-.fchip.dead .cnt { color:var(--red);opacity:.9; }
-.fchip.dead.active {
-  background:var(--red-dim);
-  border-color:var(--red);
-  color:var(--red);
-}
-
-/* route chips get their own full-width row so 20+ routes stay readable */
-#route-filters { flex:1 1 100%; }
-
-/* ===== END-OF-TOOLBAR GROUP: sort + SELECTED ONLY + run count =====
+/* ===== END-OF-TOOLBAR GROUP: sorts + run count =====
    Kept in one flex box so the three always sit on a line together and
    wrap as a single unit rather than splitting up. */
 .tool-end {
@@ -804,13 +756,6 @@ html,body{max-width:100%;overflow-x:clip}
 
 .empty p { font-size:16px; }
 
-#route-filters { 
-  display:flex;
-  flex-wrap:wrap;
-  gap:4px;
-  min-width: 200px;
-}
-
 .error {
   background: var(--red-dim);
   border: 1px solid var(--red);
@@ -879,14 +824,6 @@ html,body{max-width:100%;overflow-x:clip}
   .sort-sel {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  /* The two sorts share one line */
-  .sort-sel:has(+ #tie-sel:not([hidden])),
-  #tie-sel {
-    flex: 1 1 0;
-    padding-left: 8px;
-    padding-right: 4px;
   }
 
   /* bigger tap target on phones */
@@ -1161,6 +1098,119 @@ header { flex-wrap: wrap !important; }
 .seg-block-label { font-size: clamp(10px, 2.8cqi, 12px); }
 .card .pa-run-d { font-size: clamp(10px, 3cqi, 12px); }
 </style>
+<style>
+/* ===== Layout (deen, Dec 22 2026) ===== */
+/* Top row: depot (always more than half) and a small run / block box. */
+header .hd-depot { gap: 8px !important; flex-wrap: wrap; }
+header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
+.hd-num { position: relative; align-self: flex-end; flex: 0 0 148px; min-width: 0; }
+.hd-num input {
+  width: 100%; min-height: 46px; background: #fff; color: #0b4ea2; border: 0; outline: 0;
+  border-bottom: 3px solid #c8102e; border-radius: 8px; padding: 10px 10px 9px;
+  font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; font-weight: 700;
+  box-shadow: 0 2px 6px rgba(8,18,43,.25);
+}
+.hd-num input::placeholder { color: #56627a; font-weight: 600; font-size: 16px; opacity: 1; }
+.hd-num input:focus { box-shadow: 0 0 0 3px rgba(255,209,0,.55); }
+@media (max-width: 380px) {
+  .hd-num { flex-basis: 130px; }
+  header .hd-depot-select { font-size: 16px !important; padding-left: 10px !important; padding-right: 28px !important; background-position: right 7px center !important; }
+}
+@media (max-width: 340px) { .hd-num { flex-basis: 118px; } }
+@media (min-width: 769px) { .hd-num { flex-basis: 220px; } }
+.hd-tools .pa-days { margin-top: 0; }
+
+/* The "MY RUN ... OPEN" line (assets/pa-strip.js) is not shown here: the
+   account icon opens My Run. */
+.pa-strip { display: none !important; }
+/* Notices in the blue block: one line each, as tall as the depot box. The
+   details are at the top of the page each one opens. */
+.hd-tools .pa-ot { gap: 8px; }
+.hd-tools .pa-ot-btn, .hd-tools .pa-note { height: 46px; min-height: 0; padding: 0 12px; margin: 0; }
+.hd-tools .pa-ot-btn b, .hd-tools .pa-note b { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* One line: search button, sort, how many runs. The search in use is under it. */
+.toolbar { gap: 10px !important; }
+.fs-open {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex: 0 0 auto; min-height: 46px; padding: 0 14px;
+  background: #0b4ea2; color: #fff; border: 0; border-bottom: 3px solid #c8102e; border-radius: 8px; cursor: pointer;
+  font: 700 16px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; box-shadow: 0 2px 6px rgba(8,18,43,.25); white-space: nowrap;
+}
+.toolbar .tool-end { flex-wrap: nowrap; gap: 8px; }
+.toolbar .sort-sel { min-width: 0; }
+@media (max-width: 768px) { .toolbar .tool-end { flex: 0 0 auto; } }
+@media (max-width: 380px) { .fs-open { padding: 0 10px; } .fs-open svg { display: none; } }
+.fs-open svg { width: 20px; height: 20px; flex: 0 0 20px; }
+.fs-open:active { background: #06295a; }
+.fs-on { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.fs-on[hidden] { display: none; }
+.fs-tag {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 6px 10px; cursor: pointer;
+  background: #e6ecf6; color: #06295a; border: 1px solid rgba(11,78,162,.4); border-radius: 6px; text-align: left;
+  font: 700 15px/1.25 'IBM Plex Sans Condensed', system-ui, sans-serif;
+}
+.fs-tag i { font-style: normal; color: #c8102e; font-size: 18px; line-height: 1; }
+.fs-tag.clear { background: #fff; color: #c8102e; border-color: #c8102e; }
+
+/* The search screen: slides in from the right, the whole phone screen. */
+.fs {
+  position: fixed; inset: 0; z-index: 9990; display: flex; justify-content: flex-end;
+  background: rgba(8,18,43,.55); opacity: 0; visibility: hidden; transition: opacity .24s ease, visibility 0s .24s;
+}
+.fs.on { opacity: 1; visibility: visible; transition: opacity .24s ease; }
+.fs-box {
+  width: min(100%, 760px); height: 100%; display: flex; flex-direction: column; background: #f3f5f9; color: #08122b;
+  transform: translateX(100%); transition: transform .24s ease; font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif;
+}
+.fs.on .fs-box { transform: none; }
+@media (prefers-reduced-motion: reduce) { .fs, .fs.on, .fs-box { transition: none; } }
+.fs-head {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 8px 10px 16px; background: #0b4ea2; color: #fff; border-bottom: 3px solid #c8102e;
+}
+.fs-head h2 { font-size: 22px; font-weight: 700; line-height: 1.15; }
+.fs-head p { font-size: 15px; font-weight: 600; margin-top: 2px; }
+.fs-x { flex: 0 0 48px; height: 48px; background: none; border: 0; border-radius: 8px; color: #fff; font-size: 34px; line-height: 1; cursor: pointer; }
+.fs-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 16px 20px; }
+.fs-sec { border: 0; min-width: 0; padding: 14px 0; border-bottom: 1px solid #cfd7e5; }
+.fs-sec:last-child { border-bottom: 0; }
+.fs-sec h3 { font-size: 18px; font-weight: 700; color: #06295a; }
+.fs-sec h3 small { font-size: 14px; font-weight: 600; color: #56627a; margin-left: 4px; }
+.fs-pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; margin-top: 8px; }
+.fs-pair label { display: block; font-size: 14px; font-weight: 600; color: #3d4860; }
+.fs-pair input, .fs-pair select {
+  display: block; width: 100%; min-height: 50px; margin-top: 4px; padding: 8px 12px; color: #0b4ea2; background-color: #fff;
+  border: 2px solid rgba(11,78,162,.5); border-radius: 8px; font: 700 18px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif;
+}
+.fs-pair select {
+  -webkit-appearance: none; appearance: none; padding-right: 32px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c8102e' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center; background-size: 18px;
+}
+.fs-pair input::placeholder { color: #56627a; font-weight: 600; opacity: 1; }
+.fs-pair .set { border-color: #0b4ea2; background-color: #e6ecf6; }
+.fs-err { margin-top: 8px; color: #b00d25; font-size: 15px; font-weight: 700; }
+.fs-err[hidden] { display: none; }
+.fs-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.fs-chip {
+  min-width: 52px; min-height: 44px; padding: 6px 12px; cursor: pointer; background: #fff; color: #0b4ea2;
+  border: 2px solid rgba(11,78,162,.4); border-radius: 8px; font: 700 16px/1 'IBM Plex Sans Condensed', system-ui, sans-serif;
+}
+.fs-chip[aria-pressed="true"] { background: #0b4ea2; border-color: #0b4ea2; color: #fff; }
+.fs-chip.no[aria-pressed="true"] { background: #c8102e; border-color: #c8102e; color: #fff; text-decoration: line-through; }
+.fs-only { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 44px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.fs-only[hidden] { display: none; }
+.fs-only input { width: 24px; height: 24px; flex: 0 0 24px; accent-color: #0b4ea2; }
+.fs-foot {
+  flex: 0 0 auto; display: flex; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid #cfd7e5;
+}
+.fs-foot button { min-height: 54px; border-radius: 8px; cursor: pointer; font: 700 18px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.fs-clear { flex: 0 0 auto; padding: 0 18px; background: #fff; color: #0b4ea2; border: 2px solid #0b4ea2; }
+.fs-go { flex: 1 1 auto; background: #c8102e; color: #fff; border: 0; }
+.fs-go:disabled { background: #6b7488; cursor: default; }
+.fs button:focus-visible, .fs-open:focus-visible, .fs-tag:focus-visible { outline: 3px solid #ffb700; outline-offset: 2px; }
+</style>
 <script src="assets/pa-picks.js"></script>
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
@@ -1174,6 +1224,8 @@ header { flex-wrap: wrap !important; }
   <span class="older-banner-txt"><b id="older-banner-kind">OLDER PICK</b> &mdash; you are looking at <b id="older-banner-pick">an older pick</b>, not the current<b id="older-banner-cur"></b> pick.</span>
   <a class="older-banner-back" href="index.html">Back to current pick</a>
 </div>
+<!-- Alternates page only: what runs today / tomorrow (renderHoliday). -->
+<div id="pa-holiday"></div>
 
 <header>
   <div class="hd-depot">
@@ -1186,28 +1238,24 @@ header { flex-wrap: wrap !important; }
         <option value="">Loading districts...</option>
       </select>
     </div>
+    <div class="hd-num">
+      <!-- One box for both: runs are 1-3 digits, blocks 4 (onSearchInput). -->
+      <input type="text" id="search-num" data-pa-clear placeholder="Run/Block" maxlength="9"
+             inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
+             aria-label="Find a run (1-3 digits) or block (4 digits)" oninput="onSearchInput(this)">
+    </div>
   </div>
   <a href="https://deenersin-png.github.io/septa-scheduler/block-tracker" class="btn-live">LIVE</a>
   <div id="pa-slot"></div>
   <div class="hd-tools">
-    <div class="search-wrap">
-      <!-- One box for both: runs are 1-3 digits, blocks 4 (onSearchInput). -->
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-      <input type="text" id="search-num" data-pa-clear placeholder="Run / Block #" maxlength="4"
-             inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
-             aria-label="Find a run (1-3 digits) or block (4 digits)" oninput="onSearchInput(this)">
-    </div>
-    <!-- Result types while searching: Run / Block (PaTags.typeBar). -->
-    <div id="type-row" class="pa-types" role="group" aria-label="Result type" hidden></div>
     <!-- Day tags (PaTags.dayTags), the same as Trip Sheets. -->
     <div class="pa-days" id="day-selector" role="group" aria-label="Day"></div>
+    <!-- Result types while searching: Run / Block (PaTags.typeBar). -->
+    <div id="type-row" class="pa-types" role="group" aria-label="Result type" hidden></div>
     <!-- Holiday overtime open for sign-up: a long button per holiday (renderOvertime). -->
     <div class="pa-ot" id="pa-ot"></div>
   </div>
 </header>
-
-<!-- Holiday / alternate schedule notice (assets/pa-holiday.js, renderHoliday). -->
-<div id="pa-holiday"></div>
 
 <div class="toolbar">
 
@@ -1216,9 +1264,11 @@ header { flex-wrap: wrap !important; }
     <span class="gone-runs-updated" id="gone-runs-updated">Updated: —</span>
   </div>
 
-  <div class="filter-row" id="route-filters"></div>
-
   <div class="tool-end">
+    <button type="button" class="fs-open" id="fs-open" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.4-4.4"/></svg>
+      <span id="fs-open-txt">Detailed search</span>
+    </button>
     <select class="sort-sel" id="sort-sel" onchange="render()">
       <option value="run-asc">Run</option>
       <option value="pay-desc">Pay (Highest)</option>
@@ -1234,17 +1284,29 @@ header { flex-wrap: wrap !important; }
       <option value="lay-desc">Most Layover</option>
       <option value="rat-desc">Highest Layover % of Service</option>
     </select>
-    <!-- Second sort: orders the runs the first sort leaves equal (fillTie). -->
-    <select class="sort-sel" id="tie-sel" aria-label="Then by" onchange="tieWant = this.value; render()" hidden></select>
-
-    <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
-
     <div class="result-line"><strong id="res-n">0</strong></div>
   </div>
+  <!-- The search in use, one tag per condition; tap one to drop it. -->
+  <div class="fs-on" id="fs-on" hidden></div>
 </div>
 
 <div class="grid-wrap">
   <div class="cards-grid" id="grid"></div>
+</div>
+
+<!-- Detailed search: nothing changes on the page until Search is pressed. -->
+<div class="fs" id="fs" role="dialog" aria-modal="true" aria-labelledby="fs-title">
+  <form class="fs-box" id="fs-form" novalidate>
+    <div class="fs-head">
+      <div><h2 id="fs-title">Detailed search</h2><p id="fs-where"></p></div>
+      <button type="button" class="fs-x" id="fs-x" aria-label="Close without searching">&times;</button>
+    </div>
+    <div class="fs-body" id="fs-body"></div>
+    <div class="fs-foot">
+      <button type="button" class="fs-clear" id="fs-clear">Clear</button>
+      <button type="submit" class="fs-go" id="fs-go">Search</button>
+    </div>
+  </form>
 </div>
 
 <script>
@@ -1288,18 +1350,18 @@ let PAGE_SEASONS = [];
 // ==========================================================================
 // ROUTE MATCH MODES
 //
-//   'any'  (DEFAULT, button OFF) - a run shows if it works AT LEAST ONE
+//   'any'  (DEFAULT) - a run shows if it works AT LEAST ONE
 //          selected route. Combination runs (e.g. 112 + 118) still show when
 //          you pick just 112. This is what most people expect from a route
 //          filter, so it is always the starting point.
 //
-//   'only' (button ON) - a run shows only if EVERY route it works is in the
+//   'only' - a run shows only if EVERY route it works is in the
 //          selected set. Pick 112 alone and you get pure-112 runs only;
 //          combination runs drop out. (This is how the original app always
 //          behaved, which is why some routes looked empty.)
 //
-// The SELECTED ONLY button is only meaningful once a route is picked, so it
-// stays hidden until then and resets to OFF whenever the selection empties.
+// Set by "Only these routes" in the detailed search; back to 'any' whenever
+// no favorite route is picked.
 // ==========================================================================
 const ROUTE_MODES = { any: 1, only: 1 };
 
@@ -1315,7 +1377,9 @@ let STATE = {
   manifest: null,
   currentDistrict: null,
   currentDay: 'Weekday',
-  activeRoutes: new Set(),
+  activeRoutes: new Set(),      // favorite routes in use
+  excludeRoutes: new Set(),     // routes to leave out
+  ranges: {},                   // detailed search: { pay: [min, max], start, finish, swing }, null = no limit
   routeMode: 'any',
   runs: [],
   availableDays: [],
@@ -1440,8 +1504,6 @@ function getRunRoutes(run) {
 }
 
 async function initSeasons() {
-  updateModeUI();
-
   const select = document.getElementById('season-select');
   let picks = null;
   try { picks = await PaPicks.load(); } catch (e) {
@@ -1592,6 +1654,13 @@ let loadToken = 0;
 
 async function changeDistrict() {
   const select = document.getElementById('district-select');
+  // Another depot has other routes: its results start without route picks.
+  // Pay, times and swing stay.
+  if (STATE.currentDistrict && STATE.currentDistrict !== select.value) {
+    STATE.activeRoutes = new Set();
+    STATE.excludeRoutes = new Set();
+    normalizeRouteMode();
+  }
   STATE.currentDistrict = select.value;
   if (!STATE.currentDistrict) return;
   // Write only real changes: every write counts as "changed on this device
@@ -1707,6 +1776,7 @@ PaHoliday.load().then(d => {
   HOLIDAY_DATA = d;
   applyTodayLabel();
   renderHoliday();
+  renderOvertime();
 });
 // "Today" sits on the day whose paddles are used today: the sheet's "Use
 // Sunday Paddles" dates first (the app owner's word), else SEPTA's calendar.
@@ -1752,29 +1822,45 @@ function depotHasAlternates() {
   const d = STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   return !!d && ALT_LABELS.has(d.label || d.name);
 }
+// What SEPTA runs today / tomorrow for this depot ({ today, tomorrow }, each a
+// PaHoliday.info or null on a plain day).
+function specialDays() {
+  if (!HOLIDAY_DATA || !STATE.runs.length) return {};
+  const routes = [...new Set(STATE.runs.flatMap(getRunRoutes))], t = PaHoliday.todayIso();
+  const day = iso => { const i = PaHoliday.info(iso, routes, HOLIDAY_DATA); return PaHoliday.isSpecial(i) ? i : null; };
+  return { today: day(t), tomorrow: day(PaHoliday.addDays(t, 1)) };
+}
+const HOL_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], HOL_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const holDate = iso => { const x = PaHoliday.dateOf(iso); return HOL_DOW[x.getDay()] + ' ' + HOL_MON[x.getMonth()] + ' ' + x.getDate(); };
+// Alternate paddles exist for an alternate WEEKDAY only.
+const altWeekday = i => i.alt && !i.changed && i.dayLabel === 'Weekday';
+// The one-line banner in the blue block: "Alternate paddles tomorrow Wed Dec 23".
+// It opens the alternate paddles, or the Holidays page when the depot has none.
+function specialBanner(i, when) {
+  const alt = altWeekday(i) && depotHasAlternates();
+  const text = (alt ? 'Alternate paddles ' : i.changed ? i.dayLabel + ' paddles ' : 'Alternate schedule ') + when + ' ' + holDate(i.iso);
+  return '<a class="pa-ot-btn ' + (i.changed ? 'pa-ot-sun' : 'pa-ot-alt') + '" href="' + (alt ? 'index.html?alt=1' : 'holidays.html#d-' + i.iso) + '"><b>' + PaTags.esc(text) + '</b></a>';
+}
+// The Alternates page: the details, at the very top.
 function renderHoliday() {
   const el = document.getElementById('pa-holiday');
   if (!el) return;
   let html = '';
-  if (HOLIDAY_DATA && !NOT_REGULAR && STATE.runs.length) {
-    const routes = [...new Set(STATE.runs.flatMap(getRunRoutes))];
-    const today = PaHoliday.todayIso();
-    const ti = PaHoliday.info(today, routes, HOLIDAY_DATA);
-    const tmr = PaHoliday.info(PaHoliday.addDays(today, 1), routes, HOLIDAY_DATA);
-    const opts = { page: 'paddles', curDay: STATE.currentDay, liveHref: 'block-tracker.html', listHref: 'holidays.html',
-                   altHref: depotHasAlternates() ? 'index.html?alt=1' : '' };
-    // A date on the sheet's H-K columns has its own button under the day
-    // tags (renderOvertime) - no second banner for it here.
-    if (PaHoliday.isSpecial(ti) && !sheetNotices().length) html = PaHoliday.noticeHtml(ti, Object.assign(opts, { next: [tmr] }));
-    else if (PaHoliday.isSpecial(tmr)) html = PaHoliday.noticeHtml(tmr, Object.assign(opts, { tomorrow: true }));
+  if (ALT_MODE) {
+    const esc = PaTags.esc, d = specialDays();
+    const list = [['today', d.today], ['tomorrow', d.tomorrow]].filter(x => x[1] && altWeekday(x[1]));
+    if (list.length) {
+      html = '<div class="pa-hol pa-hol-alt" role="status"><span class="pa-hol-ico" aria-hidden="true">&#9888;</span><div class="pa-hol-txt">'
+        + list.map(([when, i]) => '<b class="pa-hol-title">' + esc((when + ' · ' + (i.name ? i.name + ' · ' : '') + holDate(i.iso)).toUpperCase()) + '</b>'
+          + '<span>SEPTA runs an <b>alternate Weekday schedule</b> ' + when + ' on '
+          + esc(i.allRoutes ? "all of this depot's routes" : (i.altRoutes.length === 1 ? 'route ' : 'routes ') + i.altRoutes.join(', '))
+          + '. The runs below are its paddles.</span>').join('')
+        + '<span>Live and Trip Sheets show the real trips on the day, from SEPTA\'s live data.</span></div>'
+        + '<div class="pa-hol-btns"><a class="pa-hol-btn pa-hol-btn2" href="holidays.html">All holidays</a></div></div>';
+    }
   }
   if (el.innerHTML !== html) el.innerHTML = html;
 }
-document.getElementById('pa-holiday').addEventListener('click', e => {
-  const b = e.target.closest('[data-pa-hol-day]');
-  if (b && STATE.availableDays.includes(b.dataset.paHolDay)) chooseDay(b.dataset.paHolDay);
-});
-
 function renderDayTags() {
   const el = document.getElementById('day-selector');
   const html = PaTags.dayTags(STATE.availableDays, STATE.currentDay, TODAY_LABEL, 'data-day');
@@ -1807,31 +1893,31 @@ function renderOvertime() {
   if (!el) return;
   let html = '';
   const esc = PaTags.esc;
-  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const when = iso => { const x = PaHoliday.dateOf(iso); return DW[x.getDay()] + ' ' + MON[x.getMonth()] + ' ' + x.getDate(); };
+  let days = '';   // under the overtime links
   // Every depot, on that date only: what to use today (the sheet's H-K columns).
-  html += sheetNotices().map(n => {
+  days += sheetNotices().map(n => {
     const name = n.name || PaHoliday.holidayName(n.iso) || 'Today';
     if (n.kind === 'sunday') {
-      const tap = STATE.currentDay !== 'Sunday' && STATE.availableDays.includes('Sunday') ? ' · tap for the Sunday runs' : '';
-      return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b>'
-        + '<small>' + esc('Today, ' + when(n.iso) + ': SEPTA runs the Sunday schedule' + tap) + '</small></button>';
+      return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b></button>';
     }
     // Depots with alternates in the app: the Alternates page. Others: SEPTA's picking page.
     if (depotHasAlternates()) {
-      return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b>'
-        + '<small>Today, ' + esc(when(n.iso)) + ' · Tap for the alternate paddles</small></a>';
+      return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b></a>';
     }
-    return '<a class="pa-ot-btn pa-ot-alt" href="https://www4.septa.org/picking/" target="_blank" rel="noopener"><b>' + esc(name + ' · ' + n.title) + '</b>'
-      + '<small>Not available on Paddle App · Tap to check on SEPTA\'s page</small></a>';
+    return '<a class="pa-ot-btn pa-ot-alt" href="https://www4.septa.org/picking/" target="_blank" rel="noopener"><b>' + esc(n.title + ' on SEPTA\'s site') + ' &#8599;</b></a>';
   }).join('');
+  if (!NOT_REGULAR) {
+    const d = specialDays();
+    if (d.today && !sheetNotices().length) days += specialBanner(d.today, 'today');
+    if (d.tomorrow) days += specialBanner(d.tomorrow, 'tomorrow');
+  }
   // Depot announcements (ANNOUNCEMENTS below), one format: .pa-note.
   const cur = !NOT_REGULAR && STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   if (cur) {
     const label = cur.label || cur.name, today = PaHoliday.todayIso();
-    html += ANNOUNCEMENTS.filter(a => (a.depots.includes('*') || a.depots.includes(label)) && (!a.from || today >= a.from) && today <= a.until)
+    days += ANNOUNCEMENTS.filter(a => (a.depots.includes('*') || a.depots.includes(label)) && (!a.from || today >= a.from) && today <= a.until)
       .map(a => '<a class="pa-note" href="' + esc(a.href) + '"><span class="pa-note-txt"><b>' + esc(a.title) + '</b>'
-        + (a.sub ? '<small>' + esc(a.sub) + '</small>' : '') + '</span></a>').join('');
+        + '</span></a>').join('');
   }
   const d = OT_DATA && !NOT_REGULAR && STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
   if (d) {
@@ -1839,17 +1925,28 @@ function renderOvertime() {
     const mine = OT_DATA.entries.filter(e => PaOvertime.depotMatches(e.depot, label) && (prev || PaOvertime.published(e.holiday)));
     const byIso = new Map();
     mine.forEach(e => { if (!byIso.has(e.iso)) byIso.set(e.iso, []); byIso.get(e.iso).push(e); });
-    const clock = m => { const h = Math.floor(m / 60) % 24; return (h % 12 || 12) + ':' + String(m % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
     html += [...byIso.keys()].sort().map(iso => {
       const list = byIso.get(iso), e = list[0];
-      const name = e.name || PaHoliday.holidayName(iso) || when(iso);
-      const by = e.pickIso ? 'Sign up by ' + when(e.pickIso) + (e.pickMin != null ? ' ' + clock(e.pickMin) : '') + ' · ' : '';
-      return '<a class="pa-ot-btn" href="overtime.html' + (prev ? '?preview=1' : '') + '#d-' + iso + '"><b>Open Runs for Overtime on ' + esc(name) + '</b>'
-        + '<small>' + esc(by + list.length + (list.length === 1 ? ' run' : ' runs') + ' · ' + when(iso)) + '</small></a>';
+      const name = e.name || PaHoliday.holidayName(iso) || holDate(iso);
+      return '<a class="pa-ot-btn" href="overtime.html' + (prev ? '?preview=1' : '') + '#d-' + iso + '"><b>Open Runs for Overtime on ' + esc(name) + '</b></a>';
     }).join('');
   }
-  if (el.innerHTML !== html) el.innerHTML = html;
+  html += days;
+  if (el.innerHTML !== html) { el.innerHTML = html; fitBanners(); }
 }
+// One line whatever the name: the letters get smaller until it fits.
+function fitBanners() {
+  const text = document.createRange();
+  document.querySelectorAll('#pa-ot b').forEach(b => {
+    let px = 16;
+    text.selectNodeContents(b);
+    const room = b.getBoundingClientRect().width - 1;
+    b.style.fontSize = px + 'px';
+    while (room > 0 && text.getBoundingClientRect().width > room && px > 11) b.style.fontSize = (px -= .5) + 'px';
+  });
+}
+window.addEventListener('resize', fitBanners);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBanners);
 loadOvertime(false);
 setInterval(() => loadOvertime(true), 5 * 60000);
 setInterval(renderOvertime, 60000);
@@ -1865,14 +1962,12 @@ document.getElementById('day-selector').addEventListener('click', e => {
 
 function initializeDayButtons() {
   renderDayTags();
-  buildRouteChips();
+  renderSearchTags();
 }
 
 async function changeDay(day) {
   STATE.currentDay = day;
-  STATE.activeRoutes.clear();
   renderDayTags();
-  buildRouteChips();
   STATE.showOpenOnly = false;
   if (STATE.currentDistrict === GONE_RUNS_DISTRICT && STATE.goneRunsEnabled) {
     await loadGoneRunsForDay(day);
@@ -1884,31 +1979,10 @@ async function changeDay(day) {
 }
 
 // With nothing selected there is nothing to narrow, so the mode falls back to
-// the default. This has to run BEFORE the chip counts are computed, otherwise
-// removing your last route leaves the chips showing SELECTED ONLY counts.
+// the default. Run it after every change of the routes, otherwise
+// removing your last route leaves "only" on with nothing selected.
 function normalizeRouteMode() {
   if (STATE.activeRoutes.size === 0) STATE.routeMode = 'any';
-}
-
-function buildRouteChips() {
-  normalizeRouteMode();
-  const routes = getRoutes(STATE.currentDay);
-  const wrap = document.getElementById('route-filters');
-
-  wrap.innerHTML = routes
-    .map(r => {
-      const n = countForRoute(r, STATE.routeMode);
-      const cls = 'fchip'
-        + (STATE.activeRoutes.has(r) ? ' active' : '')
-        + (n === 0 ? ' dead' : '');
-      const title = n === 0
-        ? `Route ${r}: no run works it on its own — turn off SELECTED ONLY to see its combination runs`
-        : `Route ${r}: ${n} run${n === 1 ? '' : 's'}`;
-      return `<button class="${cls}" onclick="toggleRoute('${escAttr(r)}')" title="${title}">${r}<span class="cnt">${n}</span></button>`;
-    })
-    .join('');
-
-  updateModeUI();
 }
 
 // Every route the day actually operates - scanning ALL segments (r1..r10),
@@ -1929,10 +2003,6 @@ function getRoutes(day) {
   });
 }
 
-function escAttr(s) {
-  return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-}
-
 // Does this run satisfy the route filter under the given mode?
 function matchesRoutes(run, mode, activeRoutes) {
   if (activeRoutes.size === 0) return true;
@@ -1943,60 +2013,242 @@ function matchesRoutes(run, mode, activeRoutes) {
     : runRoutes.some(route => activeRoutes.has(route));
 }
 
-// How many cards you would get for the current day under `mode` with
-// `activeRoutes` selected. Mirrors render()'s filter + de-dupe order so the
-// number on a chip always matches what you actually see.
-function countRuns(mode, activeRoutes) {
-  const seen = new Set();
-  let n = 0;
-  STATE.runs.forEach(r => {
-    if (r.day !== STATE.currentDay) return;
-    if (!matchesRoutes(r, mode, activeRoutes)) return;
-    const runno = r.runno || '';
-    if (seen.has(runno)) return;
-    seen.add(runno);
-    n++;
-  });
-  return n;
-}
-
-// Runs you would get if this route were the only one selected.
-function countForRoute(route, mode) {
-  return countRuns(mode, new Set([route]));
-}
-
 function setRouteMode(mode) {
   if (!ROUTE_MODES[mode]) return;
   STATE.routeMode = mode;
-  buildRouteChips();
+  renderSearchTags();
   render();
 }
 
-function toggleOnlyMode() {
-  setRouteMode(STATE.routeMode === 'only' ? 'any' : 'only');
-}
+// ---- Detailed search (the screen that slides in) ----
+// Four ranges and two route lists. Both ends of a range count (9 to 10 keeps
+// 9.0 and 10.0); an empty end is no limit. The screen edits its own copy
+// (fsDraft); Search puts it in STATE and goes back to the runs.
+const HOUR_NAME = h => h % 24 === 0 ? 'midnight' : (h % 12 || 12) + ' ' + (h % 24 < 12 ? 'AM' : 'PM');
+const swingName = m => m === 0 ? 'No swing' : (Math.floor(m / 60) ? Math.floor(m / 60) + ' hr' : '') + (m % 60 ? (m >= 60 ? ' ' : '') + m % 60 + ' min' : '');
+// Finish times run from 6 AM through 5 AM the next morning, so "by midnight"
+// or "by 1 AM" keeps the evening runs.
+const FINISH_FROM = 6 * 60;
+const hourSteps = from => Array.from({ length: 24 }, (_, i) => from + i * 60);
+const hourLabel = m => m % 1440 === 0 ? '12 AM (midnight)' : HOUR_NAME(m / 60) + (m === 720 ? ' (noon)' : m > 1440 ? ' (next day)' : '');
+const swingSteps = Array.from({ length: 12 }, (_, i) => (i + 1) * 30);
+const RANGES = {
+  pay: { title: 'Pay hours', tag: 'Pay', name: v => v + ' hr', of: r => parseFloat(r.pay) || 0 },
+  start: { title: 'Start time', tag: 'Start', ends: ['Earliest', 'Latest'], any: 'Anytime', steps: [hourSteps(0), hourSteps(0)], label: hourLabel,
+    name: m => HOUR_NAME(m / 60), of: r => clockMin(hhmm(r.start)),
+    // A start from 10 PM to 4 AM goes over midnight.
+    wraps: true },
+  finish: { title: 'Finish time', tag: 'Finish', ends: ['Earliest', 'Latest'], any: 'Anytime', steps: [hourSteps(FINISH_FROM), hourSteps(FINISH_FROM)], label: hourLabel,
+    name: m => HOUR_NAME(m / 60),
+    of: r => { const m = clockMin(hhmm(r.finish)); return m != null && m < FINISH_FROM ? m + 1440 : m; } },
+  swing: { title: 'Swing', tag: 'Swing', any: 'Any', steps: [swingSteps, [0, ...swingSteps]], label: swingName, name: swingName,
+    of: r => { const m = r.pullout2 && String(r.swingdur || '').match(/(\d+)\s*Hrs?\s+(\d+)\s*Min/i); return m ? m[1] * 60 + Number(m[2]) : 0; } }
+};
+const noRanges = () => Object.fromEntries(Object.keys(RANGES).map(k => [k, [null, null]]));
+STATE.ranges = noRanges();
+const rangeSet = r => r[0] != null || r[1] != null;
+const rangeBad = (k, r) => r[0] != null && r[1] != null && r[0] > r[1] && !RANGES[k].wraps;
 
-function updateModeUI() {
+function matchesDetails(run) {
+  for (const k in RANGES) {
+    const [min, max] = STATE.ranges[k];
+    if (min == null && max == null) continue;
+    const v = RANGES[k].of(run);
+    if (v == null) return false;
+    const over = min == null || v >= min, under = max == null || v <= max;
+    if (min != null && max != null && min > max ? !(over || under) : !(over && under)) return false;
+  }
+  return !STATE.excludeRoutes.size || !getRunRoutes(run).some(r => STATE.excludeRoutes.has(r));
+}
+function searchInUse() {
+  return STATE.activeRoutes.size > 0 || STATE.excludeRoutes.size > 0 || Object.values(STATE.ranges).some(rangeSet);
+}
+function clearSearch() {
+  STATE.ranges = noRanges();
+  STATE.activeRoutes = new Set();
+  STATE.excludeRoutes = new Set();
   normalizeRouteMode();
-  const hasRoutes = STATE.activeRoutes.size > 0;
-
-  const onlyBtn = document.getElementById('btn-only');
-  const on = STATE.routeMode === 'only';
-  const picked = [...STATE.activeRoutes];
-  const list = picked.length <= 3 ? picked.join(', ') : picked.length + ' routes';
-
-  onlyBtn.style.display = hasRoutes ? '' : 'none';
-  onlyBtn.classList.toggle('active', on);
-  onlyBtn.innerHTML = `<span class="tick">${on ? '\u25c9' : '\u25cb'}</span>SELECTED ONLY`;
-  onlyBtn.title = on
-    ? `ON \u2014 showing runs that work nothing but ${list}. Click to also include runs that combine ${list} with other routes.`
-    : `OFF \u2014 showing every run that touches ${list}, including combinations. Click to show runs working ${list} and nothing else.`;
+  renderSearchTags();
+  render();
 }
 
-function toggleRoute(r) {
-  STATE.activeRoutes.has(r) ? STATE.activeRoutes.delete(r) : STATE.activeRoutes.add(r);
-  buildRouteChips();
-  render();
+// The tags above the sorts: what the runs below are narrowed to.
+function renderSearchTags() {
+  const el = document.getElementById('fs-on');
+  const on = searchInUse();
+  const tags = Object.keys(RANGES).filter(k => rangeSet(STATE.ranges[k])).map(k => {
+    const [min, max] = STATE.ranges[k], n = RANGES[k].name;
+    const time = k === 'start' || k === 'finish';
+    const txt = max === 0 && k === 'swing' ? 'No swing'
+      : RANGES[k].tag + ' ' + (min == null ? (time ? 'by ' : 'up to ') + n(max) : max == null ? (time ? n(min) + ' or later' : n(min) + ' or more') : n(min) + ' to ' + n(max));
+    return [k, txt];
+  });
+  const list = set => [...set].map(PaTags.shortRoute).join(', ');
+  if (STATE.activeRoutes.size) tags.push(['fav', (STATE.routeMode === 'only' ? 'Only ' : 'Routes ') + list(STATE.activeRoutes)]);
+  if (STATE.excludeRoutes.size) tags.push(['no', 'Not ' + list(STATE.excludeRoutes)]);
+  el.innerHTML = tags.map(([k, t]) => `<button type="button" class="fs-tag" data-fs-drop="${k}" aria-label="Remove: ${PaTags.esc(t)}"><span>${PaTags.esc(t)}</span><i aria-hidden="true">&times;</i></button>`).join('')
+    + (tags.length > 1 ? '<button type="button" class="fs-tag clear" data-fs-drop="all">Clear all</button>' : '');
+  el.hidden = !on;
+  document.getElementById('fs-open-txt').textContent = on ? 'Change search' : 'Detailed search';
+}
+
+// Favorite and excluded routes are remembered per depot, so they are already
+// picked the next time this screen opens. They only count after Search.
+const FS_KEY = 'paddle2Routes';
+function savedRoutes() { try { return JSON.parse(localStorage.getItem(FS_KEY)) || {}; } catch (_) { return {}; } }
+function saveRoutes(d) {
+  const all = savedRoutes();
+  all[STATE.currentDistrict] = { fav: [...d.fav], no: [...d.no], mode: d.mode };
+  try { localStorage.setItem(FS_KEY, JSON.stringify(all)); } catch (_) {}
+}
+
+let fsDraft = null;
+function newDraft() {
+  const d = { ranges: Object.fromEntries(Object.entries(STATE.ranges).map(([k, v]) => [k, v.slice()])) };
+  const mine = savedRoutes()[STATE.currentDistrict];
+  const use = searchInUse() || !mine
+    ? { fav: STATE.activeRoutes, no: STATE.excludeRoutes, mode: STATE.routeMode } : mine;
+  d.fav = new Set(use.fav); d.no = new Set(use.no); d.mode = use.mode === 'only' ? 'only' : 'any';
+  return d;
+}
+// How many runs the draft would show: the page's own filter, with the draft in place.
+function draftCount() {
+  const keep = [STATE.ranges, STATE.activeRoutes, STATE.excludeRoutes];
+  [STATE.ranges, STATE.activeRoutes, STATE.excludeRoutes] = [fsDraft.ranges, fsDraft.fav, fsDraft.no];
+  const seen = new Set();
+  STATE.runs.forEach(r => { if (passesOtherFilters(r, fsDraft.mode)) seen.add((r.runno || '') + '|' + (r._vers ? r._vi : 0)); });
+  [STATE.ranges, STATE.activeRoutes, STATE.excludeRoutes] = keep;
+  return seen.size;
+}
+function drawSearch() {
+  const esc = PaTags.esc;
+  const pair = (k, box) => {
+    const R = RANGES[k], [lo, hi] = R.ends || ['Min', 'Max'];
+    return `<fieldset class="fs-sec" data-range="${k}" aria-label="${R.title}"><h3>${R.title}</h3>
+      <div class="fs-pair"><label>${lo}${box(k, 0)}</label><label>${hi}${box(k, 1)}</label></div>
+      <p class="fs-err" role="alert" hidden>${R.ends ? 'Earliest is after latest.' : 'Min is higher than max.'}</p></fieldset>`;
+  };
+  const num = (k, i) => `<input type="text" inputmode="decimal" autocomplete="off" maxlength="5" placeholder="No limit" data-k="${k}" data-i="${i}" value="${fsDraft.ranges[k][i] ?? ''}">`;
+  const sel = (k, i) => `<select data-k="${k}" data-i="${i}"><option value="">${RANGES[k].any}</option>`
+    + RANGES[k].steps[i].map(v => `<option value="${v}"${fsDraft.ranges[k][i] === v ? ' selected' : ''}>${RANGES[k].label(v)}</option>`).join('') + '</select>';
+  // The day's routes, plus any picked one that does not run that day.
+  const day = getRoutes(STATE.currentDay);
+  const routes = day.concat([...fsDraft.fav, ...fsDraft.no].filter(r => !day.includes(r)));
+  const chips = kind => '<div class="fs-chips">' + routes.map(r =>
+    `<button type="button" class="fs-chip ${kind}" data-list="${kind}" data-route="${esc(r)}">${esc(PaTags.shortRoute(r))}</button>`).join('') + '</div>';
+  document.getElementById('fs-body').innerHTML = pair('pay', num) + pair('start', sel) + pair('finish', sel) + pair('swing', sel)
+    + `<section class="fs-sec"><h3>Favorite routes <small>show only runs with these</small></h3>${chips('fav')}
+        <label class="fs-only" id="fs-only"><input type="checkbox"${fsDraft.mode === 'only' ? ' checked' : ''}><span>Only these routes, no combinations with others</span></label></section>
+      <section class="fs-sec"><h3>Exclude routes <small>hide runs with these</small></h3>${chips('no')}</section>`;
+  syncSearch();
+}
+function syncSearch() {
+  const box = document.getElementById('fs-body');
+  let bad = false;
+  for (const k in RANGES) {
+    const r = fsDraft.ranges[k], err = rangeBad(k, r);
+    box.querySelector(`[data-range="${k}"] .fs-err`).hidden = !err;
+    bad = bad || err;
+  }
+  box.querySelectorAll('[data-k]').forEach(el => el.classList.toggle('set', fsDraft.ranges[el.dataset.k][el.dataset.i] != null));
+  box.querySelectorAll('[data-route]').forEach(b => b.setAttribute('aria-pressed', fsDraft[b.dataset.list].has(b.dataset.route)));
+  document.getElementById('fs-only').hidden = !fsDraft.fav.size;
+  const go = document.getElementById('fs-go'), n = bad ? 0 : draftCount();
+  go.disabled = bad;
+  go.textContent = bad ? 'Search' : `Search · ${n} run${n === 1 ? '' : 's'}`;
+}
+
+function initDetailedSearch() {
+  const fs = document.getElementById('fs'), box = document.getElementById('fs-body'), opener = document.getElementById('fs-open');
+  let isOpen = false;
+  function hide() {
+    if (!isOpen) return;
+    isOpen = false;
+    fs.classList.remove('on');
+    document.body.classList.remove('pam-lock');
+    opener.focus({ preventScroll: true });
+  }
+  // The phone's back button closes the screen instead of leaving the page.
+  const close = () => { if (history.state && history.state.fs) history.back(); hide(); };
+  window.addEventListener('popstate', hide);
+  opener.addEventListener('click', () => {
+    if (!STATE.runs.length) return;
+    fsDraft = newDraft();
+    document.getElementById('fs-where').textContent =
+      document.getElementById('district-select').selectedOptions[0].text + ' · ' + STATE.currentDay;
+    drawSearch();
+    box.scrollTop = 0;
+    isOpen = true;
+    fs.classList.add('on');
+    document.body.classList.add('pam-lock');
+    history.pushState({ fs: 1 }, '');
+    document.getElementById('fs-x').focus({ preventScroll: true });
+  });
+  document.getElementById('fs-x').addEventListener('click', close);
+  fs.addEventListener('click', e => { if (e.target === fs) close(); });
+  document.addEventListener('keydown', e => {
+    if (!isOpen) return;
+    if (e.key === 'Escape') { close(); return; }
+    if (e.key !== 'Tab') return;
+    // Tab stays inside the screen.
+    const all = [...fs.querySelectorAll('button, input, select')].filter(x => !x.disabled && x.offsetParent);
+    const end = e.shiftKey ? all[0] : all[all.length - 1];
+    if (document.activeElement === end) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0]).focus(); }
+  });
+  box.addEventListener('input', e => {
+    const el = e.target;
+    if (el.closest('.fs-only')) { fsDraft.mode = el.checked ? 'only' : 'any'; syncSearch(); return; }
+    if (!el.dataset.k) return;
+    if (el.tagName === 'INPUT') {
+      const v = el.value.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/^(\d*\.\d*).*$/, '$1');
+      if (v !== el.value) el.value = v;
+    }
+    const n = parseFloat(el.value);
+    fsDraft.ranges[el.dataset.k][el.dataset.i] = Number.isNaN(n) ? null : n;
+    syncSearch();
+  });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-route]');
+    if (!b) return;
+    const mine = fsDraft[b.dataset.list], other = fsDraft[b.dataset.list === 'fav' ? 'no' : 'fav'], r = b.dataset.route;
+    if (mine.has(r)) mine.delete(r); else { mine.add(r); other.delete(r); }
+    syncSearch();
+  });
+  document.getElementById('fs-clear').addEventListener('click', () => {
+    fsDraft = { ranges: noRanges(), fav: new Set(), no: new Set(), mode: 'any' };
+    drawSearch();
+  });
+  document.getElementById('fs-form').addEventListener('submit', e => {
+    e.preventDefault();
+    if (document.getElementById('fs-go').disabled) return;
+    STATE.ranges = fsDraft.ranges;
+    STATE.activeRoutes = fsDraft.fav;
+    STATE.excludeRoutes = fsDraft.no;
+    STATE.routeMode = fsDraft.mode;
+    normalizeRouteMode();
+    saveRoutes(fsDraft);
+    // A number left in the run / block box would hide the results.
+    cancelSearchIdle();
+    document.getElementById('search-num').value = '';
+    searchFinal = false;
+    searchTypeChoice = '';
+    renderSearchTags();
+    render();
+    close();
+    window.scrollTo(0, 0);
+  });
+  document.getElementById('fs-on').addEventListener('click', e => {
+    const b = e.target.closest('[data-fs-drop]');
+    if (!b) return;
+    const k = b.dataset.fsDrop;
+    if (k === 'all') { clearSearch(); return; }
+    if (k === 'fav') STATE.activeRoutes = new Set();
+    else if (k === 'no') STATE.excludeRoutes = new Set();
+    else STATE.ranges[k] = [null, null];
+    normalizeRouteMode();
+    renderSearchTags();
+    render();
+  });
 }
 
 // ---- Run / Block search (one numeric box) ----
@@ -2055,6 +2307,7 @@ function runMatchesSearch(r, q, exact, type) {
 function passesOtherFilters(r, mode) {
   if (r.day !== STATE.currentDay) return false;
   if (!matchesRoutes(r, mode, STATE.activeRoutes)) return false;
+  if (!matchesDetails(r)) return false;
   if (STATE.showOpenOnly && STATE.goneRuns.has(runNoOf(r))) return false;
   return true;
 }
@@ -2083,14 +2336,14 @@ function settleSearch() {
   if (searchFinal !== was) render();
 }
 function onSearchInput(el) {
-  const q = el.value.replace(/\D/g, '').slice(0, 4);
+  const q = el.value.replace(/\D/g, '').slice(0, 9);
   if (el.value !== q) el.value = q;
   cancelSearchIdle();
   searchFinal = false;
   if (!q) searchTypeChoice = '';
   render();                                       // prefix results while typing
   if (!q) return;                                 // cleared: no timer, keyboard stays
-  if (q.length >= 4 || searchIsOnlyRun(q)) { settleSearch(); return; }
+  if (q.length === 4 && STATE.runs.some(r => blocksOf(r).includes(q)) || searchIsOnlyRun(q)) { settleSearch(); return; }
   searchIdleTimer = setTimeout(settleSearch, SEARCH_SETTLE_MS);
 }
 (function () {
@@ -2267,7 +2520,7 @@ function vDaysBadge(run) {
 })();
 
 // A run matching 'only' always matches 'any' too, so the only way the route
-// filter can strand you on an empty screen is with SELECTED ONLY switched on.
+// filter can strand you on an empty screen is with "Only these routes" on.
 // In that case say why and offer a one-tap way back.
 function buildEmptyState() {
   if (STATE.routeMode === 'only' && STATE.activeRoutes.size > 0) {
@@ -2278,20 +2531,21 @@ function buildEmptyState() {
         <p>No runs match your filters</p>
         <div class="empty-hint">Every run on <b>${picked}</b> is paired with another route,
           so nothing works <b>${picked}</b> alone.<br>
-          Turning off <b>SELECTED ONLY</b> would show <b>${wouldShow}</b> run${wouldShow === 1 ? '' : 's'}.</div>
+          Including combinations would show <b>${wouldShow}</b> run${wouldShow === 1 ? '' : 's'}.</div>
         <button class="btn-switch-mode" onclick="setRouteMode('any')">
-          TURN OFF SELECTED ONLY
+          SHOW COMBINATIONS TOO
         </button>
       </div>`;
     }
   }
 
+  const clear = searchInUse() ? '<button type="button" class="btn-switch-mode" onclick="clearSearch()">CLEAR THE SEARCH</button>' : '';
   const q = searchDigits();
   if (q && searchFinal) {
-    const what = q.length === 4 ? 'Block ' + q : 'Run ' + q;
-    return '<div class="empty"><p>No ' + what + ' on ' + STATE.currentDay + '</p></div>';
+    const what = q.length < 4 ? 'Run ' + q : q.length === 4 ? 'Block ' + q : 'run or block ' + q;
+    return '<div class="empty"><p>No ' + what + ' on ' + STATE.currentDay + (clear ? ' in this search' : '') + '</p>' + clear + '</div>';
   }
-  return '<div class="empty"><p>No runs match your filters</p></div>';
+  return '<div class="empty"><p>No runs match your ' + (clear ? 'search' : 'filters') + '</p>' + clear + '</div>';
 }
 
 // One sort of the dropdowns: key ('pay', 'start', ...) and 'asc' / 'desc'.
@@ -2311,19 +2565,9 @@ function compareBy(sk, sd, a, b) {
   return sd === 'asc' ? av - bv : bv - av;
 }
 
-// The second dropdown: every sort of the first one except its own kind (after
-// Pay (Highest) no Pay (Lowest), after Earliest Start no Latest Start). Not
-// after Run: no two runs share a number. The choice made stays while it fits.
-let tieWant = '', tieFor = '';
-function fillTie(sk) {
-  const sel = document.getElementById('tie-sel');
-  sel.hidden = sk === 'run';
-  if (tieFor === sk) return;
-  tieFor = sk;
-  const opts = [...document.getElementById('sort-sel').options].filter(o => o.value.split('-')[0] !== sk);
-  sel.replaceChildren(...opts.map(o => new Option(o.text, o.value)));
-  sel.value = opts.some(o => o.value === tieWant) ? tieWant : sk === 'start' ? 'pay-desc' : 'start-asc';
-}
+// Runs the sort leaves equal go by the earliest start (by the highest pay when
+// the sort itself is by start).
+const tieSort = sk => sk === 'start' ? ['pay', 'desc'] : ['start', 'asc'];
 
 function render() {
   const sort = document.getElementById('sort-sel').value;
@@ -2331,8 +2575,7 @@ function render() {
   let filtered = filterRuns(STATE.routeMode);
 
   const [sk, sd] = sort.split('-');
-  fillTie(sk);
-  const [tk, td] = document.getElementById('tie-sel').value.split('-');
+  const [tk, td] = tieSort(sk);
   filtered.sort((a, b) => compareBy(sk, sd, a, b) || (sk === 'run' ? 0 : compareBy(tk, td, a, b)));
 
   document.getElementById('res-n').textContent = filtered.length;
@@ -2544,6 +2787,7 @@ function clockMin(t) {
   return (Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]);
 }
 
+initDetailedSearch();
 initSeasons();
 </script>
 <script type="module" src="assets/pa-account-ui.js"></script>
