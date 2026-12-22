@@ -10,8 +10,8 @@
 // bus and where it is. Between the two lines: the route's main stops (SEPTA's
 // timepoints, bold on the paddle) at their height, so a bus's place on the
 // street can be read off the line. The floating round button changes what
-// every tag shows next to its #: block, bus number, departure time, on time /
-// late, then block again; it is labelled with what a tap brings next.
+// every tag shows next to its #: block, bus number, departure time, OTP (on
+// time / late), then block again; it is labelled with what a tap brings next.
 //
 // Both lines share ONE ruler, so the same street sits at the same height in
 // both columns: west / north at the top, east / south at the bottom.
@@ -225,7 +225,7 @@ function majorStops(ruler, H) {
 
 // ── What the tags show ───────────────────────────────────────
 // In the button's order; the label is what the button says when a tap shows it.
-export const SHOWS = [['blk', 'Block #'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'On time']];
+export const SHOWS = [['blk', 'Block #'], ['bus', 'Bus #'], ['dep', 'Departs'], ['late', 'OTP']];
 // One floating button for the page: stays on screen while the lines scroll,
 // and can be dragged anywhere (kept on this phone, as a share of the free
 // area so it fits any screen). A tap calls onPick with the next choice.
@@ -279,8 +279,8 @@ export function showButton(visible, show, onPick) {
   if (!visible) return;
   const [k, label] = SHOWS[(SHOWS.findIndex(x => x[0] === show) + 1) % SHOWS.length];
   btn.dataset.next = k;
-  btn.setAttribute('aria-label', 'Show ' + label + ' on every bus');
-  btn.innerHTML = label.replace(' ', '<br>');
+  btn.setAttribute('aria-label', 'Show ' + (k === 'late' ? 'on-time performance' : label) + ' on every bus');
+  btn.textContent = label;
   placeBtn();
 }
 function valueHtml(it, show) {

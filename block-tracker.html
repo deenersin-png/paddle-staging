@@ -118,6 +118,11 @@ body{min-height:100%;background:var(--bg);font-family:'Inter',-apple-system,syst
 .route-bar.one .rb-right{flex-direction:row-reverse;align-items:center;gap:6px;flex-shrink:0}
 .route-bar.one .refresh-tag{min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
 .route-bar.one:not(.find) .rb-route{display:none}
+.rb-refresh{display:none}
+.route-bar.one .rb-refresh{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:-2px 0;padding:0;border:1px solid var(--border-light);border-radius:50%;background:var(--card);color:var(--accent);font:inherit;font-size:14px;font-weight:700;line-height:1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* A finger-size tap area around the small icon. */
+.rb-refresh::after{content:"";position:absolute;inset:-9px}
+.rb-refresh.spinning{animation:spin .8s linear infinite;pointer-events:none}
 
 /* VIEWS (one at a time: a direction, All Trips or Detours) */
 .view-wrap{overflow:hidden}
@@ -406,6 +411,7 @@ a.run-chip:active{opacity:.7}
   </div>
   <div class="rb-right">
     <span id="refreshTag" class="refresh-tag">—</span>
+    <button type="button" id="rbRefresh" class="rb-refresh" aria-label="Refresh now">&#8635;</button>
     <span class="rb-status"><span id="statusDot" class="live-dot idle"></span><span id="statusText" class="status-text">IDLE</span></span>
   </div>
 </div>
@@ -3050,6 +3056,7 @@ function drawView(anim) {
 }
 
 function renderBottomBar() {
+  document.getElementById('rbRefresh').classList.toggle('spinning', refreshing);
   const bar = document.getElementById('bottomBar');
   const on = !!state.route;
   bar.classList.toggle('hidden', !on);
@@ -4604,6 +4611,7 @@ function manageLayoverTimers() {
     }
   });
 
+  document.getElementById('rbRefresh').addEventListener('click', () => refreshNow());
   document.getElementById('bottomBar').addEventListener('click', e => {
     if (e.target.closest('[data-refresh]')) { refreshNow(); return; }
     // All Trips: EB/SB only · Both · WB/NB only.
