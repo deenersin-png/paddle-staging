@@ -2010,11 +2010,11 @@ const hourLabel = m => m % 1440 === 0 ? '12 AM (midnight)' : HOUR_NAME(m / 60) +
 const swingSteps = Array.from({ length: 12 }, (_, i) => (i + 1) * 30);
 const RANGES = {
   pay: { title: 'Pay hours', tag: 'Pay', name: v => v + ' hr', of: r => parseFloat(r.pay) || 0 },
-  start: { title: 'Start time', tag: 'Start', any: 'Anytime', steps: [hourSteps(0), hourSteps(0)], label: hourLabel,
+  start: { title: 'Start time', tag: 'Start', ends: ['Earliest', 'Latest'], any: 'Anytime', steps: [hourSteps(0), hourSteps(0)], label: hourLabel,
     name: m => HOUR_NAME(m / 60), of: r => clockMin(hhmm(r.start)),
     // A start from 10 PM to 4 AM goes over midnight.
     wraps: true },
-  finish: { title: 'Finish time', tag: 'Finish', any: 'Anytime', steps: [hourSteps(FINISH_FROM), hourSteps(FINISH_FROM)], label: hourLabel,
+  finish: { title: 'Finish time', tag: 'Finish', ends: ['Earliest', 'Latest'], any: 'Anytime', steps: [hourSteps(FINISH_FROM), hourSteps(FINISH_FROM)], label: hourLabel,
     name: m => HOUR_NAME(m / 60),
     of: r => { const m = clockMin(hhmm(r.finish)); return m != null && m < FINISH_FROM ? m + 1440 : m; } },
   swing: { title: 'Swing', tag: 'Swing', any: 'Any', steps: [swingSteps, [0, ...swingSteps]], label: swingName, name: swingName,
@@ -2099,10 +2099,10 @@ function draftCount() {
 function drawSearch() {
   const esc = PaTags.esc;
   const pair = (k, box) => {
-    const R = RANGES[k];
+    const R = RANGES[k], [lo, hi] = R.ends || ['Min', 'Max'];
     return `<fieldset class="fs-sec" data-range="${k}" aria-label="${R.title}"><h3>${R.title}</h3>
-      <div class="fs-pair"><label>Min${box(k, 0)}</label><label>Max${box(k, 1)}</label></div>
-      <p class="fs-err" role="alert" hidden>Min is higher than max.</p></fieldset>`;
+      <div class="fs-pair"><label>${lo}${box(k, 0)}</label><label>${hi}${box(k, 1)}</label></div>
+      <p class="fs-err" role="alert" hidden>${R.ends ? 'Earliest is after latest.' : 'Min is higher than max.'}</p></fieldset>`;
   };
   const num = (k, i) => `<input type="text" inputmode="decimal" autocomplete="off" maxlength="5" placeholder="No limit" data-k="${k}" data-i="${i}" value="${fsDraft.ranges[k][i] ?? ''}">`;
   const sel = (k, i) => `<select data-k="${k}" data-i="${i}"><option value="">${RANGES[k].any}</option>`
