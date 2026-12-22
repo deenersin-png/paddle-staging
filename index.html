@@ -881,7 +881,7 @@ html,body{max-width:100%;overflow-x:clip}
     min-width: 0;
   }
 
-  /* Pay sort + its same-pay tiebreaker share one line */
+  /* The two sorts share one line */
   .sort-sel:has(+ #tie-sel:not([hidden])),
   #tie-sel {
     flex: 1 1 0;
@@ -1234,19 +1234,8 @@ header { flex-wrap: wrap !important; }
       <option value="lay-desc">Most Layover</option>
       <option value="rat-desc">Highest Layover % of Service</option>
     </select>
-    <!-- Tiebreaker for runs with the same pay; shown only with a Pay sort. -->
-    <select class="sort-sel" id="tie-sel" aria-label="Same pay, then by" onchange="render()" hidden>
-      <option value="start-asc">Earliest Start</option>
-      <option value="start-desc">Latest Start</option>
-      <option value="finish-asc">Earliest Finish</option>
-      <option value="finish-desc">Latest Finish</option>
-      <option value="swing-desc">Swing (Longest)</option>
-      <option value="ppm-desc">Highest Pay per Mile</option>
-      <option value="ppm-asc">Lowest Pay per Mile</option>
-      <option value="drv-asc">Less Driving</option>
-      <option value="lay-desc">Most Layover</option>
-      <option value="rat-desc">Highest Layover % of Service</option>
-    </select>
+    <!-- Second sort: orders the runs the first sort leaves equal (fillTie). -->
+    <select class="sort-sel" id="tie-sel" aria-label="Then by" onchange="tieWant = this.value; render()" hidden></select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
 
@@ -2322,17 +2311,29 @@ function compareBy(sk, sd, a, b) {
   return sd === 'asc' ? av - bv : bv - av;
 }
 
+// The second dropdown: every sort of the first one except its own kind (after
+// Pay (Highest) no Pay (Lowest), after Earliest Start no Latest Start). Not
+// after Run: no two runs share a number. The choice made stays while it fits.
+let tieWant = '', tieFor = '';
+function fillTie(sk) {
+  const sel = document.getElementById('tie-sel');
+  sel.hidden = sk === 'run';
+  if (tieFor === sk) return;
+  tieFor = sk;
+  const opts = [...document.getElementById('sort-sel').options].filter(o => o.value.split('-')[0] !== sk);
+  sel.replaceChildren(...opts.map(o => new Option(o.text, o.value)));
+  sel.value = opts.some(o => o.value === tieWant) ? tieWant : sk === 'start' ? 'pay-desc' : 'start-asc';
+}
+
 function render() {
   const sort = document.getElementById('sort-sel').value;
   renderTypeRow(searchDigits() ? searchTypes(STATE.routeMode) : null);
   let filtered = filterRuns(STATE.routeMode);
 
   const [sk, sd] = sort.split('-');
-  // Pay sorts: runs with the same pay go by the second dropdown's sort.
-  const tieSel = document.getElementById('tie-sel');
-  tieSel.hidden = sk !== 'pay';
-  const [tk, td] = tieSel.value.split('-');
-  filtered.sort((a, b) => compareBy(sk, sd, a, b) || (sk === 'pay' ? compareBy(tk, td, a, b) : 0));
+  fillTie(sk);
+  const [tk, td] = document.getElementById('tie-sel').value.split('-');
+  filtered.sort((a, b) => compareBy(sk, sd, a, b) || (sk === 'run' ? 0 : compareBy(tk, td, a, b)));
 
   document.getElementById('res-n').textContent = filtered.length;
   const grid = document.getElementById('grid');
