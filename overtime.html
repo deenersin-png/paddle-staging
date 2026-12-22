@@ -26,22 +26,14 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .ot-select{width:100%;appearance:none;-webkit-appearance:none;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;
   font:inherit;font-size:17px;font-weight:700;padding:10px 36px 9px 12px;box-shadow:0 2px 6px rgba(8,18,43,.25)}
 .ot-arrow{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#c8102e;pointer-events:none;font-size:14px}
-/* Route + sort + count, under the band. */
-.ot-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid #d5dce8}
-.ot-tools select{appearance:none;-webkit-appearance:none;background:#f2f5fa url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%230b4ea2'/%3E%3C/svg%3E") no-repeat right 10px center;
-  border:1px solid #c9d3e3;border-radius:8px;font:inherit;font-size:15px;font-weight:700;color:#0b4ea2;padding:8px 28px 8px 10px;min-width:0}
-#otSort{flex:1 1 150px}
-/* The two sorts share one line. */
-#otSort:has(+ #otTie:not([hidden])),#otTie{flex:1 1 0}
-#otTie[hidden]{display:none}
-@media (max-width:420px){.ot-tools select{font-size:14px;padding:9px 20px 9px 8px;background-position:right 6px center}}
-/* Route chips (Paddles look, pa-theme .fchip): tap one or more, the runs on any of them. */
-.ot-routes{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px}
-.ot-routes[hidden]{display:none}
-.ot-routes .fchip{font-family:'IBM Plex Mono',monospace;font-size:14px;font-weight:700;padding:7px 12px;border-radius:4px;border:1px solid #c9d3e3;background:#f2f5fa;color:#0b4ea2;cursor:pointer;white-space:nowrap}
-.ot-routes .fchip .cnt{font-size:11px;font-weight:600;opacity:.65;margin-left:5px}
-.ot-routes .fchip.all{font-family:inherit;letter-spacing:.03em}
-.ot-count{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;color:#56627a;white-space:nowrap}
+/* Depot + run / block box on one line, like Paddles (the box: pa-run-search.css). */
+.ot-top{display:flex;gap:8px}
+.ot-select-wrap{flex:1 1 0;min-width:0}
+.ot-select{min-height:46px;text-overflow:ellipsis}
+@media (max-width:380px){.ot-select{font-size:16px;padding-left:10px;padding-right:28px}}
+/* Detailed search + sort + count, under the band. */
+.ot-tools{display:flex;flex-direction:column;gap:10px;padding:14px;background:#fff;border-bottom:1px solid #d5dce8}
+.ot-tools[hidden]{display:none}
 
 /* One holiday date: its header, then the runs. */
 .ot-day{padding:14px 12px 4px}
@@ -97,8 +89,10 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 </style>
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
+<link rel="stylesheet" href="assets/pa-run-search.css">
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
+<script src="assets/pa-run-search.js"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-overtime.js"></script>
 </head>
@@ -106,17 +100,33 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 
 <div class="ot-head">
   <h1 class="ot-title">Holiday Overtime</h1>
-  <div class="ot-select-wrap">
-    <select id="otDepot" class="ot-select" aria-label="Depot" autocomplete="off"><option value="">Loading depots…</option></select>
-    <span class="ot-arrow">▾</span>
+  <div class="ot-top">
+    <div class="ot-select-wrap">
+      <select id="otDepot" class="ot-select" aria-label="Depot" autocomplete="off"><option value="">Loading depots…</option></select>
+      <span class="ot-arrow">▾</span>
+    </div>
+    <div class="hd-num">
+      <!-- One box for both: runs are 1-3 digits, blocks 4 (assets/pa-run-search.js). -->
+      <input type="text" id="search-num" data-pa-clear placeholder="Run/Block" maxlength="9"
+             inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
+             aria-label="Find a run (1-3 digits) or block (4 digits)">
+    </div>
   </div>
+  <div id="type-row" class="pa-types" role="group" aria-label="Result type" hidden></div>
 </div>
 
-<div class="ot-tools">
-  <div id="otRoutes" class="ot-routes" role="group" aria-label="Routes" hidden></div>
-  <select id="otSort" aria-label="Sort" autocomplete="off"><option value="run-asc">Run</option></select>
-  <select id="otTie" aria-label="Then by" autocomplete="off" hidden></select>
-  <span id="otCount" class="ot-count"></span>
+<!-- The same search as Paddles (assets/pa-run-search.js). -->
+<div class="ot-tools" id="otTools" hidden>
+  <div class="fs-row">
+    <button type="button" class="fs-open" id="fs-open" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.4-4.4"/></svg>
+      <span id="fs-open-txt">Detailed search</span>
+    </button>
+    <select id="otSort" class="sort-sel" aria-label="Sort" autocomplete="off"><option value="run-asc">Run</option></select>
+    <span id="otCount" class="result-line"></span>
+  </div>
+  <!-- The search in use, one tag per condition; tap one to drop it. -->
+  <div class="fs-on" id="fs-on" hidden></div>
 </div>
 
 <div id="otNote"></div>
@@ -142,7 +152,7 @@ import {
   loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock
 } from './assets/pa-schedule.js';
 import { loadMiles } from './assets/pa-miles.js';
-import { paddleCardHtml, compareRuns, SORTS, tieSorts, defaultTie } from './assets/pa-paddle-card.js';
+import { paddleCardHtml, compareRuns, SORTS, defaultTie } from './assets/pa-paddle-card.js';
 
 const H = window.PaHoliday, OT = window.PaOvertime;
 const PREVIEW = OT.preview();
@@ -160,8 +170,6 @@ const visible = data => data.entries.filter(e => PREVIEW || OT.published(e.holid
 
 // ---- state ------------------------------------------------------------------------
 let seasons = [], curDistricts = [], hdata = { days: {}, ov: {} }, entries = [];
-// Route chips: the routes picked (none = all), remembered.
-const routeSel = new Set(lsGet('ot_routes').split(',').filter(Boolean));
 let showPast = false;
 let loadSeq = 0;
 let items = [];
@@ -231,7 +239,8 @@ async function build() {
       const prow = row ? { ...row, day: dayLabel(dayType) } : null;
       const link = links.get(dayLabel(dayType) + '-' + e.runNo);
       const url = link ? ((window.innerWidth <= 768 ? link.moblink || link.pclink : link.pclink || link.moblink) || '') : '';
-      out.push({ e, run, row, prow, miles, url, dayType, info, dist, season, pos: csvPos.has(e.runNo) ? csvPos.get(e.runNo) : 1e9 });
+      // run (runno only when it is not on the paddles) = what the search looks at.
+      out.push({ e, run, row, prow, srow: prow || { runno: e.runNo }, miles, url, dayType, info, dist, season, pos: csvPos.has(e.runNo) ? csvPos.get(e.runNo) : 1e9 });
     });
   }));
   if (my !== loadSeq) return;
@@ -239,25 +248,8 @@ async function build() {
   render();
 }
 
-const routesOf = x => x.run ? [...new Set(x.run.pieces.flatMap(p => PaTags.labelRoutes(p.routeLabel).map(PaTags.shortRoute)))] : [];
 // The cards that can show (upcoming, unless past dates are open).
 const shownItems = () => items.filter(x => showPast || x.e.iso >= today());
-function fillRoutes() {
-  const rank = r => { const n = parseInt(r, 10); return isNaN(n) ? [1, 0, r] : [0, n, r]; };
-  const list = shownItems();
-  const routes = [...new Set(list.flatMap(routesOf))]
-    .sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || String(x[2]).localeCompare(String(y[2])); });
-  for (const r of [...routeSel]) if (!routes.includes(r)) routeSel.delete(r);
-  const box = $('otRoutes');
-  box.hidden = routes.length < 2;
-  const html = (routeSel.size ? '<button type="button" class="fchip all" data-ot-route="">ALL ROUTES</button>' : '')
-    + routes.map(r => {
-      const n = list.filter(x => routesOf(x).includes(r)).length;
-      return '<button type="button" class="fchip' + (routeSel.has(r) ? ' active' : '') + '" data-ot-route="' + esc(r) + '" aria-pressed="' + routeSel.has(r) + '" title="Route ' + esc(r) + ': ' + n + ' run' + (n === 1 ? '' : 's') + '">'
-        + esc(r) + '<span class="cnt">' + n + '</span></button>';
-    }).join('');
-  if (box.innerHTML !== html) box.innerHTML = html;
-}
 
 // The list is redrawn only when something on it changed, at the same scroll
 // spot: the page refreshes its data every few minutes, and redrawing every
@@ -271,18 +263,34 @@ function putList(html) {
   PaTags.resolveBlockTags(box);
 }
 
-// ---- filters + sort ------------------------------------------------------------------
-function matches(x) {
-  if (routeSel.size && !routesOf(x).some(r => routeSel.has(r))) return false;
-  return true;
-}
+// ---- search + sort: the same as Paddles (assets/pa-run-search.js) ----------------------
+const SEARCH = PaRunSearch.create({
+  ready: () => shownItems().length > 0,
+  where: () => $('otDepot').value + ' · Holiday overtime',
+  routes: () => shownItems().map(x => x.srow),
+  count: f => shownItems().filter(x => passes(x, f)).length,
+  // Its own favorites: the overtime list has only a few of the depot's routes.
+  saveKey: () => 'overtime ' + $('otDepot').value,
+  // A number left in the run / block box would hide the results.
+  searched: () => NUMBER.clear(),
+  change: () => render()
+});
+// A run posted for two holidays is two cards, so each counts.
+const NUMBER = PaRunSearch.numberBox({
+  pool: () => shownItems().filter(x => passes(x, SEARCH.filter)).map(x => x.srow),
+  key: run => run,
+  change: () => render()
+});
+// A run that is not on the paddles has no pay, times or routes to go by: it
+// shows only while nothing is filtered.
+const passes = (x, f) => x.prow ? SEARCH.matches(x.prow, f) : !SEARCH.inUse(f);
 // Paddles' sort (same choices and order as index.html: a tie keeps the paddle
 // file's order); runs not on the paddles last.
 function sorter(group) {
   const x0 = group.find(x => x.miles);
   const miles = x0 ? x0.miles : null;
   const cmp = compareRuns($('otSort').value, miles);
-  const tie = $('otTie').value ? compareRuns($('otTie').value, miles) : () => 0;
+  const tie = compareRuns(defaultTie($('otSort').value), miles);
   return (a, b) => {
     if (!a.prow || !b.prow) return !a.prow && b.prow ? 1 : a.prow && !b.prow ? -1 : (+a.e.runNo) - (+b.e.runNo);
     return cmp(a.prow, b.prow) || tie(a.prow, b.prow) || a.pos - b.pos;
@@ -337,7 +345,8 @@ function runCard(x) {
 }
 
 function render() {
-  fillRoutes();
+  $('otTools').hidden = !shownItems().length;
+  NUMBER.drawTypes();
   const t = today(), label = $('otDepot').value;
   const note = (PREVIEW ? '<div class="ot-note"><b>PREVIEW:</b> unpublished holidays show too. Workers only see a holiday while Online is YES and the pick time has not passed.</div>' : '') + (sheetStale ? '<div class="ot-note">No connection: showing the list saved ' + esc(new Date(sheetSavedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '.</div>' : '');
   if ($('otNote').innerHTML !== note) $('otNote').innerHTML = note;
@@ -345,9 +354,10 @@ function render() {
     putList('<div class="ot-msg"><b>No holiday overtime open right now.</b><br>When the runs for a holiday are posted, they show up here until the pick date.</div>');
     $('otCount').textContent = ''; return;
   }
-  const base = items.filter(x => showPast || x.e.iso >= t);
-  const list = base.filter(matches);
-  $('otCount').textContent = list.length + (list.length === 1 ? ' run' : ' runs');
+  const base = shownItems(), isNumber = NUMBER.matcher();
+  const show = f => base.filter(x => passes(x, f) && isNumber(x.srow));
+  const list = show(SEARCH.filter);
+  $('otCount').textContent = list.length;
   const past = items.filter(x => x.e.iso < t).length;
   const pastBtn = past && !showPast ? '<button type="button" class="ot-past" id="otPastBtn">Show past dates (' + past + ' runs)</button>' : '';
   if (!items.length) {
@@ -355,9 +365,9 @@ function render() {
     return;
   }
   if (!list.length) {
-    let why = 'No runs match your filters.';
-    if (!base.length) why = '<b>Check at the dispatcher window.</b>';
-    putList('<div class="ot-msg">' + why + '</div>' + pastBtn);
+    const f = SEARCH.filter, combos = f.mode === 'only' ? show({ ...f, mode: 'any' }).length : 0;
+    putList((base.length ? SEARCH.emptyHtml(NUMBER.notFound(), 'on this overtime list', combos)
+      : '<div class="ot-msg"><b>Check at the dispatcher window.</b></div>') + pastBtn);
     return;
   }
   const box = document.createElement('div');
@@ -381,29 +391,13 @@ function render() {
 
 // ---- controls ---------------------------------------------------------------------------
 $('otList').addEventListener('click', e => { if (e.target.id === 'otPastBtn') { showPast = true; render(); } });
-$('otRoutes').addEventListener('click', e => {
-  const b = e.target.closest('[data-ot-route]');
-  if (!b) return;
-  const r = b.dataset.otRoute;
-  if (!r) routeSel.clear();
-  else if (routeSel.has(r)) routeSel.delete(r); else routeSel.add(r);
-  lsSet('ot_routes', [...routeSel].join(','));
-  render();
-});
-// The second sort: the saved choice while it fits the first one.
-function showTie() {
-  const sort = $('otSort').value, opts = tieSorts(sort), want = lsGet('ot_tie');
-  $('otTie').innerHTML = opts.map(([v, t]) => '<option value="' + v + '">' + esc(t) + '</option>').join('');
-  $('otTie').hidden = !opts.length;
-  if (opts.length) $('otTie').value = opts.some(([v]) => v === want) ? want : defaultTie(sort);
-}
-$('otSort').addEventListener('change', () => { lsSet('ot_sort', $('otSort').value); showTie(); render(); });
-$('otTie').addEventListener('change', () => { lsSet('ot_tie', $('otTie').value); render(); });
+$('otSort').addEventListener('change', () => { lsSet('ot_sort', $('otSort').value); render(); });
 // The depot is app-wide: bt_depot (label), like Paddles / Live / Pull Outs.
-$('otDepot').addEventListener('change', () => { lsSet('bt_depot', $('otDepot').value); build(); });
+function changeDepot() { SEARCH.dropRoutes(); fillDepots(); build(); }
+$('otDepot').addEventListener('change', () => { lsSet('bt_depot', $('otDepot').value); changeDepot(); });
 window.addEventListener('storage', e => {
   if (e.key !== 'bt_depot' || !e.newValue || e.newValue === $('otDepot').value) return;
-  if ([...$('otDepot').options].some(o => o.value === e.newValue)) { $('otDepot').value = e.newValue; build(); }
+  if ([...$('otDepot').options].some(o => o.value === e.newValue)) { $('otDepot').value = e.newValue; changeDepot(); }
 });
 
 // A new list on the sheet: every 5 minutes while open, and on coming back to the page.
@@ -428,22 +422,23 @@ setInterval(() => {
   if (!PREVIEW && items.some(x => !OT.published(x.e.holiday))) refresh(); else render();
 }, 60000);
 
-// Depot dropdown: every depot of the pick; the ones with upcoming overtime say how many runs.
-function fillDepots() {
-  const sel = $('otDepot'), cur = sel.value, t = today();
+// Depot dropdown: every depot of the pick; the ones with upcoming overtime say
+// how many runs. The chosen one is its name only, so it fits next to the run box.
+function fillDepots(want) {
+  const sel = $('otDepot'), names = curDistricts.map(d => d.label || d.name), t = today();
+  const cur = names.find(l => l === (want || sel.value)) || names[0];
   sel.innerHTML = curDistricts.map(d => {
     const label = d.label || d.name;
     const n = entries.filter(e => e.iso >= t && depotMatches(e.depot, label)).length;
-    return '<option value="' + esc(label) + '">' + esc(label) + (n ? ' · ' + n + (n === 1 ? ' run' : ' runs') : ' · Check at the dispatcher window') + '</option>';
+    return '<option value="' + esc(label) + '">' + esc(label) + (label === cur ? '' : n ? ' · ' + n + (n === 1 ? ' run' : ' runs') : ' · Check at the dispatcher window') + '</option>';
   }).join('');
-  if (cur && curDistricts.some(d => (d.label || d.name) === cur)) sel.value = cur;
+  if (cur) sel.value = cur;
 }
 
 (async function init() {
   $('otSort').innerHTML = SORTS.map(([v, t]) => '<option value="' + v + '">' + esc(t) + '</option>').join('');
   const s = lsGet('ot_sort');
   if (s && [...$('otSort').options].some(o => o.value === s)) $('otSort').value = s;
-  showTie();
   try {
     let data;
     [seasons, hdata, data] = await Promise.all([loadSeasons(), H.load(), OT.load()]);
@@ -452,9 +447,7 @@ function fillDepots() {
     // Depots of today's pick (the list's dates use their own pick's paddles).
     const season = seasonFor(seasons, today());
     curDistricts = season ? await loadManifest(season) : [];
-    fillDepots();
-    const saved = lsGet('bt_depot');
-    if (curDistricts.some(d => (d.label || d.name) === saved)) $('otDepot').value = saved;
+    fillDepots(lsGet('bt_depot'));
     await build();
     if (location.hash) { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); }
   } catch (e) {

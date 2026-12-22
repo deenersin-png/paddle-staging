@@ -9,7 +9,7 @@
 //       run = a paddle CSV row (runno, r1, b1, pot1 ...) with .day set
 //       ('Weekday' / 'Saturday' / 'Sunday'); miles = data/<depot>/miles.json
 //   SORTS                                       [[value, label]] for the dropdown
-//   tieSorts(sortValue), defaultTie(sortValue)  the second dropdown's choices
+//   defaultTie(sortValue)                       the sort for runs the first one leaves equal
 //   compareRuns(sortValue, miles)               (a, b) => n, Paddles' order
 // ==========================================================================
 
@@ -30,12 +30,9 @@ export const SORTS = [
   ['lay-desc', 'Most Layover'],
   ['rat-desc', 'Highest Layover % of Service'],
 ];
-// The second dropdown's choices after a first sort: every sort except its own
-// kind (after Pay (Highest) no Pay (Lowest)). None after Run: no two runs
-// share a number. Same rule as fillTie() in index.html.
-const kindOf = v => String(v).split('-')[0];
-export const tieSorts = sort => kindOf(sort) === 'run' ? [] : SORTS.filter(([v]) => kindOf(v) !== kindOf(sort));
-export const defaultTie = sort => kindOf(sort) === 'start' ? 'pay-desc' : 'start-asc';
+// Runs a sort leaves equal go by the earliest start (by the highest pay when
+// the sort itself is by start). Same rule as tieSort() in index.html.
+export const defaultTie = sort => String(sort).startsWith('start') ? 'pay-desc' : 'start-asc';
 
 // "2026-09-01 11:54 PM" -> Date (night runs that start the evening before sort first).
 function parseFullDateTime(s) {
