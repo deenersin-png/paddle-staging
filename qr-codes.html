@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Passenger QR Codes</title>
-<!-- Driver's side of the passenger page (ride.html): pick a day and one or
-     more routes, then a block, and get a QR code to show, download or print; Print all puts the picked
-     routes' codes together, 12 on a page. The code opens
+<!-- Driver's side of the passenger page (ride.html): pick a day and a
+     route, then a block, and get a QR code to show, download or print; Print all prints the
+     route's codes, 12 on a page. The code opens
      ride.html?b=<block> next to this page, so a code made on the staging site
      opens the staging site. ?block=9118 opens that block's code. -->
 <script src="analytics.js"></script>
@@ -28,9 +28,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .q-days{display:flex;gap:8px;max-width:640px;margin:0 auto 10px}
 .q-days button{flex:1;min-height:44px;border:1.5px solid #fff;border-radius:22px;background:transparent;color:#fff;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
 .q-days button[aria-pressed="true"]{background:#fff;color:#0b4ea2}
-.q-routes{display:flex;flex-wrap:wrap;gap:8px;max-width:640px;margin:10px auto 0} .q-routes:empty{display:none}
-.q-routes button{min-height:44px;padding:0 12px;border:0;border-radius:22px;background:#ffffff;color:#0b4ea2;font:inherit;font-size:16px;font-weight:700;cursor:pointer} .q-routes i{font-style:normal;color:#c8102e;margin-left:6px}
-.q-days button:focus-visible,.q-routes button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
+.q-days button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
 .q-g{margin:18px 0 8px;font-size:17px}
 .q-all{width:100%;margin-bottom:4px}
 .q-wrap{max-width:640px;margin:0 auto;padding:16px}
@@ -70,14 +68,13 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
   <h1>Passenger QR Codes</h1>
   <div class="q-days" id="days" role="group" aria-label="Day"></div>
   <div class="q-pick">
-    <label>Add a route<select id="route"><option value="">Loading…</option></select></label>
+    <label>Route<select id="route"><option value="">Loading…</option></select></label>
     <label>Or block number<input id="block" inputmode="numeric" autocomplete="off" maxlength="8"></label>
   </div>
-  <div class="q-routes" id="routes" role="group" aria-label="Picked routes, tap to remove"></div>
 </div>
 <div class="q-wrap">
   <div id="card"></div>
-  <p class="q-lead">Pick your day, your route and your block. Add more routes to print them together. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
+  <p class="q-lead">Pick your day, your route and your block. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
   <div id="list"><p class="q-msg">Loading blocks…</p></div>
 </div>
 <div id="print"></div>
@@ -90,9 +87,9 @@ const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { r
 const TITLE = 'Need a connection?', LINE = 'Scan to see this bus live and which buses you can catch', FINE = 'Free, no sign-in. Unofficial, not affiliated with SEPTA.';
 const linkOf = b => new URL('ride.html?b=' + encodeURIComponent(b), location.href).href;
 const DAYS = [['weekday', 'Weekday'], ['saturday', 'Saturday'], ['sunday', 'Sunday']], PER_PAGE = 12;
-let names = {}, list = [], picked = '', day = 'weekday', routes = [], drawNo = 0;   // list: [{ b, route }] on screen
+let names = {}, list = [], picked = '', day = 'weekday', drawNo = 0;   // list: [{ b, route }] on screen
 
-// A block can run more than one route: named by the one it is listed under.
+// A block can run more than one route: named by the one picked on top.
 const routeOf = b => (list.find(x => x.b === b) || names[b] || {}).route;
 const signHtml = (b, route = routeOf(b)) => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
   '<div class="blk">Block ' + esc(b) + (route ? ' · Route ' + esc(route) : '') + '</div><div class="fine">' + FINE + '</div></div>';
@@ -139,49 +136,34 @@ function print(items, many) {
   window.print();
 }
 
-// The picked routes' blocks on the picked day, one group per route.
+// The route's blocks on the picked day.
 async function show() {
-  const no = ++drawNo;
+  const no = ++drawNo, route = $('route').value, label = DAYS.find(d => d[0] === day)[1];
   $('days').innerHTML = DAYS.map(([k, l]) => '<button type="button" data-day="' + k + '" aria-pressed="' + (k === day) + '">' + l + '</button>').join('');
-  $('routes').innerHTML = routes.map(r => '<button type="button" data-drop="' + esc(r) + '" aria-label="Remove route ' + esc(r) + '">Route ' + esc(r) + '<i>✕</i></button>').join('');
-  try { localStorage.setItem('qr_routes', JSON.stringify(routes)); } catch (_) {}
-  if (!routes.length) { list = []; $('list').innerHTML = '<p class="q-msg">Add a route to see its blocks.</p>'; return; }
+  try { localStorage.setItem('qr_route', route); } catch (_) {}
   if (!list.length) $('list').innerHTML = '<p class="q-msg">Loading blocks…</p>';
-  const files = await Promise.all(routes.map(r => loadRoute(r).catch(() => null)));
+  const file = await loadRoute(route).catch(() => null);
   if (no !== drawNo) return;                                     // something else was picked meanwhile
-  const seen = new Set(), label = DAYS.find(d => d[0] === day)[1];
-  let h = '';
   list = [];
-  routes.forEach((route, i) => {
-    h += '<h2 class="q-g">Route ' + esc(route) + '</h2>';
-    if (!files[i]) { h += '<p class="q-msg">Could not load this route. Check your connection and reload the page.</p>'; return; }
-    const bs = [...new Set((files[i][day] || []).map(t => String(t.block_id || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-    for (const b of bs) {
-      if (!names[b]) names[b] = { route };
-      if (!seen.has(b)) { seen.add(b); list.push({ b, route }); }   // a block on two picked routes prints once
-    }
-    h += bs.length ? '<div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>'
-      : '<p class="q-msg">No ' + label + ' blocks.</p>';
-  });
-  const pages = Math.ceil(list.length / PER_PAGE);
-  $('list').innerHTML = (list.length ? '<button type="button" class="q-btn q-all" data-do="all">Print all ' + list.length + ' ' + label + ' codes (' + pages + (pages > 1 ? ' pages' : ' page') + ')</button>' : '') + h;
+  if (!file) { $('list').innerHTML = '<p class="q-msg">Could not load route ' + esc(route) + '. Check your connection and reload the page.</p>'; return; }
+  const bs = [...new Set((file[day] || []).map(t => String(t.block_id || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  for (const b of bs) { if (!names[b]) names[b] = { route }; list.push({ b, route }); }
+  const pages = Math.ceil(bs.length / PER_PAGE);
+  $('list').innerHTML = !bs.length ? '<p class="q-msg">No ' + label + ' blocks on route ' + esc(route) + '.</p>' :
+    '<button type="button" class="q-btn q-all" data-do="all">Print all ' + bs.length + ' ' + label + ' codes (' + pages + (pages > 1 ? ' pages' : ' page') + ')</button>' +
+    '<h2 class="q-g">Route ' + esc(route) + '</h2><div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>';
 }
 
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]'), d = e.target.closest('[data-day]'), x = e.target.closest('[data-drop]');
+  const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]'), d = e.target.closest('[data-day]');
   if (b) { $('block').value = ''; pick(b.dataset.b, true); }
   if (d) { day = d.dataset.day; show(); document.querySelector('[data-day="' + day + '"]').focus(); }
-  if (x) { routes = routes.filter(r => r !== x.dataset.drop); pick(''); show(); }
   if (!a) return;
   if (a.dataset.do === 'download') download(picked);
   if (a.dataset.do === 'print') print([{ b: picked, route: routeOf(picked) }]);
   if (a.dataset.do === 'all') print(list, true);
 });
-$('route').addEventListener('change', () => {
-  const r = $('route').value;
-  $('route').value = '';
-  if (r && !routes.includes(r)) { routes.push(r); show(); }
-});
+$('route').addEventListener('change', () => { pick(''); show(); });
 $('block').addEventListener('input', () => { const v = $('block').value.trim(); pick(names[v] || v.length >= 4 ? v : ''); });
 
 (async () => {
@@ -189,14 +171,12 @@ $('block').addEventListener('input', () => { const v = $('block').value.trim(); 
     const [[man, blocks], cal] = await Promise.all([Promise.all(['manifest.json', 'blocks.json'].map(f => fetch(GTFS + f).then(r => { if (!r.ok) throw 0; return r.json(); }))), loadCalendar()]);
     names = blocks;
     const all = man.routes.slice().sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
-    $('route').innerHTML = '<option value="">Choose…</option>' + all.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+    $('route').innerHTML = all.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
     // Opens on today's kind of day (a holiday runs the Sunday one).
     const iso = nowET().iso, dow = new Date(iso + 'T12:00:00Z').getUTCDay();
     day = (cal && cal[iso] && cal[iso].day) || (dow === 0 ? 'sunday' : dow === 6 ? 'saturday' : 'weekday');
     const want = new URLSearchParams(location.search).get('block') || '';
-    let saved = [];
-    try { saved = JSON.parse(lsGet('qr_routes')) || []; } catch (_) {}
-    routes = (want && names[want] ? [names[want].route] : saved.length ? saved : [lsGet('bt_route') || '21']).filter(r => all.includes(r));
+    $('route').value = [(names[want] || {}).route, lsGet('qr_route'), lsGet('bt_route'), '21'].find(r => all.includes(r)) || all[0];
     if (want) pick(want);
     await show();
   } catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load the blocks. Check your connection and reload the page.</p>'; }
