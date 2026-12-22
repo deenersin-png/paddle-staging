@@ -30,8 +30,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .q-tip{position:absolute;top:44px;left:0;right:0;z-index:50;max-width:420px;margin:0 auto;background:#fff;color:#08122b;border:1px solid #c9d3e3;border-radius:12px;box-shadow:0 8px 28px rgba(8,18,43,.35);padding:14px 16px;font-size:16px;line-height:1.4}
 .q-tip p+p{margin-top:8px} .q-tip[hidden]{display:none}
 .q-pick{display:flex;gap:10px;max-width:640px;margin:0 auto}
-.q-pick label{flex:1;min-width:0;color:#fff;font-size:14px;font-weight:600}
-.q-pick select{display:block;width:100%;margin-top:4px;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
+.q-pick select{flex:1 1 0;min-width:0;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
 .q-days{display:flex;gap:8px;max-width:640px;margin:0 auto 10px}
 .q-days button{flex:1;min-height:44px;border:1.5px solid #fff;border-radius:22px;background:transparent;color:#fff;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
 .q-days button[aria-pressed="true"]{background:#fff;color:#0b4ea2}
@@ -77,8 +76,8 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
   </div>
   <div class="q-days" id="days" role="group" aria-label="Day"></div>
   <div class="q-pick">
-    <label>Depot<select id="depot" autocomplete="off"><option value="">Loading…</option></select></label>
-    <label>Route<select id="route" autocomplete="off"><option value="">Loading…</option></select></label>
+    <select id="depot" aria-label="Depot" autocomplete="off"><option value="">Loading…</option></select>
+    <select id="route" aria-label="Route" autocomplete="off"><option value="">Loading…</option></select>
   </div>
 </div>
 <div class="q-wrap">
@@ -177,7 +176,7 @@ async function showDepot() {
   if (no !== drawNo) return;                                     // another depot was picked meanwhile
   runs = ok;
   const routes = [...ok.keys()].sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || num(a, b));
-  $('route').innerHTML = routes.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+  $('route').innerHTML = routes.map(r => '<option value="' + esc(r) + '">Route ' + esc(r) + '</option>').join('');
   if (!routes.length) { none(failed ? 'Could not load this depot. Check your connection and pick it again.' : 'No routes for this depot.'); return; }
   $('route').value = [lsGet('qr_route'), lsGet('bt_route')].find(r => routes.includes(r)) || routes[0];
   show();
