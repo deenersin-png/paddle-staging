@@ -881,6 +881,14 @@ html,body{max-width:100%;overflow-x:clip}
     min-width: 0;
   }
 
+  /* Pay sort + its same-pay tiebreaker share one line */
+  .sort-sel:has(+ #tie-sel:not([hidden])),
+  #tie-sel {
+    flex: 1 1 0;
+    padding-left: 8px;
+    padding-right: 4px;
+  }
+
   /* bigger tap target on phones */
   .btn-only {
     padding: 12px;
@@ -1225,6 +1233,11 @@ header { flex-wrap: wrap !important; }
       <option value="drv-asc">Less Driving</option>
       <option value="lay-desc">Most Layover</option>
       <option value="rat-desc">Highest Layover % of Service</option>
+    </select>
+    <!-- Tiebreaker for runs with the same pay; shown only with a Pay sort. -->
+    <select class="sort-sel" id="tie-sel" aria-label="Same pay, then by" onchange="render()" hidden>
+      <option value="asc">Earliest Start</option>
+      <option value="desc">Latest Start</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2290,10 +2303,16 @@ function render() {
   let filtered = filterRuns(STATE.routeMode);
 
   const [sk, sd] = sort.split('-');
+  // Pay sorts: runs with the same pay go by start time, earliest or latest first.
+  const tieSel = document.getElementById('tie-sel');
+  tieSel.hidden = sk !== 'pay';
+  const tieDir = tieSel.value === 'desc' ? -1 : 1;
   filtered.sort((a, b) => {
     let av, bv;
     if (sk === 'run') { av = parseInt(a.runno) || 0; bv = parseInt(b.runno) || 0; return av - bv; }
-    else if (sk === 'pay') { av = parseFloat(a.pay) || 0; bv = parseFloat(b.pay) || 0; }
+    else if (sk === 'pay') { av = parseFloat(a.pay) || 0; bv = parseFloat(b.pay) || 0;
+      if (av === bv) return tieDir * (parseFullDateTime(a.start) - parseFullDateTime(b.start));
+    }
     else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
     else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
     else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
