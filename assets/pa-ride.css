@@ -62,6 +62,13 @@ body { background:var(--bg); color:var(--ink); font:16px/1.35 'IBM Plex Sans Con
 .me svg { width:34px; height:34px; background:var(--bg); border-radius:8px; } .me.off { color:var(--soft); }
 .me span { background:var(--red); color:#fff; font-size:14px; padding:3px 9px; border-radius:99px; } .me.off span { background:var(--soft); }
 
+/* A stop with connections stays pinned until its last connection is past. */
+.sec.has .stop { position:sticky; top:0; z-index:4; background-color:var(--bg); padding-top:8px; padding-bottom:8px; box-shadow:0 1px 0 var(--line); }
+.stop em { font-style:normal; font-size:14px; font-weight:600; color:var(--soft); white-space:nowrap; } .stop.end em { color:#d3e2fa; }
+.x-more { text-align:center; padding:4px 10px 16px; background:linear-gradient(var(--blue),var(--blue)) center/6px 100% no-repeat; }
+.x-more button { min-height:48px; width:100%; padding:8px 14px; border:1.5px solid var(--blue); border-radius:10px; background:#fff; color:var(--blue); font:inherit; font-size:17px; font-weight:700; cursor:pointer; }
+.x-more small { display:block; color:var(--soft); font-size:14px; font-weight:600; } .x-more button:focus-visible { outline:3px solid #ffd100; outline-offset:2px; }
+
 .x { padding-bottom:10px; }
 .lane { height:54px; position:relative; }
 .lane::before { content:''; position:absolute; left:12px; right:12px; top:50%; height:4px; margin-top:-2px; background:#8b97ad; border-radius:2px; }

@@ -10,6 +10,8 @@ import { buildView, fetchFeed, loadStops, blockTrips, loadCalendar, nowET, clock
 
 const EVERY_MS = 30000;          // SEPTA's feed changes about this often
 const EDGE_MIN = 20;             // a bus this many minutes away sits at the edge
+const FIRST = 3;                 // routes listed at a stop before "+N more"
+const opened = new Set();        // stops whose whole list is open
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
@@ -133,8 +135,17 @@ function crossHtml(x) {
   return '<div class="x"><div class="lane' + (L ? ' toR' : '') + (R ? ' toL' : '') + '"><span class="x-no">' + esc(x.route) + '</span>' + buses + '</div>' +
     '<div class="xds">' + side(L, 'l') + side(R, 'r') + '</div></div>';
 }
-function stopHtml(s, eta, cls) {
-  return '<div class="stop ' + (cls || '') + '"><span><b>' + esc(s.name) + '</b><i>' + esc(clock(eta)) + '</i></span></div>';
+// A stop and everything that crosses there. Its name stays pinned on top of
+// the screen while its connections scroll by, however many there are.
+function sectionHtml(s, eta, cls, routes) {
+  const key = String(s.seq), all = opened.has(key) || routes.length <= FIRST + 1, rest = all ? [] : routes.slice(FIRST);
+  return '<section class="sec' + (routes.length ? ' has' : '') + '" data-stop="' + key + '">' + stopHtml(s, eta, cls, routes.length) +
+    (all ? routes : routes.slice(0, FIRST)).map(crossHtml).join('') +
+    (rest.length ? '<div class="x-more"><button type="button" data-open="' + key + '" aria-expanded="false">+' + rest.length + ' more routes here<small>' + esc(rest.map(x => x.route).join(', ')) + '</small></button></div>'
+      : opened.has(key) && routes.length > FIRST + 1 ? '<div class="x-more"><button type="button" data-open="' + key + '" aria-expanded="true">Show fewer</button></div>' : '') + '</section>';
+}
+function stopHtml(s, eta, cls, n) {
+  return '<div class="stop ' + (cls || '') + '"><span><b>' + esc(s.name) + '</b><i>' + esc(clock(eta)) + '</i>' + (n > 1 ? '<em>' + n + ' routes</em>' : '') + '</span></div>';
 }
 function draw() {
   const v = view;
@@ -159,11 +170,17 @@ function draw() {
   const prev = v.next > 0 ? v.next - 1 : 0, to = shown[0] ? shown[0].i : last;
   h += stopHtml(v.stops[prev], v.stops[prev].g + (v.next > 0 ? 0 : v.delay), 'past').replace(/<i>.*?<\/i>/, v.next > 0 ? '<i>passed</i>' : '$&');
   h += '<div class="run" id="run"><div class="me' + (v.state === 'waiting' ? ' off' : '') + '" id="me" data-a="' + v.stops[prev].g + '" data-z="' + v.stops[to].g + '" data-n="' + v.stops[v.next].g + '">' + BUS + '<span>Your bus</span></div></div>';
-  for (const { i, routes } of shown) h += stopHtml(v.stops[i], v.stops[i].g + v.delay, i === last ? 'end' : routes.length ? '' : 'plain') + routes.map(crossHtml).join('');
+  for (const { i, routes } of shown) h += sectionHtml(v.stops[i], v.stops[i].g + v.delay, i === last ? 'end' : routes.length ? '' : 'plain', routes);
   if (only && !rows.some(r => r.routes.some(x => x.route === only))) h = '<p class="note">No ' + esc(only) + ' connection left on this trip.</p>' + h;
   const pending = v.need.filter(r => !files.has(r)).length;
   if (pending) h += '<p class="note">Loading more connections…</p>';
-  if ($('main')._h !== h) $('main').innerHTML = $('main')._h = h;
+  if ($('main')._h !== h) {
+    // Keep the stop being read where it is on the screen.
+    const at = [...document.querySelectorAll('.sec')].find(x => x.getBoundingClientRect().bottom > 60), y = at && at.getBoundingClientRect().top;
+    $('main').innerHTML = $('main')._h = h;
+    const same = at && window.scrollY > 0 && document.querySelector('.sec[data-stop="' + at.dataset.stop + '"]');
+    if (same) window.scrollBy(0, same.getBoundingClientRect().top - y);
+  }
   moveMe();
 }
 // Between two reports the bus moves on by the timetable, never past the stop
@@ -179,6 +196,14 @@ function moveMe() {
 // ---- start --------------------------------------------------------------------------
 document.addEventListener('click', e => {
   if (e.target.closest('#more')) { allRoutes = !allRoutes; draw(); return; }
+  const o = e.target.closest('[data-open]');
+  if (o) {
+    const key = o.dataset.open, closing = opened.delete(key);
+    if (!closing) opened.add(key);
+    draw();
+    if (closing) document.querySelector('.sec[data-stop="' + key + '"]').scrollIntoView({ block: 'start' });
+    return;
+  }
   const b = e.target.closest('[data-only]');
   if (!b) return;
   only = b.dataset.only;
