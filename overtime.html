@@ -136,7 +136,7 @@ import {
   loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock
 } from './assets/pa-schedule.js';
 import { loadMiles } from './assets/pa-miles.js';
-import { paddleCardHtml, compareRuns, SORTS, defaultTie } from './assets/pa-paddle-card.js';
+import { paddleCardHtml, compareRuns, SORTS, defaultTie } from './assets/pa-paddle-card.js?v=2';   // ?v: a phone may still hold the file from before a deploy; raise it when its exports change
 
 const H = window.PaHoliday, OT = window.PaOvertime;
 const PREVIEW = OT.preview();
