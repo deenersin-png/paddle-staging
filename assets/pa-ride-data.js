@@ -139,6 +139,24 @@ export const fetchFeed = () => jsonp().then(raw => {
   return readFeed(raw);
 });
 
+/**
+ * What a typed number can mean: { live: the feed's bus with that number or
+ * null, block: true when it is a block, last: the block a bus not on the feed
+ * was seen on in the last 12 hours ({ block, route }) or null }.
+ */
+export async function lookUp(n, feed) {
+  mem.delete('data-observed/state.json');                       // where buses were seen: fresh each time
+  const [names, seen] = await Promise.all([
+    getJson('data/blocks.json'), getJson('data-observed/state.json').catch(() => null)]);
+  const list = (feed && feed.list) || [], rows = Object.values((seen && seen.blocks) || {});
+  const real = b => b && b !== '0';
+  const last = rows.filter(x => String(x.vehicleId) === n && real(x.blockId) && Date.now() - x.lastSeenAtMs < 12 * 3600000)
+    .sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs)[0];
+  return { live: list.find(b => b.bus === n && real(b.block)) || null,
+    block: !!names[n] || list.some(b => b.block === n) || rows.some(x => String(x.blockId) === n),
+    last: last ? { block: String(last.blockId), route: last.routeId } : null };
+}
+
 // ---- one trip ----------------------------------------------------------------------
 export function tripStops(file, id) {
   const t = file && file.t && file.t[id];

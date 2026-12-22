@@ -6,16 +6,24 @@
 <title>Your bus and its connections</title>
 <meta name="description" content="See where your bus is now and which connecting buses you can catch.">
 <!-- Passenger page, opened from a QR code on the bus: ride.html?b=<block>
-     (&demo = made-up live buses). Public: no menu, sign-in, stats or anything
+     (&demo = made-up live buses), or ride.html?q=<bus or block number>.
+     Public, with its own small menu (pa-ride-menu.js: install, share this
+     page only). None of the app's menu, sign-in, stats or anything
      about the driver on it. The driver's side is qr-codes.html. -->
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0b4ea2">
-<link rel="icon" href="assets/icon-192.png">
+<link rel="manifest" href="ride.webmanifest">
+<meta name="apple-mobile-web-app-title" content="My Bus">
+<link rel="apple-touch-icon" href="assets/ride-icon-192.png">
+<link rel="icon" href="assets/ride-icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/pa-ride.css">
 </head>
 <body>
-<div class="bar">Your bus live <span id="blk"></span></div>
+<div class="bar"><button type="button" class="menu-b" id="menu-b" aria-label="Open menu" aria-controls="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>My Bus <span id="blk"></span></div>
+<div class="find-bg"><form class="find" action="ride.html" method="get" role="search">
+  <input id="q" name="q" aria-label="Bus or block number" placeholder="Bus or block number" inputmode="numeric" autocomplete="off" required maxlength="8"><button>Show</button>
+</form></div>
 <div id="demo" hidden>DEMO: made-up live buses and time of day</div>
 <div class="wrap">
   <div id="top" aria-live="polite"></div>
@@ -23,6 +31,17 @@
   <main id="main"><p class="note">Finding your bus…</p></main>
   <footer>Estimates from SEPTA’s live data and timetable. Connecting buses may not wait. Unofficial, not affiliated with SEPTA.</footer>
 </div>
+<div class="scrim" data-close></div>
+<aside id="menu" aria-label="Menu">
+  <div class="m-top">My Bus <button type="button" class="m-x" data-close aria-label="Close menu">&times;</button></div>
+  <button type="button" class="m-i" data-m="find">Find another bus</button>
+  <button type="button" class="m-i" data-m="install" id="m-install">Install on this phone</button>
+  <div class="m-help" id="m-help" hidden></div>
+  <div class="m-key"><b class="likely">✓ Likely catch</b>At least 2 spare minutes.<b class="tight">! Close call</b>Within a minute or two.<b class="miss">✕ Probably miss</b>It should be gone before you get there.</div>
+  <button type="button" class="m-share" data-m="share">Share</button>
+</aside>
+<div id="toast" role="status"></div>
+<script src="assets/pa-ride-menu.js"></script>
 <script type="module" src="assets/pa-ride.js"></script>
 </body>
 </html>

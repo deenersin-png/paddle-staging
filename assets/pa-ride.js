@@ -1,18 +1,20 @@
 // ==========================================================================
 // Paddle App - passenger page (ride.html?b=<block>), opened from the QR code a
-// driver shows on the bus. The passenger's bus drives down one vertical line;
+// driver shows on the bus, or with a bus or block number typed on top
+// (ride.html?q=<number>). The passenger's bus drives down one vertical line;
 // the routes it meets cross that line left to right and right to left, with
 // their live buses, and each bus says if the passenger will likely catch it.
 // Data and the catch / miss estimate: pa-ride-data.js.
 // ==========================================================================
-import { buildView, fetchFeed, loadStops, blockTrips, loadCalendar, nowET, clock, STALE_MIN } from './pa-ride-data.js';
+import { buildView, fetchFeed, loadStops, blockTrips, loadCalendar, nowET, clock, lookUp, STALE_MIN } from './pa-ride-data.js';
 
 const EVERY_MS = 30000;          // SEPTA's feed changes about this often
 const EDGE_MIN = 20;             // a bus this many minutes away sits at the edge
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
-const block = (params.get('b') || '').trim().replace(/[^0-9A-Za-z-]/g, '').slice(0, 8);
+const clean = k => (params.get(k) || '').trim().replace(/[^0-9A-Za-z-]/g, '').slice(0, 8);
+let block = clean('b'), notice = '', allRoutes = false;
 
 const files = new Map();         // connecting route -> its stops file
 let demo = null, feed = null, feedAt = 0, feedOk = null, view = null, only = '', trips = null, busy = false;
@@ -62,36 +64,49 @@ async function loadConnecting() {
 }
 
 // ---- drawing --------------------------------------------------------------------
-function message(title, text, form) {
+function message(title, text) {
   $('top').innerHTML = '';
-  $('chips').innerHTML = '';
-  $('main').innerHTML = '<div class="msg"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p>' + (form ? '<form action="ride.html" method="get">' +
-    '<label for="b">Block number</label><div class="msg-row"><input id="b" name="b" inputmode="numeric" autocomplete="off" required maxlength="8"><button>Show my bus</button></div></form>' : '') + '</div>';
+  $('chips').innerHTML = $('chips')._h = ''; $('main')._h = '';
+  $('main').innerHTML = '<div class="msg"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p></div>';
 }
 function lateHtml(late) {
   return late > 0 ? '<span class="tag late">' + late + ' min late</span>' : late < 0 ? '<span class="tag early">' + -late + ' min early</span>' : '<span class="tag ok">On time</span>';
 }
 function topHtml(v) {
   const s = v.stops, n = v.next;
-  let line, tag;
+  let line, tag, off = '';
   if (v.state === 'live') {
     line = n === 0 ? 'At ' + s[0].name + ', leaving about ' + clock(s[0].g + v.delay) : 'Next stop: ' + s[n].name;
     tag = v.feedOk === false ? '<span class="tag old">Live data paused</span>' : v.staleMin >= STALE_MIN ? '<span class="tag old">Last seen ' + v.staleMin + ' min ago</span>'
       : '<span class="tag live"><i></i>LIVE</span>' + lateHtml(v.late);
+    if (v.bus.bus && !demo) tag += '<span class="tag plain">Bus ' + esc(v.bus.bus) + '</span>';
   } else {
-    line = v.startsAt > v.clockNow.min ? 'Leaves ' + s[0].name + ' at ' + clock(v.startsAt) : 'By the timetable, near ' + s[n].name;
-    tag = '<span class="tag old">' + (v.feedOk === false ? 'SEPTA live data not answering' : 'Bus not live right now') + '</span><span class="tag plain">Timetable</span>';
+    // Off the feed: say so first, then where the timetable puts it.
+    const due = v.startsAt > v.clockNow.min;
+    line = due ? 'Leaves at ' + clock(v.startsAt) : 'Should be near ' + s[n].name;
+    tag = '<span class="tag old">Not live</span><span class="tag plain">Timetable only</span>';
+    off = '<div class="nolive"><b>' + (v.feedOk === false ? 'SEPTA’s live data is not answering.' : 'This bus is currently not live.') + '</b> By the timetable it ' +
+      (due ? 'should leave ' + esc(s[0].name) + ' at ' + clock(v.startsAt) : 'is supposed to be near ' + esc(s[n].name) + ' now') + '. The connections below are timetable estimates for this bus.</div>';
   }
-  return '<div class="rt"><span class="rt-no">' + esc(v.route) + '</span><div><div class="rt-to">to ' + esc(v.to) + '</div><div class="rt-at">' + esc(line) + '</div></div></div>' +
-    '<div class="tags">' + tag + '</div>';
+  return (notice ? '<p class="notice">' + esc(notice) + '</p>' : '') +
+    '<div class="rt"><span class="rt-no">' + esc(v.route) + '</span><div><div class="rt-to">to ' + esc(v.to) + '</div><div class="rt-at">' + esc(line) + '</div></div></div>' +
+    '<div class="tags">' + tag + '</div>' + off;
 }
 function chipsHtml(rows) {
   const all = [...new Set(rows.flatMap(r => r.routes.map(x => x.route)))];
   all.sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
   if (only && !all.includes(only)) all.push(only);
   if (all.length < 2 && !only) return '';
-  return '<div class="chips-t" id="chips-t">Which route are you changing to?</div><div class="chips" role="group" aria-labelledby="chips-t">' +
-    [''].concat(all).map(r => '<button type="button" data-only="' + esc(r) + '" aria-pressed="' + (r === only) + '">' + esc(r || 'All') + '</button>').join('') + '</div>';
+  return '<div class="chips-t" id="chips-t">Which route are you changing to?</div><div class="chips' + (allRoutes ? ' all' : '') + '" id="chipbox" role="group" aria-labelledby="chips-t">' +
+    [''].concat(all).map(r => '<button type="button" data-only="' + esc(r) + '" aria-pressed="' + (r === only) + '">' + esc(r || 'All') + '</button>').join('') + '</div>' +
+    '<button type="button" class="more" id="more" aria-controls="chipbox" aria-expanded="' + allRoutes + '" hidden></button>';
+}
+// The route buttons wrap; more than two rows fold behind "Show all".
+function foldChips() {
+  const box = $('chipbox'), more = $('more');
+  if (!box) return;
+  more.hidden = !allRoutes && box.scrollHeight <= box.clientHeight + 2;
+  more.textContent = allRoutes ? 'Show fewer routes' : 'Show all ' + (box.children.length - 1) + ' routes';
 }
 // One crossing route: its line across ours with the buses coming, then what
 // each direction's next buses mean for the passenger.
@@ -117,13 +132,14 @@ function stopHtml(s, eta, cls) {
 function draw() {
   const v = view;
   if (!v) return;
-  if (v.state === 'unknown') return message('No bus with block ' + block, 'Check the number on the sign, or type it again.', true);
+  if (v.state === 'unknown') return message('No bus with block ' + block, 'Check the number on the sign, or type it again.');
   if (v.state === 'done') return message('No more trips today', 'Block ' + block + ' has no trips left on today’s timetable.');
   if (v.state === 'nostops') return message('This trip has no stop list', 'The bus is running, but its trip is not in the timetable we have. Please check septa.org for connections.');
   const rows = v.connect(files), last = v.stops.length - 1;
   $('top').innerHTML = topHtml(v);
   const chips = chipsHtml(rows);
-  if ($('chips')._h !== chips) { const c = $('chips').querySelector('.chips'), x = c ? c.scrollLeft : 0; $('chips').innerHTML = $('chips')._h = chips; const n = $('chips').querySelector('.chips'); if (n) n.scrollLeft = x; }
+  if ($('chips')._h !== chips) $('chips').innerHTML = $('chips')._h = chips;
+  foldChips();
   // Stops worth a line: the terminal, SEPTA's main stops and every crossing.
   const shown = [];
   for (let i = Math.max(v.next, 1); i <= last; i++) {
@@ -154,18 +170,49 @@ function moveMe() {
 
 // ---- start --------------------------------------------------------------------------
 document.addEventListener('click', e => {
+  if (e.target.closest('#more')) { allRoutes = !allRoutes; draw(); return; }
   const b = e.target.closest('[data-only]');
   if (!b) return;
   only = b.dataset.only;
   draw();
+  const again = [...document.querySelectorAll('[data-only]')].find(x => x.dataset.only === only);
+  if (again) again.focus({ preventScroll: true });
 });
+// A number typed on top: a bus number (painted on the bus) or a block number.
+async function find(n) {
+  message('Looking for ' + n + '…', 'Checking SEPTA’s live buses.');
+  try { feed = await fetchFeed(); feedOk = true; feedAt = Date.now(); } catch (_) { feedOk = false; }
+  let hit;
+  try { hit = await lookUp(n, feed); }
+  catch (_) { message('Could not look up ' + n, 'Check your connection and try again.'); return; }
+  const bus = hit.live || hit.last;
+  if (bus && hit.block && bus.block !== n) {                     // both a bus and a block
+    message(n + ' is a bus number and a block number', 'Which one do you mean?');
+    $('main').firstChild.insertAdjacentHTML('beforeend', '<div class="which"><a href="ride.html?b=' + esc(bus.block) + '">Bus ' + esc(n) + ' <small>route ' + esc(bus.route) + (hit.live ? ', live' : ', not live') + '</small></a>' +
+      '<a href="ride.html?b=' + esc(n) + '">Block ' + esc(n) + '</a></div>');
+    return;
+  }
+  if (!bus && !hit.block) {
+    message('Bus ' + n + ' is currently not live', feedOk === false ? 'SEPTA’s live data is not answering, so only block numbers work right now.'
+      : 'It has not been seen today either, so we can’t tell where it should be. Check the number, or type the block number instead.');
+    return;
+  }
+  block = bus ? bus.block : n;
+  if (!hit.live && hit.last) {
+    const now = feed && feed.list.find(b => b.block === block);
+    notice = 'Bus ' + n + ' is currently not live. It was last on block ' + block + (now && now.bus !== n ? ', which bus ' + now.bus + ' is driving now.' : '.');
+  }
+  history.replaceState(null, '', 'ride.html?b=' + encodeURIComponent(block));
+}
 async function start() {
-  if (!block) { message('Which bus are you on?', 'Type the block number from the sign on the bus.', true); return; }
+  const n = clean('q');
+  if (n) { $('q').value = n; await find(n); }
+  if (!block) { if (!n) message('Which bus are you on?', 'Type the bus number (painted on the bus) or the block number on top.'); return; }
   $('blk').textContent = 'Block ' + block;
   if (params.has('demo')) {
     $('demo').hidden = false;
     try { demo = await createDemoFor(); } catch (_) {}
-    if (!demo) { message('No demo for block ' + block, 'It has no trips today.', true); return; }
+    if (!demo) { message('No demo for block ' + block, 'It has no trips today.'); return; }
   }
   await refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);
@@ -174,3 +221,4 @@ async function start() {
 }
 const createDemoFor = () => import('./pa-ride-demo.js').then(m => m.createDemo(block));
 start();
+window.addEventListener('resize', foldChips);

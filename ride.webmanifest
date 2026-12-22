@@ -1,0 +1,17 @@
+{
+  "name": "My Bus: live connections",
+  "short_name": "My Bus",
+  "description": "See where your bus is now and which connecting buses you can catch.",
+  "id": "ride.html",
+  "start_url": "ride.html",
+  "scope": "ride.html",
+  "display": "standalone",
+  "background_color": "#eef2f8",
+  "theme_color": "#0b4ea2",
+  "icons": [
+    { "src": "assets/ride-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/ride-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/ride-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "lang": "en-US"
+}
