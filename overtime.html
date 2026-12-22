@@ -31,6 +31,9 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .ot-tools select{appearance:none;-webkit-appearance:none;background:#f2f5fa url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%230b4ea2'/%3E%3C/svg%3E") no-repeat right 10px center;
   border:1px solid #c9d3e3;border-radius:8px;font:inherit;font-size:15px;font-weight:700;color:#0b4ea2;padding:8px 28px 8px 10px;min-width:0}
 #otSort{flex:1 1 150px}
+/* Pay sort + its same-pay sort share one line. */
+#otSort:has(+ #otTie:not([hidden])),#otTie{flex:1 1 0}
+#otTie[hidden]{display:none}
 /* Route chips (Paddles look, pa-theme .fchip): tap one or more, the runs on any of them. */
 .ot-routes{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px}
 .ot-routes[hidden]{display:none}
@@ -111,6 +114,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 <div class="ot-tools">
   <div id="otRoutes" class="ot-routes" role="group" aria-label="Routes" hidden></div>
   <select id="otSort" aria-label="Sort" autocomplete="off"><option value="run-asc">Run</option></select>
+  <select id="otTie" aria-label="Same pay, then by" autocomplete="off" hidden></select>
   <span id="otCount" class="ot-count"></span>
 </div>
 
@@ -137,7 +141,7 @@ import {
   loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock
 } from './assets/pa-schedule.js';
 import { loadMiles } from './assets/pa-miles.js';
-import { paddleCardHtml, compareRuns, SORTS } from './assets/pa-paddle-card.js';
+import { paddleCardHtml, compareRuns, SORTS, TIE_SORTS, hasTie } from './assets/pa-paddle-card.js';
 
 const H = window.PaHoliday, OT = window.PaOvertime;
 const PREVIEW = OT.preview();
@@ -275,10 +279,12 @@ function matches(x) {
 // file's order); runs not on the paddles last.
 function sorter(group) {
   const x0 = group.find(x => x.miles);
-  const cmp = compareRuns($('otSort').value, x0 ? x0.miles : null);
+  const miles = x0 ? x0.miles : null;
+  const cmp = compareRuns($('otSort').value, miles);
+  const tie = hasTie($('otSort').value) ? compareRuns($('otTie').value, miles) : () => 0;
   return (a, b) => {
     if (!a.prow || !b.prow) return !a.prow && b.prow ? 1 : a.prow && !b.prow ? -1 : (+a.e.runNo) - (+b.e.runNo);
-    return cmp(a.prow, b.prow) || a.pos - b.pos;
+    return cmp(a.prow, b.prow) || tie(a.prow, b.prow) || a.pos - b.pos;
   };
 }
 
@@ -383,7 +389,9 @@ $('otRoutes').addEventListener('click', e => {
   lsSet('ot_routes', [...routeSel].join(','));
   render();
 });
-$('otSort').addEventListener('change', () => { lsSet('ot_sort', $('otSort').value); render(); });
+const showTie = () => { $('otTie').hidden = !hasTie($('otSort').value); };
+$('otSort').addEventListener('change', () => { lsSet('ot_sort', $('otSort').value); showTie(); render(); });
+$('otTie').addEventListener('change', () => { lsSet('ot_tie', $('otTie').value); render(); });
 // The depot is app-wide: bt_depot (label), like Paddles / Live / Pull Outs.
 $('otDepot').addEventListener('change', () => { lsSet('bt_depot', $('otDepot').value); build(); });
 window.addEventListener('storage', e => {
@@ -428,6 +436,10 @@ function fillDepots() {
   $('otSort').innerHTML = SORTS.map(([v, t]) => '<option value="' + v + '">' + esc(t) + '</option>').join('');
   const s = lsGet('ot_sort');
   if (s && [...$('otSort').options].some(o => o.value === s)) $('otSort').value = s;
+  $('otTie').innerHTML = TIE_SORTS.map(([v, t]) => '<option value="' + v + '">' + esc(t) + '</option>').join('');
+  const s2 = lsGet('ot_tie');
+  if (s2 && TIE_SORTS.some(([v]) => v === s2)) $('otTie').value = s2;
+  showTie();
   try {
     let data;
     [seasons, hdata, data] = await Promise.all([loadSeasons(), H.load(), OT.load()]);

@@ -1236,8 +1236,16 @@ header { flex-wrap: wrap !important; }
     </select>
     <!-- Tiebreaker for runs with the same pay; shown only with a Pay sort. -->
     <select class="sort-sel" id="tie-sel" aria-label="Same pay, then by" onchange="render()" hidden>
-      <option value="asc">Earliest Start</option>
-      <option value="desc">Latest Start</option>
+      <option value="start-asc">Earliest Start</option>
+      <option value="start-desc">Latest Start</option>
+      <option value="finish-asc">Earliest Finish</option>
+      <option value="finish-desc">Latest Finish</option>
+      <option value="swing-desc">Swing (Longest)</option>
+      <option value="ppm-desc">Highest Pay per Mile</option>
+      <option value="ppm-asc">Lowest Pay per Mile</option>
+      <option value="drv-asc">Less Driving</option>
+      <option value="lay-desc">Most Layover</option>
+      <option value="rat-desc">Highest Layover % of Service</option>
     </select>
 
     <button class="btn-only" id="btn-only" onclick="toggleOnlyMode()" style="display:none"></button>
@@ -2297,33 +2305,34 @@ function buildEmptyState() {
   return '<div class="empty"><p>No runs match your filters</p></div>';
 }
 
+// One sort of the dropdowns: key ('pay', 'start', ...) and 'asc' / 'desc'.
+function compareBy(sk, sd, a, b) {
+  let av, bv;
+  if (sk === 'run') { av = parseInt(a.runno) || 0; bv = parseInt(b.runno) || 0; return av - bv; }
+  else if (sk === 'pay') { av = parseFloat(a.pay) || 0; bv = parseFloat(b.pay) || 0; }
+  else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
+  else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
+  else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
+  else if (sk === 'ppm' || sk === 'drv' || sk === 'lay' || sk === 'rat') {
+    // Runs with no mileage (not in the GTFS feed) always go last.
+    const f = { ppm: payPerMile, drv: drivingMin, lay: layoverMin, rat: layoverRatio }[sk];
+    av = f(a); bv = f(b);
+    if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
+  }
+  return sd === 'asc' ? av - bv : bv - av;
+}
+
 function render() {
   const sort = document.getElementById('sort-sel').value;
   renderTypeRow(searchDigits() ? searchTypes(STATE.routeMode) : null);
   let filtered = filterRuns(STATE.routeMode);
 
   const [sk, sd] = sort.split('-');
-  // Pay sorts: runs with the same pay go by start time, earliest or latest first.
+  // Pay sorts: runs with the same pay go by the second dropdown's sort.
   const tieSel = document.getElementById('tie-sel');
   tieSel.hidden = sk !== 'pay';
-  const tieDir = tieSel.value === 'desc' ? -1 : 1;
-  filtered.sort((a, b) => {
-    let av, bv;
-    if (sk === 'run') { av = parseInt(a.runno) || 0; bv = parseInt(b.runno) || 0; return av - bv; }
-    else if (sk === 'pay') { av = parseFloat(a.pay) || 0; bv = parseFloat(b.pay) || 0;
-      if (av === bv) return tieDir * (parseFullDateTime(a.start) - parseFullDateTime(b.start));
-    }
-    else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
-    else if (sk === 'finish') { av = parseFullDateTime(a.finish).getTime(); bv = parseFullDateTime(b.finish).getTime(); }
-    else if (sk === 'swing') { av = parseInt(a.swingdursec) || 0; bv = parseInt(b.swingdursec) || 0; }
-    else if (sk === 'ppm' || sk === 'drv' || sk === 'lay' || sk === 'rat') {
-      // Runs with no mileage (not in the GTFS feed) always go last.
-      const f = { ppm: payPerMile, drv: drivingMin, lay: layoverMin, rat: layoverRatio }[sk];
-      av = f(a); bv = f(b);
-      if (av == null || bv == null) return av == null && bv == null ? 0 : av == null ? 1 : -1;
-    }
-    return sd === 'asc' ? av - bv : bv - av;
-  });
+  const [tk, td] = tieSel.value.split('-');
+  filtered.sort((a, b) => compareBy(sk, sd, a, b) || (sk === 'pay' ? compareBy(tk, td, a, b) : 0));
 
   document.getElementById('res-n').textContent = filtered.length;
   const grid = document.getElementById('grid');
