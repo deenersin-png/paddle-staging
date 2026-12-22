@@ -4,8 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Passenger QR Codes</title>
-<!-- Driver's side of the passenger page (ride.html): pick a route, then a
-     block, and get a QR code to show, download or print. The code opens
+<!-- Driver's side of the passenger page (ride.html): pick a day and one or
+     more routes, then a block, and get a QR code to show, download or print; Print all puts the picked
+     routes' codes together, 12 on a page. The code opens
      ride.html?b=<block> next to this page, so a code made on the staging site
      opens the staging site. ?block=9118 opens that block's code. -->
 <script src="analytics.js"></script>
@@ -24,6 +25,14 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .q-pick{display:flex;gap:10px;max-width:640px;margin:0 auto}
 .q-pick label{flex:1;min-width:0;color:#fff;font-size:14px;font-weight:600}
 .q-pick select,.q-pick input{display:block;width:100%;margin-top:4px;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
+.q-days{display:flex;gap:8px;max-width:640px;margin:0 auto 10px}
+.q-days button{flex:1;min-height:44px;border:1.5px solid #fff;border-radius:22px;background:transparent;color:#fff;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+.q-days button[aria-pressed="true"]{background:#fff;color:#0b4ea2}
+.q-routes{display:flex;flex-wrap:wrap;gap:8px;max-width:640px;margin:10px auto 0} .q-routes:empty{display:none}
+.q-routes button{min-height:44px;padding:0 12px;border:0;border-radius:22px;background:#ffffff;color:#0b4ea2;font:inherit;font-size:16px;font-weight:700;cursor:pointer} .q-routes i{font-style:normal;color:#c8102e;margin-left:6px}
+.q-days button:focus-visible,.q-routes button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
+.q-g{margin:18px 0 8px;font-size:17px}
+.q-all{width:100%;margin-bottom:4px}
 .q-wrap{max-width:640px;margin:0 auto;padding:16px}
 .q-lead{color:#3a4660;font-size:16px;line-height:1.4;margin-bottom:14px}
 .q-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px;margin:4px 0 10px}
@@ -36,7 +45,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .q-btn{flex:1 1 130px;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1.5px solid #0b4ea2;border-radius:10px;background:#fff;color:#0b4ea2;font:inherit;font-size:16px;font-weight:700;text-decoration:none;cursor:pointer}
 .q-btn.main{background:#c8102e;border-color:#c8102e;color:#fff} .q-btn.small{flex:none;min-height:44px;font-size:15px}
 .q-btn:focus-visible,.q-list button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
-.q-msg{padding:24px 0;text-align:center;color:#56627a} .q-demo{display:inline-block;margin-top:14px;color:#0b4ea2;font-size:15px}
+.q-msg{padding:24px 0;text-align:center;color:#56627a}
 /* The sign itself, on screen and on paper. */
 .sign h2{font-size:24px;line-height:1.15} .sign p{font-size:16px;color:#3a4660;margin-top:4px}
 .sign svg{display:block;width:min(260px,72vw);margin:12px auto 8px} .sign .blk{font-size:20px;font-weight:700} .sign .fine{font-size:13px;color:#56627a;margin-top:6px}
@@ -49,8 +58,8 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
   #print .sign{text-align:center;break-inside:avoid}
   #print .sign p,#print .sign .fine{color:#000}
   #print.one .sign{padding-top:.8in} #print.one h2{font-size:44pt} #print.one p{font-size:20pt;margin-top:.12in} #print.one svg{width:5in;margin:.25in auto} #print.one .blk{font-size:26pt} #print.one .fine{font-size:11pt}
-  #print.many{display:grid;grid-template-columns:1fr 1fr}
-  #print.many .sign{height:3.35in;padding:.14in;border:1px dashed #999} #print.many h2{font-size:15pt} #print.many p{font-size:10pt} #print.many svg{width:1.8in;margin:.06in auto} #print.many .blk{font-size:13pt;margin:0} #print.many .fine{font-size:7.5pt;margin-top:2pt}
+  #print.many{display:grid;grid-template-columns:repeat(3,1fr)}
+  #print.many .sign{height:2.5in;padding:.09in;border:1px dashed #999;overflow:hidden} #print.many h2{font-size:11pt} #print.many p{font-size:7.5pt;margin-top:1pt} #print.many svg{width:1.4in;margin:.02in auto 0} #print.many .blk{font-size:11pt;margin:0} #print.many .fine{font-size:5.5pt;margin-top:1pt}
 }
 </style>
 <script src="assets/pa-menu.js" defer></script>
@@ -59,37 +68,41 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 <body>
 <div class="q-head">
   <h1>Passenger QR Codes</h1>
+  <div class="q-days" id="days" role="group" aria-label="Day"></div>
   <div class="q-pick">
-    <label>Route<select id="route"><option value="">Loading…</option></select></label>
+    <label>Add a route<select id="route"><option value="">Loading…</option></select></label>
     <label>Or block number<input id="block" inputmode="numeric" autocomplete="off" maxlength="8"></label>
   </div>
+  <div class="q-routes" id="routes" role="group" aria-label="Picked routes, tap to remove"></div>
 </div>
 <div class="q-wrap">
   <div id="card"></div>
-  <p class="q-lead">Pick your block. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
+  <p class="q-lead">Pick your day, your route and your block. Add more routes to print them together. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
   <div id="list"><p class="q-msg">Loading blocks…</p></div>
 </div>
 <div id="print"></div>
 <script type="module">
-import { loadRoute, loadCalendar, nowET, runsOn } from './assets/pa-ride-data.js';
+import { loadRoute, loadCalendar, nowET } from './assets/pa-ride-data.js';
 const GTFS = 'https://deenersin-png.github.io/septa-gtfs/data/';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };
 const TITLE = 'Need a connection?', LINE = 'Scan to see this bus live and which buses you can catch', FINE = 'Free, no sign-in. Unofficial, not affiliated with SEPTA.';
 const linkOf = b => new URL('ride.html?b=' + encodeURIComponent(b), location.href).href;
-let names = {}, list = [], picked = '';
+const DAYS = [['weekday', 'Weekday'], ['saturday', 'Saturday'], ['sunday', 'Sunday']], PER_PAGE = 12;
+let names = {}, list = [], picked = '', day = 'weekday', routes = [], drawNo = 0;   // list: [{ b, route }] on screen
 
-const signHtml = b => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
-  '<div class="blk">Block ' + esc(b) + (names[b] ? ' · Route ' + esc(names[b].route) : '') + '</div><div class="fine">' + FINE + '</div></div>';
+// A block can run more than one route: named by the one it is listed under.
+const routeOf = b => (list.find(x => x.b === b) || names[b] || {}).route;
+const signHtml = (b, route = routeOf(b)) => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
+  '<div class="blk">Block ' + esc(b) + (route ? ' · Route ' + esc(route) : '') + '</div><div class="fine">' + FINE + '</div></div>';
 
 function pick(b, scroll) {
   picked = b;
   document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.b === b)));
   $('card').innerHTML = !b ? '' : !names[b] ? '<p class="q-card">No block ' + esc(b) + ' in this timetable.</p>' :
     '<div class="q-card">' + signHtml(b) + '<div class="q-acts"><button type="button" class="q-btn main" data-do="download">Download</button>' +
-    '<button type="button" class="q-btn" data-do="print">Print</button><a class="q-btn" target="_blank" rel="noopener" href="' + esc(linkOf(b)) + '">See passenger page</a></div>' +
-    '<a class="q-demo" target="_blank" rel="noopener" href="' + esc(linkOf(b) + '&demo') + '">Try it with made-up live buses</a></div>';
+    '<button type="button" class="q-btn" data-do="print">Print</button><a class="q-btn" target="_blank" rel="noopener" href="' + esc(linkOf(b)) + '">See passenger page</a></div></div>';
   if (scroll) $('card').scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
@@ -105,7 +118,7 @@ function picture(b) {
   const m = PaQR.matrix(linkOf(b)), px = Math.floor(980 / (m.size + 8)), at = (W - px * m.size) / 2, top = 270 + px * 4;
   x.fillStyle = '#000';
   for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.dark(r, k)) x.fillRect(at + k * px, top + r * px, px, px);
-  text('Block ' + b + ' · Route ' + names[b].route, 1370, 70, 700, '#08122b');
+  text('Block ' + b + ' · Route ' + routeOf(b), 1370, 70, 700, '#08122b');
   text(FINE, 1440, 34, 400, '#56627a');
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
@@ -120,55 +133,72 @@ async function download(b) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-function print(blocks) {
-  $('print').className = blocks.length > 1 ? 'many' : 'one';
-  $('print').innerHTML = blocks.map(signHtml).join('');
+function print(items, many) {
+  $('print').className = many ? 'many' : 'one';
+  $('print').innerHTML = items.map(x => signHtml(x.b, x.route)).join('');
   window.print();
 }
 
-async function showRoute(route) {
-  $('list').innerHTML = '<p class="q-msg">Loading blocks…</p>';
-  let f, cal;
-  try { [f, cal] = await Promise.all([loadRoute(route), loadCalendar()]); if (!f) throw 0; }
-  catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load route ' + esc(route) + '. Check your connection and pick it again.</p>'; return; }
-  if ($('route').value !== route) return;                       // another one was picked meanwhile
-  const iso = nowET().iso, all = new Set(), today = new Set();
-  for (const d of ['weekday', 'saturday', 'sunday']) for (const t of f[d] || []) {
-    const b = String(t.block_id || '');
-    if (!b) continue;
-    all.add(b);
-    if (runsOn(cal, iso, t.sv, '')) today.add(b);
-    if (!names[b]) names[b] = { route };
-  }
-  const sort = s => [...s].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  const rest = sort(all).filter(b => !today.has(b));
-  list = sort(today);
-  const grid = bs => '<div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>';
-  $('list').innerHTML = (list.length ? '<div class="q-h"><b>Route ' + esc(route) + ' today</b><button type="button" class="q-btn small" data-do="all">Print all ' + list.length + '</button></div>' + grid(list) : '<p class="q-msg">No blocks on route ' + esc(route) + ' today.</p>') +
-    (rest.length ? '<div class="q-h" style="margin-top:20px"><b>Other days</b></div>' + grid(rest) : '');
+// The picked routes' blocks on the picked day, one group per route.
+async function show() {
+  const no = ++drawNo;
+  $('days').innerHTML = DAYS.map(([k, l]) => '<button type="button" data-day="' + k + '" aria-pressed="' + (k === day) + '">' + l + '</button>').join('');
+  $('routes').innerHTML = routes.map(r => '<button type="button" data-drop="' + esc(r) + '" aria-label="Remove route ' + esc(r) + '">Route ' + esc(r) + '<i>✕</i></button>').join('');
+  try { localStorage.setItem('qr_routes', JSON.stringify(routes)); } catch (_) {}
+  if (!routes.length) { list = []; $('list').innerHTML = '<p class="q-msg">Add a route to see its blocks.</p>'; return; }
+  if (!list.length) $('list').innerHTML = '<p class="q-msg">Loading blocks…</p>';
+  const files = await Promise.all(routes.map(r => loadRoute(r).catch(() => null)));
+  if (no !== drawNo) return;                                     // something else was picked meanwhile
+  const seen = new Set(), label = DAYS.find(d => d[0] === day)[1];
+  let h = '';
+  list = [];
+  routes.forEach((route, i) => {
+    h += '<h2 class="q-g">Route ' + esc(route) + '</h2>';
+    if (!files[i]) { h += '<p class="q-msg">Could not load this route. Check your connection and reload the page.</p>'; return; }
+    const bs = [...new Set((files[i][day] || []).map(t => String(t.block_id || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    for (const b of bs) {
+      if (!names[b]) names[b] = { route };
+      if (!seen.has(b)) { seen.add(b); list.push({ b, route }); }   // a block on two picked routes prints once
+    }
+    h += bs.length ? '<div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>'
+      : '<p class="q-msg">No ' + label + ' blocks.</p>';
+  });
+  const pages = Math.ceil(list.length / PER_PAGE);
+  $('list').innerHTML = (list.length ? '<button type="button" class="q-btn q-all" data-do="all">Print all ' + list.length + ' ' + label + ' codes (' + pages + (pages > 1 ? ' pages' : ' page') + ')</button>' : '') + h;
 }
 
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]');
+  const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]'), d = e.target.closest('[data-day]'), x = e.target.closest('[data-drop]');
   if (b) { $('block').value = ''; pick(b.dataset.b, true); }
+  if (d) { day = d.dataset.day; show(); document.querySelector('[data-day="' + day + '"]').focus(); }
+  if (x) { routes = routes.filter(r => r !== x.dataset.drop); pick(''); show(); }
   if (!a) return;
   if (a.dataset.do === 'download') download(picked);
-  if (a.dataset.do === 'print') print([picked]);
-  if (a.dataset.do === 'all') print(list);
+  if (a.dataset.do === 'print') print([{ b: picked, route: routeOf(picked) }]);
+  if (a.dataset.do === 'all') print(list, true);
 });
-$('route').addEventListener('change', () => { pick(''); showRoute($('route').value); });
+$('route').addEventListener('change', () => {
+  const r = $('route').value;
+  $('route').value = '';
+  if (r && !routes.includes(r)) { routes.push(r); show(); }
+});
 $('block').addEventListener('input', () => { const v = $('block').value.trim(); pick(names[v] || v.length >= 4 ? v : ''); });
 
 (async () => {
   try {
-    const [man, blocks] = await Promise.all(['manifest.json', 'blocks.json'].map(f => fetch(GTFS + f).then(r => { if (!r.ok) throw 0; return r.json(); })));
+    const [[man, blocks], cal] = await Promise.all([Promise.all(['manifest.json', 'blocks.json'].map(f => fetch(GTFS + f).then(r => { if (!r.ok) throw 0; return r.json(); }))), loadCalendar()]);
     names = blocks;
-    const routes = man.routes.slice().sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
-    $('route').innerHTML = routes.map(r => '<option>' + esc(r) + '</option>').join('');
-    const want = new URLSearchParams(location.search).get('block') || '', mine = (names[want] || {}).route || lsGet('bt_route');
-    $('route').value = routes.includes(mine) ? mine : routes.includes('21') ? '21' : routes[0];
+    const all = man.routes.slice().sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
+    $('route').innerHTML = '<option value="">Choose…</option>' + all.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+    // Opens on today's kind of day (a holiday runs the Sunday one).
+    const iso = nowET().iso, dow = new Date(iso + 'T12:00:00Z').getUTCDay();
+    day = (cal && cal[iso] && cal[iso].day) || (dow === 0 ? 'sunday' : dow === 6 ? 'saturday' : 'weekday');
+    const want = new URLSearchParams(location.search).get('block') || '';
+    let saved = [];
+    try { saved = JSON.parse(lsGet('qr_routes')) || []; } catch (_) {}
+    routes = (want && names[want] ? [names[want].route] : saved.length ? saved : [lsGet('bt_route') || '21']).filter(r => all.includes(r));
     if (want) pick(want);
-    await showRoute($('route').value);
+    await show();
   } catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load the blocks. Check your connection and reload the page.</p>'; }
 })();
 </script>
