@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Passenger QR Codes</title>
-<!-- Driver's side of the passenger page (ride.html): pick a day and a
-     route, then a block, and get a QR code to show, download or print; Print all prints the
-     route's codes, 12 on a page. The code opens
+<!-- Driver's side of the passenger page (ride.html): pick a day, a depot and a
+     route, then a block, and get a QR code to show, download or print. The
+     blocks are the depot's own on that route, from the pick's paddles, that
+     are in SEPTA's timetable too (the passenger page needs it). The code opens
      ride.html?b=<block> next to this page, so a code made on the staging site
-     opens the staging site. ?block=9118 opens that block's code. -->
+     opens the staging site. -->
 <script src="analytics.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/pa-account.css">
@@ -21,19 +22,22 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',system-ui,sans-serif;min-height:100vh;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
 .q-head{background:#0b4ea2;padding:8px 16px 14px;border-bottom:3px solid #c8102e}
-.q-head h1{color:#fff;font-size:19px;font-weight:700;text-align:center;margin-bottom:8px}
+.q-title{position:relative;display:flex;justify-content:center;align-items:center;gap:2px;max-width:640px;margin:0 auto 4px}
+.q-head h1{color:#fff;font-size:19px;font-weight:700}
+.q-help{width:44px;height:44px;border:0;background:none;cursor:pointer;display:grid;place-items:center}
+.q-help span{width:26px;height:26px;border-radius:50%;border:2px solid #fff;color:#fff;font:700 16px/22px 'IBM Plex Sans Condensed',system-ui,sans-serif;text-align:center}
+.q-help:focus-visible{outline:3px solid #ffd100;outline-offset:-4px;border-radius:10px}
+.q-tip{position:absolute;top:44px;left:0;right:0;z-index:50;max-width:420px;margin:0 auto;background:#fff;color:#08122b;border:1px solid #c9d3e3;border-radius:12px;box-shadow:0 8px 28px rgba(8,18,43,.35);padding:14px 16px;font-size:16px;line-height:1.4}
+.q-tip p+p{margin-top:8px} .q-tip[hidden]{display:none}
 .q-pick{display:flex;gap:10px;max-width:640px;margin:0 auto}
 .q-pick label{flex:1;min-width:0;color:#fff;font-size:14px;font-weight:600}
-.q-pick select,.q-pick input{display:block;width:100%;margin-top:4px;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
+.q-pick select{display:block;width:100%;margin-top:4px;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
 .q-days{display:flex;gap:8px;max-width:640px;margin:0 auto 10px}
 .q-days button{flex:1;min-height:44px;border:1.5px solid #fff;border-radius:22px;background:transparent;color:#fff;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
 .q-days button[aria-pressed="true"]{background:#fff;color:#0b4ea2}
 .q-days button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
 .q-g{margin:18px 0 8px;font-size:17px}
-.q-all{width:100%;margin-bottom:4px}
 .q-wrap{max-width:640px;margin:0 auto;padding:16px}
-.q-lead{color:#3a4660;font-size:16px;line-height:1.4;margin-bottom:14px}
-.q-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px;margin:4px 0 10px}
 .q-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
 .q-list button{min-height:56px;padding:6px;border:1.5px solid #c9d3e3;border-radius:10px;background:#fff;color:#08122b;font:inherit;cursor:pointer}
 .q-list b{display:block;font-size:19px} .q-list small{color:#56627a;font-size:13px}
@@ -41,7 +45,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .q-card{background:#fff;border:1px solid #c9d3e3;border-radius:14px;padding:20px 16px;text-align:center;margin-bottom:18px;scroll-margin-top:70px}
 .q-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .q-btn{flex:1 1 130px;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1.5px solid #0b4ea2;border-radius:10px;background:#fff;color:#0b4ea2;font:inherit;font-size:16px;font-weight:700;text-decoration:none;cursor:pointer}
-.q-btn.main{background:#c8102e;border-color:#c8102e;color:#fff} .q-btn.small{flex:none;min-height:44px;font-size:15px}
+.q-btn.main{background:#c8102e;border-color:#c8102e;color:#fff}
 .q-btn:focus-visible,.q-list button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
 .q-msg{padding:24px 0;text-align:center;color:#56627a}
 /* The sign itself, on screen and on paper. */
@@ -55,9 +59,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
   #print{display:block;color:#000}
   #print .sign{text-align:center;break-inside:avoid}
   #print .sign p,#print .sign .fine{color:#000}
-  #print.one .sign{padding-top:.8in} #print.one h2{font-size:44pt} #print.one p{font-size:20pt;margin-top:.12in} #print.one svg{width:5in;margin:.25in auto} #print.one .blk{font-size:26pt} #print.one .fine{font-size:11pt}
-  #print.many{display:grid;grid-template-columns:repeat(3,1fr)}
-  #print.many .sign{height:2.5in;padding:.09in;border:1px dashed #999;overflow:hidden} #print.many h2{font-size:11pt} #print.many p{font-size:7.5pt;margin-top:1pt} #print.many svg{width:1.4in;margin:.02in auto 0} #print.many .blk{font-size:11pt;margin:0} #print.many .fine{font-size:5.5pt;margin-top:1pt}
+  #print .sign{padding-top:.8in} #print h2{font-size:44pt} #print p{font-size:20pt;margin-top:.12in} #print svg{width:5in;margin:.25in auto} #print .blk{font-size:26pt} #print .fine{font-size:11pt}
 }
 </style>
 <script src="assets/pa-menu.js" defer></script>
@@ -65,42 +67,48 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 </head>
 <body>
 <div class="q-head">
-  <h1>Passenger QR Codes</h1>
+  <div class="q-title" id="title">
+    <h1>Passenger QR Codes</h1>
+    <button type="button" class="q-help" id="help" aria-label="About these codes" aria-expanded="false" aria-controls="tip"><span aria-hidden="true">?</span></button>
+    <div class="q-tip" id="tip" role="note" hidden>
+      <p>You can print a code and let your passengers scan it, if you want to. It is just an informational service, only if you feel comfortable with it.</p>
+      <p>It shows no run number and nothing about you.</p>
+    </div>
+  </div>
   <div class="q-days" id="days" role="group" aria-label="Day"></div>
   <div class="q-pick">
-    <label>Route<select id="route"><option value="">Loading…</option></select></label>
-    <label>Or block number<input id="block" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+    <label>Depot<select id="depot" autocomplete="off"><option value="">Loading…</option></select></label>
+    <label>Route<select id="route" autocomplete="off"><option value="">Loading…</option></select></label>
   </div>
 </div>
 <div class="q-wrap">
   <div id="card"></div>
-  <p class="q-lead">Pick your day, your route and your block. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
   <div id="list"><p class="q-msg">Loading blocks…</p></div>
 </div>
 <div id="print"></div>
 <script type="module">
 import { loadRoute, loadCalendar, nowET } from './assets/pa-ride-data.js';
-const GTFS = 'https://deenersin-png.github.io/septa-gtfs/data/';
+import { loadPaddle, normalizeRun, gtfsRoutesOfLabel } from './assets/pa-schedule.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 const TITLE = 'Need a connection?', LINE = 'Scan to see this bus live and which buses you can catch', FINE = 'Free, no sign-in. Unofficial, not affiliated with SEPTA.';
 const linkOf = b => new URL('ride.html?b=' + encodeURIComponent(b), location.href).href;
-const DAYS = [['weekday', 'Weekday'], ['saturday', 'Saturday'], ['sunday', 'Sunday']], PER_PAGE = 12;
-let names = {}, list = [], picked = '', day = 'weekday', drawNo = 0;   // list: [{ b, route }] on screen
+const DAYS = [['weekday', 'Weekday'], ['saturday', 'Saturday'], ['sunday', 'Sunday']];
+let depots = [], known = new Set(), picked = '', pickedRoute = '', day = 'weekday', drawNo = 0;
+let runs = new Map();                       // the depot's route -> { day: its blocks, in order }
 
-// A block can run more than one route: named by the one picked on top.
-const routeOf = b => (list.find(x => x.b === b) || names[b] || {}).route;
-const signHtml = (b, route = routeOf(b)) => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
-  '<div class="blk">Block ' + esc(b) + (route ? ' · Route ' + esc(route) : '') + '</div><div class="fine">' + FINE + '</div></div>';
+const signHtml = (b, route) => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
+  '<div class="blk">Block ' + esc(b) + ' · Route ' + esc(route) + '</div><div class="fine">' + FINE + '</div></div>';
 
-function pick(b, scroll) {
-  picked = b;
+function pick(b) {
+  picked = b; pickedRoute = $('route').value;
   document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.b === b)));
-  $('card').innerHTML = !b ? '' : !names[b] ? '<p class="q-card">No block ' + esc(b) + ' in this timetable.</p>' :
-    '<div class="q-card">' + signHtml(b) + '<div class="q-acts"><button type="button" class="q-btn main" data-do="download">Download</button>' +
+  $('card').innerHTML = !b ? '' :
+    '<div class="q-card">' + signHtml(b, pickedRoute) + '<div class="q-acts"><button type="button" class="q-btn main" data-do="download">Download</button>' +
     '<button type="button" class="q-btn" data-do="print">Print</button><a class="q-btn" target="_blank" rel="noopener" href="' + esc(linkOf(b)) + '">See passenger page</a></div></div>';
-  if (scroll) $('card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  if (b) $('card').scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
 // The picture for Download: the sign on a white 1200 x 1500 card.
@@ -115,7 +123,7 @@ function picture(b) {
   const m = PaQR.matrix(linkOf(b)), px = Math.floor(980 / (m.size + 8)), at = (W - px * m.size) / 2, top = 270 + px * 4;
   x.fillStyle = '#000';
   for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.dark(r, k)) x.fillRect(at + k * px, top + r * px, px, px);
-  text('Block ' + b + ' · Route ' + routeOf(b), 1370, 70, 700, '#08122b');
+  text('Block ' + b + ' · Route ' + pickedRoute, 1370, 70, 700, '#08122b');
   text(FINE, 1440, 34, 400, '#56627a');
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
@@ -130,56 +138,98 @@ async function download(b) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-function print(items, many) {
-  $('print').className = many ? 'many' : 'one';
-  $('print').innerHTML = items.map(x => signHtml(x.b, x.route)).join('');
+function print() {
+  $('print').innerHTML = signHtml(picked, pickedRoute);
   window.print();
 }
 
-// The route's blocks on the picked day.
-async function show() {
-  const no = ++drawNo, route = $('route').value, label = DAYS.find(d => d[0] === day)[1];
+// ---- depot, route, blocks ----
+const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+const none = t => { $('list').innerHTML = '<p class="q-msg">' + esc(t) + '</p>'; };
+async function showDepot() {
+  const no = ++drawNo, d = depots.find(x => x.label === $('depot').value);
+  pick(''); none('Loading routes…');
+  $('route').innerHTML = '<option value="">Loading…</option>';
+  const got = new Map();
+  let failed = 0;
+  await Promise.all(DAYS.map(async ([k, label]) => {
+    if (!d.days.includes(label)) return;
+    let rows;
+    try { rows = await loadPaddle(d.name, k); } catch (_) { failed++; return; }
+    for (const row of rows.values()) for (const p of normalizeRun(row, k).pieces) {
+      if (p.block) for (const r of gtfsRoutesOfLabel(p.routeLabel.replace(/^([A-Z]\d)OWL$/, '$1 OWL'))) {
+        if (!known.has(r)) continue;                             // HRS, WCS…: not passenger routes
+        if (!got.has(r)) got.set(r, {});
+        (got.get(r)[k] = got.get(r)[k] || new Set()).add(p.block);
+      }
+    }
+  }));
+  // Kept: the blocks the timetable has on that route too. A piece marked
+  // "21-42" can be on either one: the timetable says which.
+  const ok = new Map();
+  await Promise.all([...got].map(async ([r, days]) => {
+    const file = await loadRoute(r).catch(() => { failed++; return null; });
+    for (const k of Object.keys(days)) {
+      const bs = file ? [...new Set((file[k] || []).map(t => String(t.block_id || '')))].filter(b => days[k].has(b)).sort(num) : [];
+      if (bs.length) { if (!ok.has(r)) ok.set(r, {}); ok.get(r)[k] = bs; }
+    }
+  }));
+  if (no !== drawNo) return;                                     // another depot was picked meanwhile
+  runs = ok;
+  const routes = [...ok.keys()].sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || num(a, b));
+  $('route').innerHTML = routes.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+  if (!routes.length) { none(failed ? 'Could not load this depot. Check your connection and pick it again.' : 'No routes for this depot.'); return; }
+  $('route').value = [lsGet('qr_route'), lsGet('bt_route')].find(r => routes.includes(r)) || routes[0];
+  show();
+}
+function drawDays() {
   $('days').innerHTML = DAYS.map(([k, l]) => '<button type="button" data-day="' + k + '" aria-pressed="' + (k === day) + '">' + l + '</button>').join('');
-  try { localStorage.setItem('qr_route', route); } catch (_) {}
-  if (!list.length) $('list').innerHTML = '<p class="q-msg">Loading blocks…</p>';
-  const file = await loadRoute(route).catch(() => null);
-  if (no !== drawNo) return;                                     // something else was picked meanwhile
-  list = [];
-  if (!file) { $('list').innerHTML = '<p class="q-msg">Could not load route ' + esc(route) + '. Check your connection and reload the page.</p>'; return; }
-  const bs = [...new Set((file[day] || []).map(t => String(t.block_id || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  for (const b of bs) { if (!names[b]) names[b] = { route }; list.push({ b, route }); }
-  const pages = Math.ceil(bs.length / PER_PAGE);
-  $('list').innerHTML = !bs.length ? '<p class="q-msg">No ' + label + ' blocks on route ' + esc(route) + '.</p>' :
-    '<button type="button" class="q-btn q-all" data-do="all">Print all ' + bs.length + ' ' + label + ' codes (' + pages + (pages > 1 ? ' pages' : ' page') + ')</button>' +
-    '<h2 class="q-g">Route ' + esc(route) + '</h2><div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>';
+}
+// The depot's blocks on the route and day.
+function show() {
+  const route = $('route').value, bs = (runs.get(route) || {})[day] || [];
+  if (!route) return;
+  if (!bs.length) { none('No ' + DAYS.find(d => d[0] === day)[1] + ' blocks on route ' + route + ' for this depot.'); return; }
+  $('list').innerHTML = '<h2 class="q-g">Route ' + esc(route) + '</h2><div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>';
 }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]'), d = e.target.closest('[data-day]');
-  if (b) { $('block').value = ''; pick(b.dataset.b, true); }
-  if (d) { day = d.dataset.day; show(); document.querySelector('[data-day="' + day + '"]').focus(); }
+  if (b) pick(b.dataset.b);
+  if (d) { day = d.dataset.day; drawDays(); pick(''); show(); document.querySelector('[data-day="' + day + '"]').focus(); }
   if (!a) return;
   if (a.dataset.do === 'download') download(picked);
-  if (a.dataset.do === 'print') print([{ b: picked, route: routeOf(picked) }]);
-  if (a.dataset.do === 'all') print(list, true);
+  if (a.dataset.do === 'print') print();
 });
-$('route').addEventListener('change', () => { pick(''); show(); });
-$('block').addEventListener('input', () => { const v = $('block').value.trim(); pick(names[v] || v.length >= 4 ? v : ''); });
+$('depot').addEventListener('change', () => { lsSet('bt_depot', $('depot').value); showDepot(); });   // the app-wide depot
+$('route').addEventListener('change', () => { lsSet('qr_route', $('route').value); pick(''); show(); });
+
+// The ? note: hover with a mouse, tap on a phone.
+const tip = on => { $('tip').hidden = !on; $('help').setAttribute('aria-expanded', String(on)); };
+let byTap = false;                          // opened with a tap / click: stays until the next one
+$('help').addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') tip(true); });
+$('title').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !byTap) tip(false); });
+document.addEventListener('click', e => {
+  if (e.target.closest('#tip')) return;
+  byTap = !!e.target.closest('#help') && !byTap;
+  tip(byTap);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { byTap = false; tip(false); } });
 
 (async () => {
   try {
-    const [[man, blocks], cal] = await Promise.all([Promise.all(['manifest.json', 'blocks.json'].map(f => fetch(GTFS + f).then(r => { if (!r.ok) throw 0; return r.json(); }))), loadCalendar()]);
-    names = blocks;
-    const all = man.routes.slice().sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
-    $('route').innerHTML = all.map(r => '<option value="' + esc(r) + '">' + esc(r) + '</option>').join('');
+    const get = u => fetch(u).then(r => { if (!r.ok) throw 0; return r.json(); });
+    const [man, gtfs, cal] = await Promise.all([get('data/manifest.json'), get('https://deenersin-png.github.io/septa-gtfs/data/manifest.json'), loadCalendar()]);
+    known = new Set(gtfs.routes);
     // Opens on today's kind of day (a holiday runs the Sunday one).
     const iso = nowET().iso, dow = new Date(iso + 'T12:00:00Z').getUTCDay();
     day = (cal && cal[iso] && cal[iso].day) || (dow === 0 ? 'sunday' : dow === 6 ? 'saturday' : 'weekday');
-    const want = new URLSearchParams(location.search).get('block') || '';
-    $('route').value = [(names[want] || {}).route, lsGet('qr_route'), lsGet('bt_route'), '21'].find(r => all.includes(r)) || all[0];
-    if (want) pick(want);
-    await show();
-  } catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load the blocks. Check your connection and reload the page.</p>'; }
+    drawDays();
+    depots = man.districts.map(d => ({ name: d.name, label: d.label || d.name, days: d.days || [] }));
+    $('depot').innerHTML = depots.map(d => '<option>' + esc(d.label) + '</option>').join('');
+    if (depots.some(d => d.label === lsGet('bt_depot'))) $('depot').value = lsGet('bt_depot');
+    await showDepot();
+  } catch (_) { none('Could not load the depots. Check your connection and reload the page.'); }
 })();
 </script>
 <script type="module" src="assets/pa-account-ui.js"></script>
