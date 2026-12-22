@@ -1,14 +1,20 @@
 /* Live "both directions" page: two vertical lines with the bus tags and the
    major stops between them (assets/pa-live-lines.js). Tag colours come from
    .at-nth in pa-scorecard.css. */
-.bl{margin:6px 0 12px;user-select:none;-webkit-user-select:none}
-.bl-ends{display:grid;grid-template-columns:1fr minmax(0,1.3fr) 1fr;align-items:center;gap:6px;min-height:30px}
-.bl-ends.top{margin:8px 0 6px}
-.bl-ends.bot{margin-top:6px}
-.bl-lbl{font-size:14px;font-weight:800;color:var(--blue);letter-spacing:.04em;white-space:nowrap}
-.bl-ends .bl-lbl:first-child{text-align:right;padding-right:10px}
-.bl-ends .bl-lbl:last-child{text-align:left;padding-left:10px}
-.bl-end{font-size:12px;font-weight:700;color:var(--text-dim);text-align:center;line-height:1.2;overflow-wrap:anywhere}
+.bl{user-select:none;-webkit-user-select:none}
+/* The two terminal strips stay on screen, only the lines slide: the top one
+   under the blue header, the bottom one on the bottom bar (--live-top /
+   --live-bot: their measured heights, block-tracker.html). A clipping parent
+   would undo the pinning, so .view-wrap clips without being a scroller. */
+.view-wrap:has(> .bl){overflow:visible;overflow:clip}
+body.has-bar #content:has(.bl){padding-bottom:var(--live-bot,55px)}
+.bl-ends{position:sticky;z-index:5;display:flex;align-items:center;gap:5px;min-height:34px;padding:5px 16px;background:var(--bg)}
+.bl-ends.top{top:var(--live-top,0px);justify-content:flex-start;border-bottom:1px solid var(--border)}
+.bl-ends.bot{bottom:var(--live-bot,55px);justify-content:flex-end;border-top:1px solid var(--border)}
+.bl-lbl{flex:0 0 auto;font-size:16px;font-weight:800;color:var(--blue);letter-spacing:.04em;white-space:nowrap}
+.bl-arr{flex:0 0 20px;width:20px;height:20px;fill:none;stroke:var(--blue);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.bl-end{min-width:0;font-size:13px;font-weight:700;color:var(--text);line-height:1.2;overflow-wrap:anywhere}
+.bl-ends.bot .bl-end{text-align:right}
 .bl-cols{display:flex;justify-content:center}
 .bl-col{position:relative;flex:1 1 0;min-width:0;display:flex}
 .bl-left{justify-content:flex-end}
@@ -43,7 +49,7 @@
 .bl-btn[hidden]{display:none}
 .bl-btn:active{transform:scale(.95)}
 /* Room to scroll the last buses clear of it. */
-.bl{padding-bottom:64px}
+.bl-cols{padding:8px 0 72px}
 .bl-due{color:#6a3fc1;background:var(--card);border:1px solid #6a3fc1;height:17px;padding:0 5px}
 .bl-due:has(.late){color:#c8102e;border-color:#c8102e}
 .bl-from .bl-due{color:#1565c0;border-color:#1565c0}
@@ -51,6 +57,11 @@
 .page-dot.both-dot{flex:0 0 46px}
 .page-dot.both-dot svg{width:18px;height:18px;display:block}
 .page-dot.both-dot.active{background:var(--accent-dim);color:var(--accent);border-color:var(--accent)}
+/* A phone held sideways: the search shares the pickers' row, so the lines keep some height. */
+@media (max-height:480px) and (orientation:landscape){
+  .header:has(.route-bar){padding-top:8px;padding-bottom:6px}
+  .header:has(.route-bar) .input-row .bus-form{flex:1 1 140px !important}
+}
 @media (max-width:360px){
   .bottom-bar{gap:4px}
   .page-dot.both-dot{flex-basis:36px}

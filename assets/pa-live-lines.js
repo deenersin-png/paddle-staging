@@ -15,8 +15,11 @@
 //
 // Both lines share ONE ruler, so the same street sits at the same height in
 // both columns: west / north at the top, east / south at the bottom.
-//   WB / NB buses travel UP their line   (label on top only);
-//   EB / SB buses travel DOWN their line (label at the bottom only).
+//   WB / NB buses travel UP their line: the left one, its direction and
+//     destination in the strip on top, left;
+//   EB / SB buses travel DOWN their line: the right one, its direction and
+//     destination in the strip at the bottom, right.
+// Both strips stay on screen (deen): only the lines slide between them.
 // A bus's height = where it is on the route: its live position, else (gray)
 // where the timetable says it should be, else (layover) the stop it waits at.
 // No shapes file for the route → the buses keep the cards' order, evenly
@@ -231,10 +234,12 @@ export const SHOWS = [['blk', 'Block #'], ['bus', 'Bus #'], ['dep', 'Departs'], 
 // area so it fits any screen). A tap calls onPick with the next choice.
 const POS_KEY = 'bt_both_btn';
 let btn = null, btnPos = null, pick = null;
+// Between the two pinned strips.
 function btnArea() {
   const bar = document.getElementById('bottomBar'), hdr = document.querySelector('.header, header');
-  const top = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.offsetHeight : 0;
-  const end = bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight;
+  const strip = document.querySelector('.bl-ends'), sh = strip ? strip.offsetHeight : 0;
+  const top = (hdr && getComputedStyle(hdr).position === 'sticky' ? (parseFloat(getComputedStyle(hdr).top) || 0) + hdr.offsetHeight : 0) + sh;
+  const end = (bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight) - sh;
   return { x0: 6, x1: Math.max(6, document.documentElement.clientWidth - btn.offsetWidth - 6), y0: top + 6, y1: Math.max(top + 6, end - btn.offsetHeight - 8) };
 }
 function placeBtn() {
@@ -282,6 +287,7 @@ export function showButton(visible, show, onPick) {
   btn.setAttribute('aria-label', 'Show ' + (k === 'late' ? 'on-time performance' : label) + ' on every bus');
   btn.textContent = label;
   placeBtn();
+  requestAnimationFrame(placeBtn);   // again once the strips are drawn
 }
 function valueHtml(it, show) {
   const t = it.tags || {};
@@ -361,16 +367,28 @@ export function bothLinesHtml({ shapes, cols, nowMin, stopFile, show }) {
     if (st.length) { topStop = st[0].name; botStop = st[st.length - 1].name; }
     if (ruler.flip) [topStop, botStop] = [botStop, topStop];
   }
-  const lbl = (col, where) => {
-    const show = where === 'top' ? col.up : !col.up;
-    return '<div class="bl-lbl' + (show ? '' : ' off') + '">' + (show ? (col.up ? '▲ ' : '') + esc(col.label) + (col.up ? '' : ' ▼') : '') + '</div>';
+  // Each direction's own last stop is its destination; else the route's end.
+  const destOf = (col, end) => {
+    const own = col && dirOf(shapes, col.dir);
+    const st = own && own.stops ? own.stops.filter(s => s.d != null) : [];
+    return st.length ? st.reduce((a, b) => (b.d > a.d ? b : a)).name : end;
+  };
+  // "Chelten Av & Germantown Av - FS", "Wissahickon Transit Center dropoff": the place only.
+  const place = n => String(n || '').replace(/\s+-\s+.*$/, '').replace(/\s+(dropoff|drop off)$/i, '').trim();
+  const up = cols.find(c => c.up), down = cols.find(c => !c.up);
+  const arrow = d => '<svg class="bl-arr" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+  // The arrow sits between the direction and its terminal, next to both.
+  const strip = (col, where) => {
+    const dir = '<span class="bl-lbl">' + esc(col ? col.label : '') + '</span>';
+    const end = '<span class="bl-end">' + esc(place(destOf(col, where === 'top' ? topStop : botStop))) + '</span>';
+    return '<div class="bl-ends ' + where + '">' + (where === 'top' ? dir + arrow('M12 20V5M5 12l7-7 7 7') + end : end + arrow('M12 4v15M5 12l7 7 7-7') + dir) + '</div>';
   };
   const mid = '<div class="bl-mid" style="height:' + H + 'px">' +
     stops.map(s => '<span class="bl-stop" style="top:' + s.y.toFixed(1) + 'px">' + esc(s.name) + '</span>').join('') + '</div>';
   const [L, R] = cols;
   let h = '<div class="bl">';
-  h += '<div class="bl-ends top">' + lbl(L, 'top') + '<div class="bl-end">' + esc(topStop) + '</div>' + lbl(R, 'top') + '</div>';
+  h += strip(up, 'top');
   h += '<div class="bl-cols">' + columnHtml(L, ruler, shapes, nowMin, H, 'left', stops, show) + mid + columnHtml(R, ruler, shapes, nowMin, H, 'right', stops, show) + '</div>';
-  h += '<div class="bl-ends bot">' + lbl(L, 'bot') + '<div class="bl-end">' + esc(botStop) + '</div>' + lbl(R, 'bot') + '</div>';
+  h += strip(down, 'bot');
   return h + '</div>';
 }

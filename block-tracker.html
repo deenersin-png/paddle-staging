@@ -118,6 +118,10 @@ body{min-height:100%;background:var(--bg);font-family:'Inter',-apple-system,syst
 .route-bar.one .rb-right{flex-direction:row-reverse;align-items:center;gap:6px;flex-shrink:0}
 .route-bar.one .refresh-tag{min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
 .route-bar.one:not(.find) .rb-route{display:none}
+/* On Live it is the last line of the blue header, so it stays on screen. */
+.header .route-bar{margin-top:8px;padding:0;background:none;border:0}
+.header .live-dot{box-shadow:0 0 0 1.5px #fff}
+.header .live-dot.live{background:#3ddc6f}
 .rb-refresh{display:none}
 .route-bar.one .rb-refresh{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:-2px 0;padding:0;border:1px solid var(--border-light);border-radius:50%;background:var(--card);color:var(--accent);font:inherit;font-size:14px;font-weight:700;line-height:1;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 /* A finger-size tap area around the small icon. */
@@ -342,7 +346,7 @@ a.run-chip:active{opacity:.7}
 </style>
 <link rel="stylesheet" href="assets/pa-scorecard.css">
 <link rel="stylesheet" href="assets/pa-live-map.css">
-<link rel="stylesheet" href="assets/pa-live-lines.css">
+<link rel="stylesheet" href="assets/pa-live-lines.css?v=2">
 <link rel="stylesheet" href="assets/pa-theme.css">
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
@@ -3010,6 +3014,23 @@ function swipeView(step) {
   if (next && (next.mode !== view.mode || next.dir !== cur)) selectView(next.mode, next.dir);
 }
 
+// Live's count line sits in the blue header (Trip Sheets keeps it below). The
+// Both view's terminal strips are pinned right under that header and right on
+// the bottom bar, so both heights are measured (a search adds a header row).
+(function pinLiveBars() {
+  const hdr = document.querySelector('.header'), bar = document.getElementById('bottomBar');
+  if (!ALL_TRIPS_PAGE) hdr.appendChild(document.getElementById('routeBar'));
+  const set = () => {
+    const st = document.documentElement.style;
+    st.setProperty('--live-top', (parseFloat(getComputedStyle(hdr).top) || 0) + hdr.offsetHeight + 'px');
+    if (bar.offsetHeight) st.setProperty('--live-bot', bar.offsetHeight + 'px');
+  };
+  set();
+  if (window.ResizeObserver) { const ro = new ResizeObserver(set); ro.observe(hdr); ro.observe(bar); }
+  window.addEventListener('resize', set);
+  window.addEventListener('load', set);
+})();
+
 // Live's top line: "5 EB · 4 WB · 2 on layover", counted from the same buses
 // the pages below show. A search keeps its own text there (renderBusMain).
 function renderLiveCounts() {
@@ -3842,7 +3863,7 @@ function buildLiveDirPage(dir, anim) {
 // once, one line each, side by side, with the same bus tags and colours as
 // the EB / WB pages (liveDirItems). The lines share one ruler, so a street
 // sits at the same height in both: WB / NB buses go UP (label on top),
-// EB / SB buses go DOWN (label at the bottom). Tap a tag for run, bus and
+// EB / SB buses go DOWN (label at the bottom); both labels stay on screen. Tap a tag for run, bus and
 // where it is. Drawing: assets/pa-live-lines.js; the route's shapes file
 // (data/shapes) places each bus.
 let bothMod = null, bothModP = null;
@@ -3851,7 +3872,7 @@ const bothLoading = new Set();
 function loadBoth(route) {
   if (bothLoading.has(route)) return;
   bothLoading.add(route);
-  if (!bothModP) bothModP = import('./assets/pa-live-lines.js').then(m => (bothMod = m));
+  if (!bothModP) bothModP = import('./assets/pa-live-lines.js?v=2').then(m => (bothMod = m));
   bothModP
     .then(m => m.loadShapes(route).catch(() => null))
     .then(sh => {
@@ -3905,9 +3926,11 @@ function bothTags(it) {
 function buildBothPage(anim) {
   const dirs = routeDirs();
   const head = (txt) => '<div class="section-label' + (anim ? ' fade-in' : '') + '">' + txt + '</div>';
+  if (!state.route) return head('Both directions') + '<div class="at-empty">No buses right now</div>';
   if (dirs.length < 2) return head('Both directions') + '<div class="at-empty">This route has only one direction</div>';
   if (!bothMod || !bothShapes.has(state.route)) { loadBoth(state.route); return head('Both directions') + '<div class="at-empty">Loading…</div>'; }
-  // dirs: EB before WB, NB before SB (the bottom bar's order) = left, right.
+  // The line going up (WB / NB) is on the left, under its label top left; the
+  // one going down (EB / SB) on the right, above its label bottom right.
   const isUp = d => /west|north/i.test(d);
   const upIdx = isUp(dirs[0]) === isUp(dirs[1]) ? 1 : (isUp(dirs[0]) ? 0 : 1);
   const nowMin = serviceNowMin();
@@ -3928,8 +3951,10 @@ function buildBothPage(anim) {
       }),
     };
   });
-  if (!cols[0].items.length && !cols[1].items.length) return head('Both directions') + '<div class="at-empty">No buses right now</div>';
-  return bothMod.bothLinesHtml({ shapes: bothShapes.get(state.route), cols, nowMin, show: bothShow,
+  cols.sort((a, b) => b.up - a.up);
+  // Without buses the lines and terminals still show.
+  const none = !cols[0].items.length && !cols[1].items.length ? head('No buses right now') : '';
+  return none + bothMod.bothLinesHtml({ shapes: bothShapes.get(state.route), cols, nowMin, show: bothShow,
     stopFile: PaTripStops.fileOf(sched.gtfsName || state.route) });
 }
 
