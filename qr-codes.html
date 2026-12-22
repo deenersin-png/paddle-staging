@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Passenger QR Codes</title>
+<!-- Driver's side of the passenger page (ride.html): pick a route, then a
+     block, and get a QR code to show, download or print. The code opens
+     ride.html?b=<block> next to this page, so a code made on the staging site
+     opens the staging site. ?block=9118 opens that block's code. -->
+<script src="analytics.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/pa-account.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b4ea2">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/pa-theme.css">
+<link rel="stylesheet" href="assets/pa-menu.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',system-ui,sans-serif;min-height:100vh;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+.q-head{background:#0b4ea2;padding:8px 16px 14px;border-bottom:3px solid #c8102e}
+.q-head h1{color:#fff;font-size:19px;font-weight:700;text-align:center;margin-bottom:8px}
+.q-pick{display:flex;gap:10px;max-width:640px;margin:0 auto}
+.q-pick label{flex:1;min-width:0;color:#fff;font-size:14px;font-weight:600}
+.q-pick select,.q-pick input{display:block;width:100%;margin-top:4px;min-height:46px;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;font:inherit;font-size:18px;font-weight:700;padding:8px 12px}
+.q-wrap{max-width:640px;margin:0 auto;padding:16px}
+.q-lead{color:#3a4660;font-size:16px;line-height:1.4;margin-bottom:14px}
+.q-h{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px;margin:4px 0 10px}
+.q-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+.q-list button{min-height:56px;padding:6px;border:1.5px solid #c9d3e3;border-radius:10px;background:#fff;color:#08122b;font:inherit;cursor:pointer}
+.q-list b{display:block;font-size:19px} .q-list small{color:#56627a;font-size:13px}
+.q-list button[aria-pressed="true"]{background:#0b4ea2;border-color:#0b4ea2;color:#fff} .q-list button[aria-pressed="true"] small{color:#d3e2fa}
+.q-card{background:#fff;border:1px solid #c9d3e3;border-radius:14px;padding:20px 16px;text-align:center;margin-bottom:18px;scroll-margin-top:70px}
+.q-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.q-btn{flex:1 1 130px;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;border:1.5px solid #0b4ea2;border-radius:10px;background:#fff;color:#0b4ea2;font:inherit;font-size:16px;font-weight:700;text-decoration:none;cursor:pointer}
+.q-btn.main{background:#c8102e;border-color:#c8102e;color:#fff} .q-btn.small{flex:none;min-height:44px;font-size:15px}
+.q-btn:focus-visible,.q-list button:focus-visible{outline:3px solid #ffd100;outline-offset:2px}
+.q-msg{padding:24px 0;text-align:center;color:#56627a} .q-demo{display:inline-block;margin-top:14px;color:#0b4ea2;font-size:15px}
+/* The sign itself, on screen and on paper. */
+.sign h2{font-size:24px;line-height:1.15} .sign p{font-size:16px;color:#3a4660;margin-top:4px}
+.sign svg{display:block;width:min(260px,72vw);margin:12px auto 8px} .sign .blk{font-size:20px;font-weight:700} .sign .fine{font-size:13px;color:#56627a;margin-top:6px}
+#print{display:none}
+@media print{
+  @page{size:letter portrait;margin:.4in}
+  html,body{background:#fff!important;min-height:0;padding:0}
+  body>*:not(#print){display:none!important}
+  #print{display:block;color:#000}
+  #print .sign{text-align:center;break-inside:avoid}
+  #print .sign p,#print .sign .fine{color:#000}
+  #print.one .sign{padding-top:.8in} #print.one h2{font-size:44pt} #print.one p{font-size:20pt;margin-top:.12in} #print.one svg{width:5in;margin:.25in auto} #print.one .blk{font-size:26pt} #print.one .fine{font-size:11pt}
+  #print.many{display:grid;grid-template-columns:1fr 1fr}
+  #print.many .sign{height:3.35in;padding:.14in;border:1px dashed #999} #print.many h2{font-size:15pt} #print.many p{font-size:10pt} #print.many svg{width:1.8in;margin:.06in auto} #print.many .blk{font-size:13pt;margin:0} #print.many .fine{font-size:7.5pt;margin-top:2pt}
+}
+</style>
+<script src="assets/pa-menu.js" defer></script>
+<script src="assets/pa-qr.js"></script>
+</head>
+<body>
+<div class="q-head">
+  <h1>Passenger QR Codes</h1>
+  <div class="q-pick">
+    <label>Route<select id="route"><option value="">Loading…</option></select></label>
+    <label>Or block number<input id="block" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+  </div>
+</div>
+<div class="q-wrap">
+  <div id="card"></div>
+  <p class="q-lead">Pick your block. Passengers who scan the code see this bus live and which connecting buses they can catch. It shows no run number and nothing about you.</p>
+  <div id="list"><p class="q-msg">Loading blocks…</p></div>
+</div>
+<div id="print"></div>
+<script type="module">
+import { loadRoute, loadCalendar, nowET, runsOn } from './assets/pa-ride-data.js';
+const GTFS = 'https://deenersin-png.github.io/septa-gtfs/data/';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };
+const TITLE = 'Need a connection?', LINE = 'Scan to see this bus live and which buses you can catch', FINE = 'Free, no sign-in. Unofficial, not affiliated with SEPTA.';
+const linkOf = b => new URL('ride.html?b=' + encodeURIComponent(b), location.href).href;
+let names = {}, list = [], picked = '';
+
+const signHtml = b => '<div class="sign"><h2>' + TITLE + '</h2><p>' + LINE + '</p>' + PaQR.svg(linkOf(b), { quiet: 4, label: 'QR code for block ' + b }) +
+  '<div class="blk">Block ' + esc(b) + (names[b] ? ' · Route ' + esc(names[b].route) : '') + '</div><div class="fine">' + FINE + '</div></div>';
+
+function pick(b, scroll) {
+  picked = b;
+  document.querySelectorAll('[data-b]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.b === b)));
+  $('card').innerHTML = !b ? '' : !names[b] ? '<p class="q-card">No block ' + esc(b) + ' in this timetable.</p>' :
+    '<div class="q-card">' + signHtml(b) + '<div class="q-acts"><button type="button" class="q-btn main" data-do="download">Download</button>' +
+    '<button type="button" class="q-btn" data-do="print">Print</button><a class="q-btn" target="_blank" rel="noopener" href="' + esc(linkOf(b)) + '">See passenger page</a></div>' +
+    '<a class="q-demo" target="_blank" rel="noopener" href="' + esc(linkOf(b) + '&demo') + '">Try it with made-up live buses</a></div>';
+  if (scroll) $('card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+// The picture for Download: the sign on a white 1200 x 1500 card.
+function picture(b) {
+  const W = 1200, H = 1500, c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = W; c.height = H;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.textAlign = 'center';
+  const text = (t, y, size, weight, color) => { x.fillStyle = color; x.font = weight + ' ' + size + 'px "IBM Plex Sans Condensed", system-ui, sans-serif'; x.fillText(t, W / 2, y, W - 80); };
+  text(TITLE, 150, 104, 700, '#08122b');
+  text(LINE, 225, 46, 400, '#3a4660');
+  const m = PaQR.matrix(linkOf(b)), px = Math.floor(980 / (m.size + 8)), at = (W - px * m.size) / 2, top = 270 + px * 4;
+  x.fillStyle = '#000';
+  for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.dark(r, k)) x.fillRect(at + k * px, top + r * px, px, px);
+  text('Block ' + b + ' · Route ' + names[b].route, 1370, 70, 700, '#08122b');
+  text(FINE, 1440, 34, 400, '#56627a');
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+async function download(b) {
+  const blob = await picture(b), name = 'bus-qr-block-' + b + '.png', file = new File([blob], name, { type: 'image/png' });
+  // iPhones save a picture from the share sheet; elsewhere it downloads.
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function print(blocks) {
+  $('print').className = blocks.length > 1 ? 'many' : 'one';
+  $('print').innerHTML = blocks.map(signHtml).join('');
+  window.print();
+}
+
+async function showRoute(route) {
+  $('list').innerHTML = '<p class="q-msg">Loading blocks…</p>';
+  let f, cal;
+  try { [f, cal] = await Promise.all([loadRoute(route), loadCalendar()]); if (!f) throw 0; }
+  catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load route ' + esc(route) + '. Check your connection and pick it again.</p>'; return; }
+  if ($('route').value !== route) return;                       // another one was picked meanwhile
+  const iso = nowET().iso, all = new Set(), today = new Set();
+  for (const d of ['weekday', 'saturday', 'sunday']) for (const t of f[d] || []) {
+    const b = String(t.block_id || '');
+    if (!b) continue;
+    all.add(b);
+    if (runsOn(cal, iso, t.sv, '')) today.add(b);
+    if (!names[b]) names[b] = { route };
+  }
+  const sort = s => [...s].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const rest = sort(all).filter(b => !today.has(b));
+  list = sort(today);
+  const grid = bs => '<div class="q-list">' + bs.map(b => '<button type="button" data-b="' + esc(b) + '" aria-pressed="' + (b === picked) + '"><b>' + esc(b) + '</b><small>block</small></button>').join('') + '</div>';
+  $('list').innerHTML = (list.length ? '<div class="q-h"><b>Route ' + esc(route) + ' today</b><button type="button" class="q-btn small" data-do="all">Print all ' + list.length + '</button></div>' + grid(list) : '<p class="q-msg">No blocks on route ' + esc(route) + ' today.</p>') +
+    (rest.length ? '<div class="q-h" style="margin-top:20px"><b>Other days</b></div>' + grid(rest) : '');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-b]'), a = e.target.closest('[data-do]');
+  if (b) { $('block').value = ''; pick(b.dataset.b, true); }
+  if (!a) return;
+  if (a.dataset.do === 'download') download(picked);
+  if (a.dataset.do === 'print') print([picked]);
+  if (a.dataset.do === 'all') print(list);
+});
+$('route').addEventListener('change', () => { pick(''); showRoute($('route').value); });
+$('block').addEventListener('input', () => { const v = $('block').value.trim(); pick(names[v] || v.length >= 4 ? v : ''); });
+
+(async () => {
+  try {
+    const [man, blocks] = await Promise.all(['manifest.json', 'blocks.json'].map(f => fetch(GTFS + f).then(r => { if (!r.ok) throw 0; return r.json(); })));
+    names = blocks;
+    const routes = man.routes.slice().sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
+    $('route').innerHTML = routes.map(r => '<option>' + esc(r) + '</option>').join('');
+    const want = new URLSearchParams(location.search).get('block') || '', mine = (names[want] || {}).route || lsGet('bt_route');
+    $('route').value = routes.includes(mine) ? mine : routes.includes('21') ? '21' : routes[0];
+    if (want) pick(want);
+    await showRoute($('route').value);
+  } catch (_) { $('list').innerHTML = '<p class="q-msg">Could not load the blocks. Check your connection and reload the page.</p>'; }
+})();
+</script>
+<script type="module" src="assets/pa-account-ui.js"></script>
+</body>
+</html>

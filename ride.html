@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your bus and its connections</title>
+<meta name="description" content="See where your bus is now and which connecting buses you can catch.">
+<!-- Passenger page, opened from a QR code on the bus: ride.html?b=<block>
+     (&demo = made-up live buses). Public: no menu, sign-in, stats or anything
+     about the driver on it. The driver's side is qr-codes.html. -->
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b4ea2">
+<link rel="icon" href="assets/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/pa-ride.css">
+</head>
+<body>
+<div class="bar">Your bus live <span id="blk"></span></div>
+<div id="demo" hidden>DEMO: made-up live buses and time of day</div>
+<div class="wrap">
+  <div id="top" aria-live="polite"></div>
+  <div id="chips"></div>
+  <main id="main"><p class="note">Finding your bus…</p></main>
+  <footer>Estimates from SEPTA’s live data and timetable. Connecting buses may not wait. Unofficial, not affiliated with SEPTA.</footer>
+</div>
+<script type="module" src="assets/pa-ride.js"></script>
+</body>
+</html>
