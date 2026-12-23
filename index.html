@@ -941,10 +941,20 @@ body.older-pick .hd-dot { display: none; }
 body.alt-pick .older-banner { background: #ff8a00; color: #2b1400; border-bottom-color: #06295a; }
 body.alt-pick header { background: #fff0dc !important; border-bottom: 3px solid #ff8a00 !important; }
 body.alt-pick .hd-dot { display: none; }
-/* Kept bare (deen, Dec 22 2026): two one-line banners, depot + run box, sort. */
+/* Kept bare (deen, Dec 23 2026): one title box with SEPTA's alternate dates in
+   it (today's filled, the next one white), depot + run box, sort. */
 body.alt-pick .older-banner-back, body.alt-pick #day-selector, body.alt-pick .fs-open { display: none !important; }
 body.alt-pick .older-banner { padding: 8px 16px; }
-body.alt-pick .pa-hol { align-items: center; padding: 8px 16px; font-size: 15px; }
+body.alt-pick .older-banner-ico { display: none; }
+body.alt-pick .older-banner-txt { text-align: center; }
+.alt-dates { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 4px 8px; margin: 6px 0 0; padding: 0; list-style: none; }
+.alt-dates:empty { display: none; }
+.alt-m { display: flex; align-items: flex-start; gap: 3px; }
+.alt-m > span { font-size: 13px; font-weight: 700; line-height: 26px; text-transform: uppercase; }
+.alt-d { display: flex; flex-direction: column; align-items: center; min-width: 22px; font-size: 16px; font-weight: 700; line-height: 26px; border-radius: 6px; }
+.alt-d small { font-size: 11px; font-weight: 700; line-height: 12px; padding-bottom: 3px; text-transform: uppercase; }
+.alt-d.now { background: #06295a; color: #fff; padding: 0 6px; }
+.alt-d.next { background: #fff; color: #2b1400; padding: 0 6px; }
 body.alt-pick .hd-tools:not(:has(#type-row:not([hidden]))) { display: none; }
 
 /* Day buttons in capitals: SUNDAY (86) / WEEKDAY (184) / SATURDAY (118). */
@@ -1100,8 +1110,6 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
   <span class="older-banner-txt"><b id="older-banner-kind">OLDER PICK</b> &mdash; you are looking at <b id="older-banner-pick">an older pick</b>, not the current<b id="older-banner-cur"></b> pick.</span>
   <a class="older-banner-back" href="index.html">Back to current pick</a>
 </div>
-<!-- Alternates page only: what runs today / tomorrow (renderHoliday). -->
-<div id="pa-holiday"></div>
 
 <header>
   <div class="hd-depot">
@@ -1377,7 +1385,7 @@ async function initSeasons() {
   if (ALT_MODE) {
     document.body.classList.add('alt-pick');
     document.getElementById('older-banner').hidden = false;
-    document.querySelector('.older-banner-txt').innerHTML = '<b>ALTERNATE PADDLES</b>';
+    document.querySelector('.older-banner-txt').innerHTML = '<b>ALTERNATE PADDLES</b><ul class="alt-dates" id="alt-dates" aria-label="Dates on the alternate schedule"></ul>';
     document.title = 'Alternate Paddles';
   }
 
@@ -1668,18 +1676,22 @@ function specialBanner(i, when) {
   const text = (alt ? 'Alternate paddles ' : i.changed ? i.dayLabel + ' paddles ' : 'Alternate schedule ') + when + ' ' + holDate(i.iso);
   return '<a class="pa-ot-btn ' + (i.changed ? 'pa-ot-sun' : 'pa-ot-alt') + '" href="' + (alt ? 'index.html?alt=1' : 'holidays.html#d-' + i.iso) + '"><b>' + PaTags.esc(text) + '</b></a>';
 }
-// The Alternates page: one line at the very top with the day its paddles are
-// for, "TOMORROW · WED DEC 23".
+// The Alternates page: its title box lists the dates SEPTA still runs the
+// alternate weekday schedule on this depot's routes, from SEPTA's calendar.
+// Today's is marked "Today", the first one after it "Next".
 function renderHoliday() {
-  const el = document.getElementById('pa-holiday');
-  if (!el) return;
-  let html = '';
-  if (ALT_MODE) {
-    const d = specialDays();
-    const list = [['today', d.today], ['tomorrow', d.tomorrow]].filter(x => x[1] && altWeekday(x[1]));
-    html = list.map(([when, i]) => '<div class="pa-hol pa-hol-alt" role="status"><span class="pa-hol-ico" aria-hidden="true">&#9888;</span>'
-      + '<b class="pa-hol-title">' + PaTags.esc((when + ' · ' + holDate(i.iso)).toUpperCase()) + '</b></div>').join('');
-  }
+  const el = document.getElementById('alt-dates');
+  if (!el || !HOLIDAY_DATA || !STATE.runs.length) return;
+  const routes = [...new Set(STATE.runs.flatMap(getRunRoutes))], t = PaHoliday.todayIso();
+  const list = Object.keys(HOLIDAY_DATA.days).filter(iso => iso >= t).sort()
+    .filter(iso => altWeekday(PaHoliday.info(iso, routes, HOLIDAY_DATA)));
+  const next = list.find(iso => iso > t);
+  const months = new Map();
+  list.forEach(iso => { const m = iso.slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push(iso); });
+  const html = [...months].map(([m, days]) => '<li class="alt-m"><span>' + HOL_MON[+m.slice(5) - 1] + '</span>' + days.map(iso => {
+    const tag = iso === t ? 'Today' : iso === next ? 'Next' : '';
+    return '<b class="alt-d' + (iso === t ? ' now' : tag ? ' next' : '') + '" title="' + holDate(iso) + '">' + (+iso.slice(8)) + (tag ? '<small>' + tag + '</small>' : '') + '</b>';
+  }).join('') + '</li>').join('');
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 
