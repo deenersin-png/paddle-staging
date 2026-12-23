@@ -12,6 +12,9 @@
     "frontier":       { "allowsShortRuns": true },
     "midvale":        { "allowsShortRuns": true },
     "southern":       { "allowsShortRuns": true },
-    "victory":        { "allowsShortRuns": true }
+    "victory":        { "allowsShortRuns": true },
+    "victory-d1d2-trolley": { "allowsShortRuns": true },
+    "victory-d1d2-bus": { "allowsShortRuns": true },
+    "victory-m": { "allowsShortRuns": true }
   }
 }

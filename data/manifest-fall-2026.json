@@ -16,6 +16,21 @@
       "days": ["Weekday", "Saturday", "Sunday"]
     },
     {
+      "name": "victory-d1d2-trolley-fall-2026",
+      "label": "Victory D1/D2 Trolley",
+      "days": ["Weekday", "Saturday", "Sunday"]
+    },
+    {
+      "name": "victory-d1d2-bus-fall-2026",
+      "label": "Victory D1/D2 Bus",
+      "days": ["Weekday", "Saturday", "Sunday"]
+    },
+    {
+      "name": "victory-m-fall-2026",
+      "label": "Victory M",
+      "days": ["Weekday", "Saturday", "Sunday"]
+    },
+    {
       "name": "frankford-rail-fall-2026",
       "label": "Frankford Rail",
       "days": ["Weekday", "Saturday", "Sunday"]
