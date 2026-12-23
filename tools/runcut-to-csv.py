@@ -153,7 +153,8 @@ def page_rows(page):
     for y in sorted(lines):
         cs = sorted(lines[y], key=lambda c: c["x0"])
         text = "".join(c["text"] for c in cs)
-        if not text.startswith("|"):
+        # "* |809| ..." = a run SEPTA changed; the star is not a cell
+        if not re.match(r"\*?\s*\|", text):
             continue
         cells, cur = [], None
         for c in cs:
@@ -165,6 +166,17 @@ def page_rows(page):
                 cur += c["text"]
         out.append((y, [x.strip() for x in cells]))
     return out
+
+
+def split_long_route(cells, ncells):
+    """A long route name leaves no room for the line before the block number:
+    "BLVDDIR 1114" is one cell too few. Give the two their own cells."""
+    if len(cells) == ncells - 1:
+        for i, x in enumerate(cells):
+            m = re.fullmatch(r"([A-Z][A-Z0-9 ]*[A-Z0-9])\s+(\d{4})", x)
+            if m:
+                return cells[:i] + [m.group(1), m.group(2)] + cells[i + 1:]
+    return cells
 
 
 def header_fields(text):
@@ -225,6 +237,13 @@ def read_pdf(path, rep):
             rep.add("  skipped page %d (route %s): table columns do not match the %s layout"
                     % (pno, h["route"], fam))
             continue
+        # Old times SEPTA keeps in the file for reference ("SUPERSEDED DO NOT USE
+        # AFTER 11-20-2026"; also printed "SUPERSEEDED"): never this pick's runs.
+        old = re.search(r"SUPERSEE?DED\s+DO NOT USE\s+(AFTER\s+[\d/-]+)?", text)
+        if old:
+            rep.add("  skipped page %d (route %s): %s" % (pno, h["route"], " ".join(old.group(0).split()).lower()))
+            continue
+        rows = [(y, split_long_route(c, ncells)) for y, c in rows]
         data = [(y, c) for y, c in rows
                 if (len(c) == ncells and c[0] not in ("RUN", "NO.")) or len(c) == 1]
         # report / notes pages
