@@ -1635,7 +1635,9 @@ function sheetNotices() {
 }
 // Depots that have alternate paddles in the app (the Alternates page's manifest),
 // by label. Their "Use Alternate Paddles" button and the alternate schedule
-// banner open index.html?alt=1 instead of SEPTA's picking page.
+// banner open index.html?alt=1. SEPTA publishes no alternate paddles for the
+// other depots (Elmwood, Frontier, Victory, Callowhill Rail): they work their
+// regular weekday paddles on those days, so they get no button.
 let ALT_LABELS = new Set();
 function loadAltLabels(season) {
   fetch('data/' + season.manifest.replace(/^manifest[-_]/, 'manifest-alternate-'))
@@ -1714,21 +1716,19 @@ function renderOvertime() {
   let html = '';
   const esc = PaTags.esc;
   let days = '';   // under the overtime links
-  // Every depot, on that date only: what to use today (the sheet's H-K columns).
-  days += sheetNotices().map(n => {
+  // On that date only: what to use today (the sheet's H-K columns). Sunday
+  // paddles: every depot. Alternate paddles: only depots that have them.
+  const notices = sheetNotices().filter(n => n.kind === 'sunday' || depotHasAlternates());
+  days += notices.map(n => {
     const name = n.name || PaHoliday.holidayName(n.iso) || 'Today';
     if (n.kind === 'sunday') {
       return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b></button>';
     }
-    // Depots with alternates in the app: the Alternates page. Others: SEPTA's picking page.
-    if (depotHasAlternates()) {
-      return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b></a>';
-    }
-    return '<a class="pa-ot-btn pa-ot-alt" href="https://www4.septa.org/picking/" target="_blank" rel="noopener"><b>' + esc(n.title + ' on SEPTA\'s site') + ' &#8599;</b></a>';
+    return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b></a>';
   }).join('');
   if (!NOT_REGULAR) {
     const d = specialDays();
-    if (d.today && !sheetNotices().length) days += specialBanner(d.today, 'today');
+    if (d.today && !notices.length) days += specialBanner(d.today, 'today');
     if (d.tomorrow) days += specialBanner(d.tomorrow, 'tomorrow');
   }
   // Depot announcements (ANNOUNCEMENTS below), one format: .pa-note.

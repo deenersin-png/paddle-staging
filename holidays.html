@@ -104,7 +104,7 @@ details.past .day{opacity:.6}
     <div class="kind sun"><b class="k">SUNDAY SCHEDULE</b>
       SEPTA runs the Sunday timetable. The Sunday paddles are complete: use them for the day.</div>
     <div class="kind alt"><b class="k">ALTERNATE SCHEDULE</b>
-      A special timetable. On an alternate weekday most depots have <b>alternate paddles</b>, on the <a href="index.html?alt=1">Alternates</a> page. Depots without them: run times, reports and pull-outs in the app come from the regular paddles and may not match. Live and Trip Sheets show the day's real trips.</div>
+      A special timetable. On an alternate weekday most depots have <b>alternate paddles</b>, on the <a href="index.html?alt=1">Alternates</a> page. Depots without them work their regular weekday paddles. Live and Trip Sheets show the day's real trips.</div>
   </div>
 
   <div id="list"><p class="msg">Loading SEPTA's calendar&hellip;</p></div>
@@ -178,8 +178,7 @@ details.past .day{opacity:.6}
           const a = i.altDepots;
           badges += '<span class="badge alt">ALTERNATE ' + esc(i.dayLabel.toUpperCase()) + ' &middot; ALTERNATE PADDLES</span>';
           lines.push('<li><b>Alternate paddles</b> on the Alternates page: ' + esc(a.have.join(', ')) + '.</li>');
-          if (a.none.length) lines.push('<li class="warn"><b>No alternate paddles</b> for ' + esc(a.none.join(', ')) + ': run times, reports and pull-outs come from the regular '
-            + esc(i.dayLabel) + ' paddles and may not match.</li>');
+          if (a.none.length) lines.push('<li><b>Regular ' + esc(i.dayLabel) + ' paddles</b> for ' + esc(a.none.join(', ')) + ': SEPTA has no alternate paddles for them.</li>');
         } else {
           badges += '<span class="badge alt">ALTERNATE ' + esc(i.dayLabel.toUpperCase()) + ' &middot; NO PADDLES</span>';
           lines.push('<li class="warn"><b>No paddles:</b> run times, reports and pull-outs come from the regular ' + esc(i.dayLabel) + ' paddles and may not match.</li>');
