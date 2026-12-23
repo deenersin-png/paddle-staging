@@ -463,9 +463,7 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     drawDays(); drawRuns();
 
     // Holddown: the relief packages the depot publishes fill the whole week.
-    // Comly relief packages are offline for now (Dec 20 2026); drop the
-    // depotKey check to bring them back.
-    if (!isRegular && w.depotKey !== 'comly') {
+    if (!isRegular) {
       const pkg = el('div', 'pa-field'); pkg.style.marginTop = '14px';
       parent.appendChild(pkg);
       E.slugForDate(w.depotKey, today)

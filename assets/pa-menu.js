@@ -35,8 +35,7 @@
     ['Relief Runs', 'holdowner-fall-2026.html'],
     // [name, link, badge, kind, first day it is gone]: Comly relief runs,
     // shown 14 days (Dec 20 - Jan 2), then only the Relief Runs link stays.
-    // Offline Dec 20 2026 (Comly relief runs being checked). Uncomment to bring back.
-    // ['Comly Relief Runs', 'holdowner-fall-2026.html?district=comly', 'new', '', '2027-01-03'],
+    ['Comly Relief Runs', 'holdowner-fall-2026.html?district=comly', 'new', '', '2027-01-03'],
     ['Passenger QR Codes', 'qr-codes.html', 'new'],
     ['Detours',    'detours.html'],
     ['Alternates', 'index.html?alt=1'],
