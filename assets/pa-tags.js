@@ -64,7 +64,9 @@
   // ---- routes -------------------------------------------------------------
   // The pick and GTFS name the owl lines "L1 OWL" / "B1 OWL"; the app's
   // 3-character names for them.
-  const SHORT = { 'L1 OWL': 'MFO', 'B1 OWL': 'BSO' };
+  // "D1-D2B" (buses in place of the D1/D2 trolleys) stays one route: those
+  // blocks are not in GTFS, so there is no telling D1 from D2 at a moment.
+  const SHORT = { 'L1 OWL': 'MFO', 'B1 OWL': 'BSO', 'D1-D2B': 'D1-D2' };
   const shortRoute = r => { r = String(r == null ? '' : r).trim(); return SHORT[r.toUpperCase()] || r; };
   /** A pick route label's routes: "21-42" → ["21","42"], "L1 OWL" → ["MFO"]. */
   function labelRoutes(label) {
