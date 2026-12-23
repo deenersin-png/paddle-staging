@@ -79,7 +79,8 @@
         if ((dow === 6 && addDays(h, -1) === iso) || (dow === 0 && addDays(h, 1) === iso)) return fixed[f] + ' (observed)';
       }
     }
-    if (md >= '12-26' && md <= '12-30') return 'Holiday week';
+    // Weekdays only: that Saturday and Sunday run the regular weekend schedule.
+    if (md >= '12-26' && md <= '12-30' && ![0, 6].includes(dateOf(iso).getDay())) return 'Holiday week';
     return '';
   }
 

@@ -1718,18 +1718,24 @@ function renderOvertime() {
   let days = '';   // under the overtime links
   // On that date only: what to use today (the sheet's H-K columns). Sunday
   // paddles: every depot. Alternate paddles: only depots that have them.
-  const notices = sheetNotices().filter(n => n.kind === 'sunday' || depotHasAlternates());
-  days += notices.map(n => {
+  // Never on a Saturday or Sunday: weekends run the regular schedule (user's rule, 2026-12-23).
+  const special = NOT_REGULAR ? {} : specialDays();
+  const weekend = [0, 6].includes(PaHoliday.dateOf(PaHoliday.todayIso()).getDay());
+  const notices = sheetNotices().filter(n => n.kind === 'sunday' || (depotHasAlternates() && !weekend));
+  // Alternate paddles today AND tomorrow: one button for both (user's rule, 2026-12-23).
+  const altBoth = depotHasAlternates() && !!special.tomorrow && altWeekday(special.tomorrow)
+    && (notices.length ? notices.every(n => n.kind === 'alt') : !!special.today && altWeekday(special.today));
+  if (altBoth) days += '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>Alternate paddles today and tomorrow</b></a>';
+  else days += notices.map(n => {
     const name = n.name || PaHoliday.holidayName(n.iso) || 'Today';
     if (n.kind === 'sunday') {
       return '<button type="button" class="pa-ot-btn pa-ot-sun" data-pa-hol-day="Sunday"><b>' + esc(name + ' · ' + n.title) + '</b></button>';
     }
     return '<a class="pa-ot-btn pa-ot-alt" href="index.html?alt=1"><b>' + esc(name + ' · ' + n.title) + '</b></a>';
   }).join('');
-  if (!NOT_REGULAR) {
-    const d = specialDays();
-    if (d.today && !notices.length) days += specialBanner(d.today, 'today');
-    if (d.tomorrow) days += specialBanner(d.tomorrow, 'tomorrow');
+  if (!altBoth) {
+    if (special.today && !notices.length) days += specialBanner(special.today, 'today');
+    if (special.tomorrow) days += specialBanner(special.tomorrow, 'tomorrow');
   }
   // Depot announcements (ANNOUNCEMENTS below), one format: .pa-note.
   const cur = !NOT_REGULAR && STATE.manifest && (STATE.manifest.districts || []).find(x => x.name === STATE.currentDistrict);
