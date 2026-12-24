@@ -89,6 +89,8 @@
 .sw-bb{display:block;width:100%;min-height:64px;padding:14px 18px;text-align:left;background:var(--ink2);border:2px solid var(--line3);border-radius:8px;color:var(--bright);cursor:pointer;font-family:var(--sans);-webkit-tap-highlight-color:transparent}
 .sw-bb .t{display:block;font-size:20px;font-weight:600;line-height:1.2}
 .sw-bb .s{display:block;font-family:var(--mono);font-size:15px;color:var(--text);margin-top:4px;line-height:1.35}
+.sw-weeks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:4px}
+.sw-weeks .sw-bb{text-align:center;padding:12px 8px}
 .sw-bb:active{transform:scale(.99)}
 .sw-bb.on{background:var(--bright);border-color:var(--bright);color:var(--ink)}
 .sw-bb.on .s{color:var(--ink)}

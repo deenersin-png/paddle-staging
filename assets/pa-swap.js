@@ -61,9 +61,10 @@ export const OFFER_VERSION = 1;
 /** Minimum rest between two runs, checked for BOTH operators. */
 export const MIN_REST_MIN = 8 * 60;
 
-/** How many weeks ahead an offer can be posted, counting this one: only the
- *  current Sunday-to-Saturday week. */
-export const WEEKS_AHEAD = 1;
+/** How many weeks ahead an offer can be posted, counting this one: the
+ *  current Sunday-to-Saturday week and the next. The swap itself still stays
+ *  inside one of them. */
+export const WEEKS_AHEAD = 2;
 
 /** No offer for a run that starts within this many minutes (or has started). */
 export const CUTOFF_MIN = 120;
@@ -380,7 +381,7 @@ export function buildOffer(input, poster, today, nowMs) {
   if (!give || !give.runNo || !give.date) return { error: 'Pick the day and run you are offering.' };
   const ws = weekOf(give.date);
   if (give.date < today) return { error: 'That day has already passed.' };
-  if (!weekChoices(today).includes(ws)) return { error: 'Swaps are for this week only (Sunday to Saturday).' };
+  if (!weekChoices(today).includes(ws)) return { error: 'Swaps are for this week and next week only.' };
   if (nowMs != null && runInCutoff(give, nowMs)) return { error: CUTOFF_TEXT };
   const list = (wants || []).filter(Boolean);
   if (!list.length) return { error: 'Pick at least one thing you would take in return.' };

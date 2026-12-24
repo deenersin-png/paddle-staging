@@ -598,7 +598,7 @@ export function mount(root, deps) {
   //
   // One question per screen, answered with big buttons, so it works with a
   // thumb between trips:
-  //   day      which day of this week to swap (today only while its run is
+  //   day      which day to swap, this week or next (today only while its run is
   //            more than two hours away, W.CUTOFF_MIN)
   //   run      only when that day has no run on file: add it by run number
   //   same     same day or a different day
@@ -614,7 +614,9 @@ export function mount(root, deps) {
   for (let m = 360; m <= 1620; m += 30) FINISH_OPTS.push([String(m), S.fmtClock(m) + (m >= 1440 ? ' (next day)' : '')]);
 
   function renderWizard(offer) {
-    const ws = W.weekOf(today());
+    const weeks = W.weekChoices(today());
+    const offerWeek = offer && W.weekOf(offer.give.date);
+    const ws = weeks.includes(offerWeek) ? offerWeek : weeks[0];
     const blank = { step: 'day', weekStart: ws, date: null, give: null, needRun: false, same: null, wantDates: [],
       prefs: { flexible: false, excludeRoutes: [], earliestMin: null, latestMin: null, note: '' }, days: null, routes: null, adding: false };
     const w = st.wizard = offer ? {
@@ -631,7 +633,7 @@ export function mount(root, deps) {
 
   const stepsOf = w => ['day', ...(w.needRun ? ['run'] : []), 'same', ...(w.same === false ? ['wantday'] : []), 'time', 'routes', 'review'];
 
-  // Days I could work someone's run in return: this week, not past, not the
+  // Days I could work someone's run in return: the same week, not past, not the
   // day I give, and not a day I already work or am away.
   function wantableDays(w) {
     return W.weekDates(w.weekStart).filter(d => {
@@ -685,10 +687,24 @@ export function mount(root, deps) {
     // ---- which day
     if (w.step === 'day') {
       q.textContent = 'Which day do you want to swap?';
+      const weeks = W.weekChoices(today());
+      const pickWeek = el('div', 'sw-weeks');
+      weeks.forEach((ws, i) => {
+        const b = bigButton(i ? 'Next week' : 'This week', W.fmtDay(ws).slice(4) + '–' + W.fmtDay(S.addDays(ws, 6)).slice(4), () => {
+          if (ws === w.weekStart) return;
+          // A swap stays inside one week, so the days picked in the other go.
+          Object.assign(w, { weekStart: ws, days: null, date: null, give: null, needRun: false, wantDates: [], routes: null });
+          drawStep();
+        }, ws === w.weekStart ? 'on' : '');
+        b.setAttribute('aria-pressed', String(ws === w.weekStart));
+        pickWeek.appendChild(b);
+      });
+      content.appendChild(pickWeek);
       if (!w.days) {
         say('Loading your week…');
-        daysFor(W.weekDates(w.weekStart)).then(m => { w.days = m; if (st.wizard === w && w.step === 'day') drawStep(); })
-          .catch(() => fail('Could not load your schedule. Check your signal and try again.'));
+        const ws = w.weekStart;
+        daysFor(W.weekDates(ws)).then(m => { if (w.weekStart !== ws) return; w.days = m; if (st.wizard === w && w.step === 'day') drawStep(); })
+          .catch(() => w.weekStart === ws && fail('Could not load your schedule. Check your signal and try again.'));
       }
       const nowMs = Date.now();
       W.weekDates(w.weekStart).forEach(d => {
@@ -763,7 +779,7 @@ export function mount(root, deps) {
     if (w.step === 'same') {
       q.textContent = 'Swap for the same day or a different day?';
       content.appendChild(bigButton('Same day', 'Another run on ' + W.longDay(w.date), () => { w.same = true; nextStep(); }, w.same === true ? 'on' : ''));
-      content.appendChild(bigButton('Different day', 'Work someone\'s run on a day you\'re off this week', () => { w.same = false; nextStep(); }, w.same === false ? 'on' : ''));
+      content.appendChild(bigButton('Different day', 'Work someone\'s run on a day you\'re off that week', () => { w.same = false; nextStep(); }, w.same === false ? 'on' : ''));
       next.disabled = w.same == null;
       next.addEventListener('click', () => nextStep());
       return;
@@ -775,7 +791,7 @@ export function mount(root, deps) {
       const days = wantableDays(w);
       w.wantDates = w.wantDates.filter(d => days.includes(d));
       if (!days.length) {
-        content.appendChild(el('div', 'sw-bcard', 'You work every other day left this week, so there is no day to trade into. Go back and choose Same day.'));
+        content.appendChild(el('div', 'sw-bcard', 'You work every other day left that week, so there is no day to trade into. Go back and choose Same day.'));
         next.disabled = true;
         return;
       }
@@ -908,7 +924,7 @@ export function mount(root, deps) {
         go('mine');
       } catch (e) {
         next.disabled = false;
-        fail(e && e.code === 'no-season' ? 'This week is not in a picking the app knows yet.' : errText(e));
+        fail(e && e.code === 'no-season' ? 'That week is not in a picking the app knows yet.' : errText(e));
       }
     });
   }
