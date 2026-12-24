@@ -94,6 +94,7 @@
   table.cg th{font-size:8px;line-height:1.1;font-weight:500;letter-spacing:0;text-transform:none;color:#333;text-align:left;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
   table.cg td{padding:1px 3px;border-bottom:1px solid #ddd;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
   table.cg th b{font-weight:800;color:var(--ink)}
+  table.cg td.t{text-align:right}
   table.cg td.ar{font-weight:800;width:1em;padding:1px 1px}
   table.cg td.x{color:#333;font-weight:500}
   table.cg tbody tr:nth-child(even) td{background:#f4f5f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -444,12 +445,17 @@ const sameStop = (x, y) => keyStop(x) === keyStop(y) || (parts(x).length === 2 &
 function colLines(a, b) {
   let name = a || b;
   if (a && b && keyStop(a) === keyStop(b)) name = tinyStop(a).length <= tinyStop(b).length ? a : b;
-  else if (a && b) { const pa = parts(a), pb = parts(b); return [pa[0], pb[0], '<b>' + esc(pa[1]) + '</b>'].map(x => x.startsWith('<b>') ? x : esc(x)); }
+  // Every word on its own line ("Spring / Garden"), the cross street bold.
+  const words = x => String(x).split(/\s+/).filter(Boolean).map(esc);
+  const bold = x => words(x).map(w => '<b>' + w + '</b>');
+  if (a && b && keyStop(a) !== keyStop(b)) { const pa = parts(a), pb = parts(b); return [...words(pa[0]), ...words(pb[0]), ...bold(pa[1])]; }
   const ps = tinyStop(name).split(/\s*&\s*/);
-  if (ps.length === 2) return [esc(ps[0]), '<b>' + esc(ps[1]) + '</b>'];
-  return tinyStop(name).split(/\s+/).map(esc);
+  if (ps.length === 2) return [...words(ps[0]), ...bold(ps[1])];
+  return words(tinyStop(name));
 }
 
+// Compact headings call a route change by its paddle code, CG (deen).
+const cpType = c => String(c || '').toUpperCase() === 'CG' ? 'CG' : typeText(c);
 function renderCompact() {
   const { run, iso, dayType, season, district, depotKey, tripCount, pieces } = model;
   const sh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
@@ -467,28 +473,29 @@ function renderCompact() {
         .reduce((acc, l) => mergeStops(acc, l, (x, y) => keyStop(x) === keyStop(y)).map(e => e.a || e.b), []);
       const A = lineOf(dirA), B = lineOf(rs.find(r => r.dirId !== dirA) ? rs.find(r => r.dirId !== dirA).dirId : null).reverse();
       const cols = mergeStops(A, B, sameStop).map(e => ({ a: e.a, b: e.b, lines: colLines(e.a, e.b) }));
-      const head = `<tr><th></th>${cols.map(c => `<th>${c.lines.join('<br>')}</th>`).join('')}<th></th>${opts.lay ? '<th>Lay</th>' : ''}${opts.ldr ? '<th>Ldr</th>' : ''}${opts.fol ? '<th>Fol</th>' : ''}</tr>`;
+      const head = `<tr><th></th>${cols.map(c => `<th>${c.lines.join('<br>')}</th>`).join('')}<th></th>${opts.lay ? '<th>Layover</th>' : ''}${opts.ldr ? '<th>Leader</th>' : ''}${opts.fol ? '<th>Follower</th>' : ''}</tr>`;
       const body = rs.map(r => {
         const isA = r.dirId === dirA;
         const at = new Map(r.tps.map(x => [keyStop(x.name), x.min]));
         const cells = cols.map(c => {
           const nm = isA ? c.a : c.b;
           const v = nm != null ? at.get(keyStop(nm)) : undefined;
-          return `<td>${v != null ? esc(tm(v)) : ''}</td>`;
+          return `<td class="t">${v != null ? esc(tm(v)) : ''}</td>`;
         }).join('');
-        const lb = x => x ? `${esc(x.block)} ${esc(sh(x.time))}` : '—';
+        // h:mm times get a figure space in front so they line up under hh:mm.
+        const lb = x => x ? `${esc(x.block)} ${sh(x.time).length < 6 ? '\u2007' : ''}${esc(sh(x.time))}` : '—';
         // The arrow on the side of the terminal the trip leaves from.
         return `<tr><td class="ar">${isA ? '→' : ''}</td>${cells}<td class="ar">${isA ? '' : '←'}</td>${opts.lay ? `<td class="x">${r.lay != null ? r.lay + 'm' : ''}</td>` : ''}${opts.ldr ? `<td class="x">${lb(r.ldr)}</td>` : ''}${opts.fol ? `<td class="x">${lb(r.fol)}</td>` : ''}</tr>`;
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
-    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
+    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
   }
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
   sheet.innerHTML = `<div class="cp">
     <div class="cp-top"><b class="cp-t">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</b>
-      <span>${esc(S.dayLabel(dayType))} · ${esc(S.fmtDate(iso))}</span>
-      ${opts.facts ? `${f('Report', cleanTime(run.startText))}${f(run.pieces[0] && isRelief(run.pieces[0].startType) ? 'Relief' : 'Out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}${f(run.pieces.length && isRelief(run.pieces[run.pieces.length - 1].endType) ? 'Relieved' : 'In', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
+      <span>${esc(S.dayLabel(dayType))}</span>
+      ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     ${blocks.join('')}
     <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div></div>`;
 }
