@@ -96,7 +96,8 @@
   table.cg th b{font-weight:800;color:var(--ink)}
   table.cg td.t{text-align:right}
   table.cg td.b{padding-right:1px}
-  table.cg td.ar{font-weight:800;width:1em;padding:1px 1px}
+  table.cg .ly{font-weight:600;font-size:9px;color:var(--accent)}
+  table.cg td.ar{font-weight:800;padding:1px 2px;text-align:center}
   table.cg td.x{color:#333;font-weight:500}
   table.cg tbody tr:nth-child(even) td{background:#f4f5f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .sheet.big .cp, .sheet.big table.cg{font-size:12px} .sheet.big table.cg th{font-size:9.5px}
@@ -474,7 +475,7 @@ function renderCompact() {
         .reduce((acc, l) => mergeStops(acc, l, (x, y) => keyStop(x) === keyStop(y)).map(e => e.a || e.b), []);
       const A = lineOf(dirA), B = lineOf(rs.find(r => r.dirId !== dirA) ? rs.find(r => r.dirId !== dirA).dirId : null).reverse();
       const cols = mergeStops(A, B, sameStop).map(e => ({ a: e.a, b: e.b, lines: colLines(e.a, e.b) }));
-      const head = `<tr><th></th>${cols.map(c => `<th>${c.lines.join('<br>')}</th>`).join('')}<th></th>${opts.lay ? '<th>Layover</th>' : ''}${opts.ldr ? '<th colspan="2">Leader</th>' : ''}${opts.fol ? '<th colspan="2">Follower</th>' : ''}</tr>`;
+      const head = `<tr><th></th>${cols.map(c => `<th>${c.lines.join('<br>')}</th>`).join('')}<th></th>${opts.ldr ? '<th colspan="2">Leader</th>' : ''}${opts.fol ? '<th colspan="2">Follower</th>' : ''}</tr>`;
       // A leader / follower block is written only when it changes from the
       // row above; otherwise just its departure (deen).
       let prevL = null, prevF = null;
@@ -493,7 +494,9 @@ function renderCompact() {
         // The arrow on the side of the terminal the trip leaves from.
         const L = prevL, F = prevF;
         prevL = r.ldr ? r.ldr.block : null; prevF = r.fol ? r.fol.block : null;
-        return `<tr><td class="ar">${isA ? '→' : ''}</td>${cells}<td class="ar">${isA ? '' : '←'}</td>${opts.lay ? `<td class="x">${r.lay != null ? r.lay + 'm' : ''}</td>` : ''}${opts.ldr ? lb(r.ldr, L) : ''}${opts.fol ? lb(r.fol, F) : ''}</tr>`;
+        // The layover at the other end, where the trip arrives (deen).
+        const ly = opts.lay && r.lay != null ? `<span class="ly">${r.lay}m</span>` : '';
+        return `<tr><td class="ar">${isA ? '→' : ly}</td>${cells}<td class="ar">${isA ? ly : '←'}</td>${opts.ldr ? lb(r.ldr, L) : ''}${opts.fol ? lb(r.fol, F) : ''}</tr>`;
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
