@@ -150,8 +150,8 @@
     return isoOf(new Date(+p[0], +p[1] - 1, +p[2] + n));
   }
   /** [{ start, end }] -> the work years on the sheet, oldest first:
-   *  { start, last, label } in "YYYY-MM-DD". A missing end is the day
-   *  before the next row's start, else 52 weeks on. The label is the year
+   *  { start, last, label } in "YYYY-MM-DD". A year ends the day before
+   *  the next row's start; the last row uses its own end, else 52 weeks on. The label is the year
    *  the work year mostly falls in (the year of its last day). */
   function buildYears(rows) {
     var ys = (rows || []).map(function (r) {
@@ -159,7 +159,12 @@
       return { start: isoOf(s), last: e && e >= s ? isoOf(e) : '' };
     }).sort(function (a, b) { return a.start < b.start ? -1 : 1; });
     ys.forEach(function (y, i) {
-      if (!y.last) y.last = ys[i + 1] ? addDaysIso(ys[i + 1].start, -1) : addDaysIso(y.start, 363);
+      // The next row's start decides: this year ends the day before it, even
+      // when "End Year" was not changed to match. One date to edit, and no
+      // day counted in two years. (Not when the sheet skips a whole year.)
+      var next = ys[i + 1];
+      if (next && next.start <= addDaysIso(y.start, 420)) y.last = addDaysIso(next.start, -1);
+      else if (!y.last) y.last = addDaysIso(y.start, 363);
       y.label = y.last.slice(0, 4);
     });
     return ys;
