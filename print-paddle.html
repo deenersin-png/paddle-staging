@@ -86,10 +86,10 @@
      shirt pocket); each piece in its own frame inside it (deen). */
   .cp{font-size:10px;border:2px solid var(--ink);border-radius:6px;padding:6px 8px;width:fit-content;max-width:100%}
   /* width 0 / min-width 100%: the title line wraps to the pieces' width instead of widening the frame. */
-  .cp-top{width:0;min-width:100%;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:4px;margin-bottom:6px}
-  .cp-top .cp-t{font-size:15px;font-weight:800}
+  .cp-title{font-size:16px;font-weight:800}
+  .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding:1px 0 4px;margin-bottom:8px;font-size:10.5px}
+  .cp-top .cp-day{font-weight:700}
   .cp-top b{font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
-  .cp-top .cp-t{color:var(--ink);text-transform:none;letter-spacing:0}
   .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
   .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
@@ -485,12 +485,13 @@ function renderCompact() {
     blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
   }
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
-  sheet.innerHTML = `<div class="cp">
-    <div class="cp-top"><b class="cp-t">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</b>
-      <span>${esc(S.dayLabel(dayType))}</span>
+  // Title, then the day / times line under it, a rule across the page, and
+  // under the rule the frame round the pieces (deen).
+  sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
+    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
-    ${blocks.join('')}
-    <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div></div>`;
+    <div class="cp">${blocks.join('')}</div>
+    <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
 }
 
 main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
