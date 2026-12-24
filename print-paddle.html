@@ -90,10 +90,11 @@
   .cp-piece{margin-bottom:6px;break-inside:avoid}
   .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
-  table.cg{table-layout:auto;width:100%;font-size:10px;border-collapse:collapse}
-  table.cg th{font-size:8px;line-height:1.15;font-weight:700;letter-spacing:0;text-transform:none;color:#333;text-align:left;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
+  table.cg{table-layout:auto;width:auto;font-size:10px;border-collapse:collapse}
+  table.cg th{font-size:8px;line-height:1.1;font-weight:500;letter-spacing:0;text-transform:none;color:#333;text-align:left;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
   table.cg td{padding:1px 3px;border-bottom:1px solid #ddd;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
-  table.cg td.ar{font-weight:800;width:1.2em}
+  table.cg th b{font-weight:800;color:var(--ink)}
+  table.cg td.ar{font-weight:800;width:1em;padding:1px 1px}
   table.cg td.x{color:#333;font-weight:500}
   table.cg tbody tr:nth-child(even) td{background:#f4f5f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .sheet.big .cp, .sheet.big table.cg{font-size:12px} .sheet.big table.cg th{font-size:9.5px}
@@ -438,11 +439,15 @@ const keyStop = n => tinyStop(n).split(/\s+/).filter(w => !/^(N|S|E|W|Term|Loop|
 const parts = n => keyStop(n).split(/\s*&\s*/);
 // Same stop, or the same cross street on a parallel street (Chestnut & 60th / Walnut & 60th).
 const sameStop = (x, y) => keyStop(x) === keyStop(y) || (parts(x).length === 2 && parts(y).length === 2 && parts(x)[1] === parts(y)[1]);
-function colName(a, b) {
-  if (!a || !b) return tinyStop(a || b);
-  if (keyStop(a) === keyStop(b)) return tinyStop(a).length <= tinyStop(b).length ? tinyStop(a) : tinyStop(b);
-  const pa = parts(a), pb = parts(b);
-  return pa[0] + '/' + pb[0] + ' & ' + pa[1];
+// A column heading as stacked lines (narrow columns, deen): the streets one
+// per line, the cross street they share last and bold - Chest / Walnut / **60th**.
+function colLines(a, b) {
+  let name = a || b;
+  if (a && b && keyStop(a) === keyStop(b)) name = tinyStop(a).length <= tinyStop(b).length ? a : b;
+  else if (a && b) { const pa = parts(a), pb = parts(b); return [pa[0], pb[0], '<b>' + esc(pa[1]) + '</b>'].map(x => x.startsWith('<b>') ? x : esc(x)); }
+  const ps = tinyStop(name).split(/\s*&\s*/);
+  if (ps.length === 2) return [esc(ps[0]), '<b>' + esc(ps[1]) + '</b>'];
+  return tinyStop(name).split(/\s+/).map(esc);
 }
 
 function renderCompact() {
@@ -461,8 +466,8 @@ function renderCompact() {
         .map(r => r.tps.map(x => x.name))
         .reduce((acc, l) => mergeStops(acc, l, (x, y) => keyStop(x) === keyStop(y)).map(e => e.a || e.b), []);
       const A = lineOf(dirA), B = lineOf(rs.find(r => r.dirId !== dirA) ? rs.find(r => r.dirId !== dirA).dirId : null).reverse();
-      const cols = mergeStops(A, B, sameStop).map(e => ({ a: e.a, b: e.b, name: colName(e.a, e.b) }));
-      const head = `<tr><th></th>${cols.map(c => `<th>${esc(c.name)}</th>`).join('')}${opts.lay ? '<th>Lay</th>' : ''}${opts.ldr ? '<th>Ldr</th>' : ''}${opts.fol ? '<th>Fol</th>' : ''}</tr>`;
+      const cols = mergeStops(A, B, sameStop).map(e => ({ a: e.a, b: e.b, lines: colLines(e.a, e.b) }));
+      const head = `<tr><th></th>${cols.map(c => `<th>${c.lines.join('<br>')}</th>`).join('')}<th></th>${opts.lay ? '<th>Lay</th>' : ''}${opts.ldr ? '<th>Ldr</th>' : ''}${opts.fol ? '<th>Fol</th>' : ''}</tr>`;
       const body = rs.map(r => {
         const isA = r.dirId === dirA;
         const at = new Map(r.tps.map(x => [keyStop(x.name), x.min]));
@@ -472,7 +477,8 @@ function renderCompact() {
           return `<td>${v != null ? esc(tm(v)) : ''}</td>`;
         }).join('');
         const lb = x => x ? `${esc(x.block)} ${esc(sh(x.time))}` : '—';
-        return `<tr><td class="ar">${isA ? '→' : '←'}</td>${cells}${opts.lay ? `<td class="x">${r.lay != null ? r.lay + 'm' : ''}</td>` : ''}${opts.ldr ? `<td class="x">${lb(r.ldr)}</td>` : ''}${opts.fol ? `<td class="x">${lb(r.fol)}</td>` : ''}</tr>`;
+        // The arrow on the side of the terminal the trip leaves from.
+        return `<tr><td class="ar">${isA ? '→' : ''}</td>${cells}<td class="ar">${isA ? '' : '←'}</td>${opts.lay ? `<td class="x">${r.lay != null ? r.lay + 'm' : ''}</td>` : ''}${opts.ldr ? `<td class="x">${lb(r.ldr)}</td>` : ''}${opts.fol ? `<td class="x">${lb(r.fol)}</td>` : ''}</tr>`;
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
