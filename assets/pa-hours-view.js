@@ -321,7 +321,10 @@ export function mount(root, opts = {}) {
    *  out again only when the schedule or the day changes. */
   async function renderYtd(profile, today, weekEnd) {
     // Year to date runs up to the end of the week on screen (never past today).
-    const ref = weekEnd && weekEnd < today ? weekEnd : today;
+    // A week that has not started yet belongs to its own work year: the first
+    // week of a new year reads 0, not the old year's total.
+    const ahead = !!weekEnd && S.addDays(weekEnd, -6) > today;
+    const ref = weekEnd && (weekEnd < today || ahead) ? weekEnd : today;
     let years = [];
     try { await S.loadSeasons(); years = window.PaPicks && window.PaPicks.loadYears ? await window.PaPicks.loadYears() : []; } catch (_) {}
     const y = years.length ? window.PaPicks.workYearFor(years, ref) : null;
@@ -334,10 +337,12 @@ export function mount(root, opts = {}) {
     }
     // The 10-minute slot lets today's run count once it has finished.
     const key = A.getState().version + '|' + ref + '|' + y.start + '|' + Object.keys(st.overrides || {}).length + '|' + Math.floor(Date.now() / 600000);
-    const to = ref < y.last ? ref : y.last;
-    ytd.head.textContent = 'Year to date · since ' + S.fmtDate(y.start) + ', ' + S.fromIso(y.start).getFullYear() + (to < today ? ' · through ' + S.fmtDate(to) : '');
-    const sub = to < today ? 'through ' + S.fmtDate(to) : 'through today';
-    ytd.grid.querySelectorAll('.hv-tot-s').forEach(n => { n.textContent = n.textContent.replace(/through .*/, sub); });
+    const notYet = y.start > today;          // the whole work year is still ahead
+    const upTo = ref < today ? ref : today;
+    const to = upTo < y.last ? upTo : y.last;
+    ytd.head.textContent = 'Year to date · since ' + S.fmtDate(y.start) + ', ' + S.fromIso(y.start).getFullYear() + (notYet ? ' · not started' : to < today ? ' · through ' + S.fmtDate(to) : '');
+    const sub = notYet ? 'not started' : to < today ? 'through ' + S.fmtDate(to) : 'through today';
+    ytd.grid.querySelectorAll('.hv-tot-s').forEach(n => { n.textContent = n.textContent.replace(/through .*|not started/, sub); });
     if (ytd.key === key) return;
     ytd.key = key;
     const from = y.start;
