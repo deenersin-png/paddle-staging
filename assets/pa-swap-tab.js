@@ -8,8 +8,9 @@
 //               poster), red not eligible with the reason, yellow no run on
 //               record for a day that decides it — enter it, and it is checked
 //               again
-//   MY OFFERS   what I posted, who is interested, pick one, contact, arranged
-//   INTERESTED  offers I requested, and where they stand
+//   MY OFFERS   what I posted, one line each with where it stands; a tap opens
+//               who requested it, pick one, contact, arranged
+//   MY REQUESTS offers I requested, one line each; a tap opens where it stands
 //   + NEW OFFER one question per screen, big buttons
 //
 // The app only connects operators. Nothing here approves a swap; "arranged"
@@ -148,7 +149,7 @@ export function mount(root, deps) {
   function frame() {
     root.innerHTML = '';
     const seg = el('div', 'sw-seg');
-    [['board', 'BOARD'], ['mine', 'MY OFFERS'], ['interested', 'INTERESTED']].forEach(([v, t]) => {
+    [['board', 'BOARD'], ['mine', 'MY OFFERS'], ['interested', 'MY REQUESTS']].forEach(([v, t]) => {
       const b = button(st.view === v ? 'on' : '', t, () => go(v));
       if (v !== 'board') { segCounts[v] = el('span', 'n'); b.appendChild(segCounts[v]); }
       seg.appendChild(b);
@@ -170,16 +171,30 @@ export function mount(root, deps) {
   }
 
   function go(v, opts = {}) {
-    if (st.sheet) { st.sheet.close(); st.sheet = null; }
+    closeSheet();
+    st.stale = false;
     st.view = v;
     if (v !== 'new') st.wizard = null;
     const t = ++st.token;
     const live = () => t === st.token;
     if (v === 'board') return renderBoard(live, opts);
-    if (v === 'mine') return renderMine(live);
-    if (v === 'interested') return renderInterested(live);
+    if (v === 'mine') return renderMine(live, opts);
+    if (v === 'interested') return renderInterested(live, opts);
     if (v === 'new') return renderWizard(opts.offer || null);
   }
+
+  // One pop-up at a time. News that came in while it was open redraws the list
+  // behind it once it is closed.
+  function openSheet(title) {
+    closeSheet();
+    const sheet = st.sheet = U.sheet(title, () => {
+      if (st.sheet !== sheet) return;
+      st.sheet = null;
+      if (st.stale) go(st.view);
+    });
+    return sheet;
+  }
+  function closeSheet() { const s = st.sheet; st.sheet = null; if (s) s.close(); }
 
   // ---- BOARD ---------------------------------------------------------------
 
@@ -237,8 +252,7 @@ export function mount(root, deps) {
   // The pop-up behind a line on the board: does my run fit, and if it does,
   // which run goes which way and a request to the poster.
   function openOffer(o, me) {
-    if (st.sheet) st.sheet.close();
-    const sheet = st.sheet = U.sheet(U.sheetTitle(o));
+    const sheet = openSheet(U.sheetTitle(o));
     const body = sheet.body;
     const poster = o.posterName || 'The poster';
     const recheck = async () => {
@@ -251,7 +265,7 @@ export function mount(root, deps) {
       const theirs = () => U.runBox(poster + '’s run', o.give, o);
       body.innerHTML = '';
       if (check.color === 'mine') {
-        body.append(U.verdict('mine', 'This is your offer'), U.runBox('You give', o.give, o), U.wantsBox(o),
+        body.append(U.verdict('mine', 'This is your offer'), U.runBox('You give', o.give, o), U.wantsBox(o, 'You asked for'),
           button('pa-submit', 'Manage in My Offers', () => go('mine')));
         return;
       }
@@ -375,11 +389,9 @@ export function mount(root, deps) {
     return p;
   }
 
-  const strong = t => el('b', null, t);
-
   // ---- MY OFFERS -----------------------------------------------------------
 
-  async function renderMine(live) {
+  async function renderMine(live, opts) {
     const body = frame();
     const top = el('div', 'sw-bar');
     top.appendChild(button('pa-submit', '+ New offer', () => go('new')));
@@ -403,104 +415,124 @@ export function mount(root, deps) {
     const t = today();
     const current = rows.filter(r => !W.isExpired(r.o, t) || r.o.status === 'arranged');
     if (!current.length) list.appendChild(el('div', 'sw-empty', 'You have no offers. Tap + New offer to post one.'));
-    current.forEach(r => list.appendChild(mineCard(r)));
+    else list.appendChild(el('div', 'hint sw-tip', 'Tap an offer to see who wants it and what to do next.'));
+    current.forEach(r => list.appendChild(U.offerRow(r.o, () => openMine(r), '', mineStatus(r))));
+    const again = opts.open && current.find(r => r.o.id === opts.open);
+    if (again) openMine(again);
     blocksSection(list);
     setCounts({ mine: rows.reduce((n, r) => n + (r.o.status === 'open' ? (r.interest || []).filter(i => !st.blocks.has(i.uid)).length : 0), 0) });
   }
 
-  function mineCard({ o, interest, contact }) {
-    const actions = [];
-    const st_ = o.status;
-    if (st_ === 'open') {
-      actions.push(button('pa-ghost', 'Edit', () => go('new', { offer: o })));
-      actions.push(button('pa-ghost pa-danger', 'Cancel', async () => {
-        if (!confirm('Cancel this offer? It comes off the board.')) return;
-        await store.cancelOffer(o.id).catch(e => alert(errText(e))); go('mine');
-      }));
-    } else if (st_ === 'cancelled' || st_ === 'hidden') {
-      actions.push(button('pa-ghost', 'Delete', async () => { await store.deleteOffer(o.id).catch(e => alert(errText(e))); go('mine'); }));
-    }
-    const card = U.scorecard(o, { color: 'mine', reason: '' }, { actions, blocked: blockedNames() });
-    const box = el('div', 'sw-status');
-    if (st_ === 'hidden') box.textContent = 'Hidden after reports from other operators. An admin will review it.';
-    if (st_ === 'cancelled') box.textContent = 'Cancelled.';
-    card.appendChild(box);
+  const wanting = r => (r.interest || []).filter(i => !st.blocks.has(i.uid));
+  const wantText = people => (people.length === 1 ? (people[0].name || '1 operator') + ' wants' : people.length + ' people want') + ' this swap';
 
-    if (st_ === 'open') {
-      const people = (interest || []).filter(i => !st.blocks.has(i.uid));
-      if (!interest) {
-        box.append('Could not load the requests for this offer. ', button('rowbtn', 'Try again', () => go('mine')));
-      } else if (!people.length) {
-        box.textContent = 'On the board. No requests yet.';
-      } else {
-        // The requests go above the offer: under it they were off the screen.
-        box.textContent = 'On the board.';
-        const reqs = el('div', 'sw-reqs');
-        reqs.appendChild(el('b', null, (people.length === 1 ? '1 person wants' : people.length + ' people want') + ' your ' + W.longDay(o.give.date) + ' run ' + o.give.runNo));
-        reqs.appendChild(el('p', null, 'Pick one and you both see each other’s phone or email.'));
-        people.forEach(i => reqs.appendChild(interestRow(o, i)));
-        const both = el('div');
-        both.append(reqs, card);
-        return both;
-      }
-    }
-    if (st_ === 'matched' || st_ === 'arranged') {
-      box.innerHTML = '';
-      box.append(st_ === 'matched' ? 'Talking with ' : 'Arranged with ', strong(o.matchedName || 'operator'), '. ');
-      const mi = (interest || []).find(i => i.uid === o.matchedUid);
-      if (mi && mi.run) box.append('They give run ' + mi.run.runNo + ' on ' + W.longDay(mi.run.date) + '. ');
-      box.appendChild(U.contactLine(contact));
-      card.appendChild(remind());
-      const acts = el('div', 'sw-acts');
-      if (st_ === 'matched') {
-        acts.appendChild(button('pa-submit', 'Mark arranged', () => arrangedConfirm(card, o)));
-        acts.appendChild(button('pa-ghost', 'Back to board', async () => {
-          if (!confirm('Stop talking with ' + (o.matchedName || 'them') + ' and put the offer back on the board?')) return;
-          await store.unpick(o.id).catch(e => alert(errText(e))); go('mine');
+  /** Where my offer stands, for its line: { text, color }. */
+  function mineStatus(r) {
+    const { o } = r, who = o.matchedName || 'an operator';
+    if (o.status === 'matched') return { text: 'You picked ' + who, color: 'green' };
+    if (o.status === 'arranged') return { text: 'Arranged with ' + who, color: 'green' };
+    if (o.status === 'cancelled') return { text: 'Cancelled' };
+    if (o.status === 'hidden') return { text: 'Hidden after reports', color: 'red' };
+    if (!r.interest) return { text: 'Could not load requests', color: 'red' };
+    const people = wanting(r);
+    return people.length ? { text: wantText(people), color: 'news' } : { text: 'No requests yet' };
+  }
+
+  // A change to an offer: do it, then the list again, with `open` reopened.
+  const act = async (work, view, open) => {
+    try { await withTimeout(work()); } catch (e) { alert(errText(e)); return; }
+    go(view, { open });
+  };
+
+  // The pop-up behind a line in MY OFFERS.
+  function openMine(r) {
+    const { o, interest, contact } = r;
+    const { body } = openSheet(U.sheetTitle(o));
+    const mine = () => U.runBox('You give', o.give, o);
+    const acts = el('div', 'sw-acts');
+    const del = () => button('pa-ghost pa-danger', 'Delete offer', () => {
+      if (confirm('Delete this offer from your list?')) act(() => store.deleteOffer(o.id), 'mine');
+    });
+
+    if (o.status === 'matched' || o.status === 'arranged') {
+      const who = o.matchedName || 'the operator';
+      const theirs = (interest || []).find(i => i.uid === o.matchedUid);
+      agreed(body, o, who, contact, mine(), theirs && theirs.run ? U.runBox('You take', theirs.run) : null);
+      if (o.status === 'matched') {
+        acts.appendChild(button('pa-ghost', 'Put back on the board', () => {
+          if (confirm('Stop talking with ' + who + ' and put the offer back on the board?')) act(() => store.unpick(o.id), 'mine', o.id);
         }));
       }
-      acts.appendChild(button('pa-ghost', 'Delete', async () => {
-        if (!confirm('Delete this offer from your list?')) return;
-        await store.deleteOffer(o.id).catch(e => alert(errText(e))); go('mine');
-      }));
-      card.appendChild(acts);
+      acts.appendChild(del());
+    } else if (o.status === 'open') {
+      const people = wanting(r);
+      if (!interest) {
+        body.append(U.verdict('red', 'Could not load the requests', ['Check your signal and try again.']),
+          button('pa-submit', 'Try again', () => go('mine', { open: o.id })));
+      } else if (people.length) {
+        body.appendChild(U.verdict('mine', wantText(people), [people.length === 1
+          ? 'Pick them if you like their run. Then you both see each other’s phone or email.'
+          : 'Pick the one you like. Then you both see each other’s phone or email.']));
+        people.forEach(i => body.appendChild(requestBox(o, i)));
+      } else {
+        body.appendChild(U.verdict('mine', 'No requests yet', ['Your offer is on the board. You will see it here when someone wants it.']));
+      }
+      body.append(mine(), U.wantsBox(o, 'You asked for'));
+      acts.append(button('pa-ghost', 'Edit offer', () => go('new', { offer: o })),
+        button('pa-ghost pa-danger', 'Cancel offer', () => {
+          if (confirm('Cancel this offer? It comes off the board.')) act(() => store.cancelOffer(o.id), 'mine');
+        }));
+    } else {
+      body.append(o.status === 'hidden'
+        ? U.verdict('red', 'This offer is hidden', ['Other operators reported it. An admin will review it.'])
+        : U.verdict('red', 'You cancelled this offer', ['It is off the board.']), mine());
+      acts.appendChild(del());
     }
-    return card;
+    body.appendChild(acts);
   }
 
-  function interestRow(o, i) {
-    const row = el('div', 'sw-int');
-    row.appendChild(el('span', 'sw-dot ' + (i.color || '')));
-    const who = el('div');
-    who.appendChild(el('span', 'who', i.name || 'Operator'));
-    const r = i.run;
-    who.appendChild(el('small', null, r
-      ? 'Gives ' + W.shortDay(r.date) + ' run ' + r.runNo + (r.routeLabel ? ' · ' + r.routeLabel : '')
-        + (r.reportMin != null ? ' · ' + S.fmtClock(r.reportMin) + '–' + S.fmtClock(r.finishMin) : '') + (r.payHours ? ' · ' + r.payHours.toFixed(2) + ' h' : '')
-      : 'No run given'));
-    if (i.note) who.appendChild(el('small', null, '“' + i.note + '”'));
-    row.appendChild(who);
-    const acts = el('div', 'sw-acts'); acts.style.marginTop = '0';
-    acts.appendChild(button('rowbtn', 'Pick', () => pickPanel(row, o, i)));
-    acts.appendChild(button('rowbtn rm', 'Dismiss', async () => { await store.dismissInterest(o.id, i.uid).catch(() => {}); go('mine'); }));
-    acts.appendChild(button('rowbtn rm', 'Block', async () => {
-      if (!confirm('Block ' + (i.name || 'this operator') + '? Their interest and offers will be hidden from you.')) return;
-      await store.block(uid(), i.uid, i.name).catch(() => {}); go('mine');
-    }));
-    row.appendChild(acts);
-    return row;
+  // Both sides once a person is picked: how to reach them, the swap, and the
+  // dispatcher's part. `give` and `take` are run boxes.
+  function agreed(body, o, who, contact, give, take) {
+    const swap = el('div', take ? 'sw-swap' : '');
+    swap.append(...[give, take].filter(Boolean));
+    if (o.status === 'arranged') {
+      body.append(U.verdict('green', 'Arranged with ' + who, [W.DISPATCH_REMINDER]), U.contactLine(contact), swap);
+      return;
+    }
+    body.append(U.verdict('green', o.posterUid === uid() ? 'You picked ' + who : who + ' picked you', ['Call, text or email to agree on the swap.']),
+      U.contactLine(contact), swap, el('div', 'sw-remind', W.DISPATCH_REMINDER),
+      button('pa-submit', 'We agreed: mark arranged', () => {
+        if (confirm('Have you both agreed? The dispatcher must still approve the swap.')) act(() => store.markArranged(o.id, uid()), st.view, o.id);
+      }));
   }
 
-  function pickPanel(row, o, i) {
-    const next = row.nextElementSibling;
-    if (next && next.classList.contains('sw-panel')) { next.remove(); return; }
+  // One person who wants my offer: the run I would take, and yes or no.
+  function requestBox(o, i) {
+    const name = i.name || 'this operator';
+    const box = el('div', 'sw-req');
+    if (i.run) box.appendChild(U.runBox((i.name || 'Operator') + ' gives you', i.run));
+    else box.appendChild(el('b', null, i.name || 'Operator'));
+    if (i.note) box.appendChild(el('div', 'sw-note', '“' + i.note + '”'));
+    const acts = el('div', 'sw-acts');
+    acts.append(button('pa-submit', 'Pick ' + (i.name || 'them'), () => acts.replaceWith(pickForm(o, i))),
+      button('pa-ghost', 'No thanks', () => {
+        if (confirm('Remove the request from ' + name + '?')) act(() => store.dismissInterest(o.id, i.uid), 'mine', o.id);
+      }),
+      button('rowbtn', 'Block', () => {
+        if (confirm('Block ' + name + '? Their requests and offers will be hidden from you.')) act(() => store.block(uid(), i.uid, i.name), 'mine', o.id);
+      }));
+    box.appendChild(acts);
+    return box;
+  }
+
+  function pickForm(o, i) {
     const p = el('div', 'sw-panel');
-    p.appendChild(el('div', 'hint', 'Picking ' + (i.name || 'them') + ' takes the offer off the board and shares contact details between just the two of you.'));
     const name = field(p, 'Your name', { maxlength: '60', value: myName() });
     const contact = U.contactFields(p, realStore.lastContact(), 'How should ' + (i.name || 'they') + ' reach you?');
     const msg = el('div', 'msgline');
     const acts = el('div', 'sw-acts');
-    const ok = button('pa-submit', 'Pick ' + (i.name || 'them'), async () => {
+    const ok = button('pa-submit', 'Pick and share my contact', async () => {
       const c = contact.value();
       if (!c.phone && !c.email) { msg.className = 'msgline err'; msg.textContent = 'Leave a phone number or an email.'; return; }
       ok.disabled = true;
@@ -508,31 +540,12 @@ export function mount(root, deps) {
         await withTimeout(store.saveContact(o.id, uid(), { name: name.value.trim() || myName(), ...c }));
         await withTimeout(store.pickInterested(o.id, { uid: i.uid, name: i.name || 'Operator' }));
         realStore.rememberContact(c); rememberName(name.value.trim());
-        go('mine');
+        go('mine', { open: o.id });
       } catch (e) { ok.disabled = false; msg.className = 'msgline err'; msg.textContent = errText(e); }
     });
-    acts.append(ok, button('pa-ghost', 'Cancel', () => p.remove()));
+    acts.appendChild(ok);
     p.append(acts, msg);
-    row.after(p);
-  }
-
-  const remind = () => el('div', 'sw-remind', W.DISPATCH_REMINDER);
-
-  // The operators this poster blocked: shown on their own offers only, since
-  // a block is private.
-  const blockedNames = () => [...st.blocks.values()].map(n => n || 'an operator');
-
-  function arrangedConfirm(card, o) {
-    const old = card.querySelector('.sw-panel.arr');
-    if (old) { old.remove(); return; }
-    const p = el('div', 'sw-panel arr');
-    p.appendChild(el('div', 'sw-remind', 'Have you both agreed? ' + W.DISPATCH_REMINDER + ' Go to the dispatcher together, or as your depot requires.'));
-    const acts = el('div', 'sw-acts');
-    acts.append(button('pa-submit', 'Yes, mark arranged', async () => {
-      try { await withTimeout(store.markArranged(o.id, uid())); go(st.view); } catch (e) { alert(errText(e)); }
-    }), button('pa-ghost', 'Not yet', () => p.remove()));
-    p.appendChild(acts);
-    card.appendChild(p);
+    return p;
   }
 
   function blocksSection(list) {
@@ -570,9 +583,9 @@ export function mount(root, deps) {
     b.style.margin = '0 0 12px';
   }
 
-  // ---- INTERESTED ----------------------------------------------------------
+  // ---- MY REQUESTS ---------------------------------------------------------
 
-  async function renderInterested(live) {
+  async function renderInterested(live, opts) {
     const body = frame();
     const list = el('div');
     body.appendChild(list);
@@ -592,40 +605,40 @@ export function mount(root, deps) {
     const t = today();
     const current = rows.filter(r => !W.isExpired(r.offer, t) || r.offer.status === 'arranged');
     if (!current.length) list.appendChild(el('div', 'sw-empty', 'You have not requested any swap. Find one on the BOARD.'));
-    current.forEach(r => list.appendChild(interestedCard(r)));
+    else list.appendChild(el('div', 'hint sw-tip', 'Runs you asked to take. Tap one to see where it stands.'));
+    current.forEach(r => list.appendChild(U.offerRow(r.offer, () => openRequest(r), '', requestStatus(r.offer))));
+    const again = opts.open && current.find(r => r.offer.id === opts.open);
+    if (again) openRequest(again);
     setCounts({ interested: rows.filter(r => r.offer.status === 'matched' && r.offer.matchedUid === uid()).length });
   }
 
-  function interestedCard({ offer: o, interest: i, contact }) {
-    const me = uid();
-    const pickedMe = o.matchedUid === me;
-    const actions = [];
-    const withdraw = button('pa-ghost', o.status === 'open' ? 'Withdraw' : 'Remove', async () => {
-      await store.withdrawInterest(o.id, me).catch(() => {}); go('interested');
-    });
-    if (!(pickedMe && (o.status === 'matched' || o.status === 'arranged'))) actions.push(withdraw);
-    const color = pickedMe ? 'green' : o.status === 'open' ? (i.color || 'yellow') : 'red';
-    const card = U.scorecard(o, { color, reason: '' }, { actions });
-    const box = el('div', 'sw-status');
+  /** Where my request stands, for its line: { text, color }. */
+  function requestStatus(o) {
+    const poster = o.posterName || 'the poster';
+    if (o.status === 'open') return { text: 'Waiting for ' + poster };
+    if (o.status === 'cancelled') return { text: 'Cancelled by ' + poster, color: 'red' };
+    if (o.matchedUid !== uid()) return { text: 'Someone else was picked', color: 'red' };
+    return { text: o.status === 'arranged' ? 'Arranged with ' + poster : 'You were picked', color: 'green' };
+  }
+
+  // The pop-up behind a line in MY REQUESTS.
+  function openRequest({ offer: o, interest: i, contact }) {
+    const { body } = openSheet(U.sheetTitle(o));
     const poster = o.posterName || 'The poster';
-    if (o.status === 'open') box.append('Waiting for ', strong(poster), ' to pick. ' + (i.run ? 'You offered run ' + i.run.runNo + ' on ' + W.longDay(i.run.date) + '.' : ''));
-    else if (o.status === 'cancelled') box.textContent = poster + ' cancelled this offer.';
-    else if (!pickedMe) box.textContent = poster + ' picked someone else.';
-    else {
-      if (o.status === 'arranged') box.append(o.arrangedBy === me ? 'You marked this arranged with ' : '', strong(poster), o.arrangedBy === me ? '. ' : ' marked this arranged. ');
-      else box.append(strong(poster), ' picked you. Reach them: ');
-      box.appendChild(U.contactLine(contact));
+    const give = i.run ? U.runBox('You give', i.run) : null;
+    const take = U.runBox('You take', o.give, o);
+    if (o.matchedUid === uid() && (o.status === 'matched' || o.status === 'arranged')) {
+      agreed(body, o, poster, contact, give || take, give && take);
+      return;
     }
-    card.appendChild(box);
-    if (pickedMe && (o.status === 'matched' || o.status === 'arranged')) {
-      card.appendChild(remind());
-      if (o.status === 'matched') {
-        const acts = el('div', 'sw-acts');
-        acts.appendChild(button('pa-submit', 'Mark arranged', () => arrangedConfirm(card, o)));
-        card.appendChild(acts);
-      }
-    }
-    return card;
+    const open = o.status === 'open';
+    const swap = el('div', give ? 'sw-swap' : '');
+    swap.append(...[give, take].filter(Boolean));
+    body.append(open ? U.verdict('mine', 'Waiting for ' + poster, ['Your request was sent. If ' + poster + ' picks you, their phone or email shows here.'])
+      : U.verdict('red', o.status === 'cancelled' ? poster + ' cancelled this offer' : poster + ' picked someone else', ['You can look for another swap on the board.']),
+      swap, button('pa-ghost', open ? 'Cancel my request' : 'Remove from my list', () => {
+        if (!open || confirm('Cancel your request to ' + poster + '?')) act(() => store.withdrawInterest(o.id, uid()), 'interested');
+      }));
   }
 
   // ---- NEW OFFER (and edit) ------------------------------------------------
@@ -926,7 +939,7 @@ export function mount(root, deps) {
     if (built.error) { fail(built.error); next.disabled = true; return; }
     const preview = { ...built.doc, id: w.id || '', status: 'open', posterName: myName() || 'You',
       depotKey: profile().depotKey || '', depotLabel: profile().depotLabel || '' };
-    content.appendChild(U.scorecard(preview, { color: 'mine', reason: '' }, { actions: [] }));
+    content.append(U.runBox('You give', preview.give, preview), U.wantsBox(preview, 'You ask for'));
     const nameWrap = el('label', 'sw-bsel');
     nameWrap.appendChild(el('span', null, 'Your name on the board'));
     const name = el('input', 'sw-binput');
@@ -934,7 +947,7 @@ export function mount(root, deps) {
     nameWrap.appendChild(name);
     content.appendChild(nameWrap);
     content.appendChild(el('div', 'sw-bhint', 'Only this name is shown. Phone or email is shared later, only with the one person you pick.'));
-    content.appendChild(remind());
+    content.appendChild(el('div', 'sw-remind', W.DISPATCH_REMINDER));
 
     next.addEventListener('click', async () => {
       const posterName = name.value.trim();
@@ -1005,8 +1018,9 @@ export function mount(root, deps) {
       const changed = view in seen && seen[view] !== sig;
       seen[view] = sig;
       setCounts({ [view]: n });
-      // Redraw the list being looked at, unless a form is open in it.
-      if (changed && !root.closest('[hidden]') && st.view === view && !root.querySelector('.sw-panel')) go(view);
+      // Redraw the list being looked at; with a pop-up open, once it closes.
+      if (!changed || root.closest('[hidden]') || st.view !== view) return;
+      if (st.sheet) st.stale = true; else go(view);
     };
     stops.push(
       store.watchRequests(me, rows => {
@@ -1033,6 +1047,6 @@ export function mount(root, deps) {
       return go(st.pending ? 'board' : st.view);
     },
     watch,
-    reset() { unwatch(); st.view = 'board'; st.wizard = null; st.pending = null; if (st.sheet) { st.sheet.close(); st.sheet = null; } st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
+    reset() { unwatch(); st.view = 'board'; st.wizard = null; st.pending = null; closeSheet(); st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
   };
 }

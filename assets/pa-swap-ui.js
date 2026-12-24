@@ -1,16 +1,14 @@
 // ==========================================================================
-// Paddle App — swap scorecards and small form pieces.
+// Paddle App — swap lines, pop-ups and small form pieces.
 //
 // Shared by the public board (swap.html) and the SWAP tab (pa-swap-tab.js),
-// so an offer looks the same everywhere. On a board an offer is one plain line
-// (offerRow: day, date, run, hours) and a tap opens the rest in a pop-up
-// (sheet). My Offers and Interested use the full scorecard: the swap details on
-// top of the Paddle App's own run scorecard. DOM only; no Firebase.
+// so an offer looks the same everywhere: one plain line (offerRow: day, date,
+// run, hours), and a tap opens the rest in a pop-up (sheet). DOM only; no
+// Firebase.
 // ==========================================================================
 
 import { slugFor, getRun, paddleLinkFor } from './pa-schedule.js';
 import * as W from './pa-swap.js';
-import * as RC from './pa-run-card.js';
 
 export function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -42,10 +40,8 @@ export function field(parent, label, attrs = {}) {
   return i;
 }
 
-const BADGE = { green: 'FITS', red: 'NOT ELIGIBLE', yellow: 'CHECK', mine: 'YOURS' };
-
-// The offered run as the paddle has it, for the scorecard's timeline and
-// PADDLE link: { run, url } or null. One lookup per run, shared by every card.
+// The offered run as the paddle has it, for its
+// PADDLE link: { run, url } or null. One lookup per run.
 const runCache = new Map();
 function paddleRun(offer) {
   const g = offer.give || {};
@@ -65,8 +61,9 @@ function paddleRun(offer) {
 
 // ---- the board: one line per offer, the rest in a pop-up --------------------
 
-/** One offer as one line. `tag` is a short word such as YOURS. */
-export function offerRow(offer, onOpen, tag) {
+/** One offer as one line. `tag` is a short word such as YOURS; `status`
+ *  ({ text, color }) says under the hours where it stands. */
+export function offerRow(offer, onOpen, tag, status) {
   const g = offer.give || {};
   const b = button('sw-line', null, onOpen);
   b.dataset.offer = offer.id || '';
@@ -74,6 +71,7 @@ export function offerRow(offer, onOpen, tag) {
   day.append(el('b', null, W.shortDay(g.date)), el('span', null, W.fmtDay(g.date).slice(4)));
   const run = el('span', 'r');
   run.append(el('b', null, 'Run ' + g.runNo), el('span', null, W.hoursText(g)));
+  if (status) run.appendChild(el('span', 'st ' + (status.color || ''), status.text));
   b.append(day, run);
   if (tag) b.appendChild(el('span', 'tag', tag));
   const go = el('span', 'go', '›'); go.setAttribute('aria-hidden', 'true');
@@ -82,8 +80,8 @@ export function offerRow(offer, onOpen, tag) {
 }
 
 /** A pop-up: from the bottom on a phone, centered on a computer. Closes on ✕,
- *  Esc, or a tap outside. Returns { body, close() }. */
-export function sheet(title) {
+ *  Esc, or a tap outside, then calls onClose. Returns { body, close() }. */
+export function sheet(title, onClose) {
   const d = el('dialog', 'sw-sheet');
   const head = el('div', 'sw-sheet-h');
   const h = el('h2', null, title);
@@ -95,7 +93,7 @@ export function sheet(title) {
   d.setAttribute('aria-label', title);
   // Only the backdrop is the dialog itself; everything inside is a child.
   d.addEventListener('mousedown', e => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => { d.remove(); if (onClose) onClose(); });
   document.body.appendChild(d);
   d.showModal();
   return { body, close: () => d.close() };
@@ -129,9 +127,9 @@ export function runBox(label, card, offer) {
 }
 
 /** What the poster asked for: days, hours, routes, and their note. */
-export function wantsBox(offer) {
+export function wantsBox(offer, label) {
   const n = el('div', 'sw-side');
-  n.appendChild(el('span', 'k', (offer.posterName || 'The poster') + ' wants'));
+  n.appendChild(el('span', 'k', label || (offer.posterName || 'The poster') + ' wants'));
   const days = (offer.wants || []).filter(w => w.type === 'day').map(w => w.date).sort();
   n.appendChild(el('b', null, days.length
     ? 'To work ' + days.map(d => W.longDay(d) + ' ' + W.fmtDay(d).slice(4)).join(' or ') + ' instead'
@@ -139,74 +137,6 @@ export function wantsBox(offer) {
   W.describePrefs(offer.prefs).forEach(t => n.appendChild(el('span', null, t)));
   if (offer.prefs && offer.prefs.note) n.appendChild(el('span', 'sw-note', '“' + offer.prefs.note + '”'));
   return n;
-}
-
-/**
- * One offer: the swap details on top of the Paddle App's run scorecard
- * (pa-run-card.js), as one card.
- *   check  — checkOffer()'s answer (or guestCheck())
- *   opts.actions — nodes for the footer (e.g. the "I'm interested" button)
- *   opts.blocked — names of the operators the poster blocked; given only on
- *                  the poster's own offers, because blocks are private
- */
-export function scorecard(offer, check, opts = {}) {
-  const g = offer.give || {};
-  const c = check || W.guestCheck();
-  const closed = offer.status && !['open', 'matched'].includes(offer.status);
-
-  // ---- the swap details
-  const top = el('div', 'sw-details');
-  const row = el('div', 'sw-top');
-  const when = el('div', 'sw-date');
-  when.appendChild(el('small', null, offer.kind === 'dayoff' ? 'DAY OFF WANTED' : 'OFFERED FOR'));
-  when.appendChild(document.createTextNode(g.date ? W.longDay(g.date) + ' ' + W.fmtDay(g.date).slice(4) : '?'));
-  row.appendChild(when);
-  const badge = (offer.status && offer.status !== 'open' && c.color !== 'mine')
-    ? W.STATUS_LABELS[offer.status].toUpperCase() : BADGE[c.color];
-  row.appendChild(el('span', 'sw-badge ' + c.color, badge));
-  top.appendChild(row);
-  const sh = W.shiftOf(g.reportMin);
-  top.appendChild(el('div', 'sw-head', W.headline(offer)
-    + (sh ? ' · ' + W.SHIFTS[sh] + ' run' : '')
-    + (g.reportMin != null && g.reportMin < 0 ? ' · starts the night before' : '')
-    + ' · week of ' + W.fmtDay(offer.weekStart || W.weekOf(g.date || '')).slice(4)));
-
-  const wants = el('div', 'sw-wants');
-  wants.appendChild(el('span', 'k', 'Wants in return'));
-  wants.appendChild(document.createTextNode(W.describeWants(offer)));
-  top.appendChild(wants);
-
-  const conds = W.describePrefs(offer.prefs);
-  if (opts.blocked && opts.blocked.length) conds.push('Not swapping with ' + opts.blocked.join(', '));
-  if (conds.length) {
-    const p = el('div', 'sw-prefs');
-    p.appendChild(el('span', 'k', 'Conditions'));
-    conds.forEach(t => p.appendChild(el('span', 'sw-cond', t)));
-    top.appendChild(p);
-  }
-  if (offer.prefs && offer.prefs.note) top.appendChild(el('div', 'sw-note', '“' + offer.prefs.note + '”'));
-  if (c.reason && c.color !== 'mine') top.appendChild(el('div', 'sw-reason ' + c.color, c.reason));
-
-  // ---- the run, as the paddle viewer draws it; the timeline fills in once
-  // the paddle answers
-  const fallback = { runNo: g.runNo, dayType: g.dayType, reportMin: g.reportMin, finishMin: g.finishMin, payHours: g.payHours, routeLabel: g.routeLabel };
-  let runEl = RC.card(RC.modelFromRun(null, fallback));
-  const card = RC.stack(top, runEl, g.dayType);
-  card.classList.add('sw-card', c.color);
-  if (closed) card.classList.add('closed');
-  card.dataset.offer = offer.id || '';
-  paddleRun(offer).then(x => {
-    if (!x || !card.contains(runEl)) return;
-    const full = RC.card(RC.modelFromRun(x.run, fallback), { paddleUrl: x.url });
-    runEl.replaceWith(full); runEl = full;
-  });
-
-  // ---- who posted it, and what can be done
-  const foot = el('div', 'sw-foot');
-  foot.appendChild(el('div', 'sw-by', 'Posted by ' + (offer.posterName || 'an operator') + (offer.depotLabel ? ' · ' + offer.depotLabel : '')));
-  (opts.actions || []).forEach(n => foot.appendChild(n));
-  card.appendChild(foot);
-  return card;
 }
 
 /** Contact buttons: call, text, email. */

@@ -466,13 +466,6 @@ export function describePrefs(prefs) {
   return out;
 }
 
-/** The headline, e.g. "Tue 10/28 · run 209 for Mon". */
-export function headline(offer) {
-  return (offer.kind === 'dayoff' ? 'Wants ' + longDay(offer.give.date) + ' off' : 'Giving up ' + longDay(offer.give.date));
-}
-
-export const STATUS_LABELS = { open: 'Open', matched: 'Talking', arranged: 'Arranged', cancelled: 'Cancelled', hidden: 'Hidden', expired: 'Expired' };
-
 export const DISPATCH_REMINDER = 'This app does not approve swaps. Both of you must still get the swap approved by the dispatcher before it counts.';
 
 /** Days between two ISO dates, re-exported for the UI's "in 3 days". */
