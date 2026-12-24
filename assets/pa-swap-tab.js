@@ -429,7 +429,7 @@ export function mount(root, deps) {
   /** Where my offer stands, for its line: { text, color }. */
   function mineStatus(r) {
     const { o } = r, who = o.matchedName || 'an operator';
-    if (o.status === 'matched') return { text: 'You picked ' + who, color: 'green' };
+    if (o.status === 'matched') return { text: 'You picked ' + who + '’s run', color: 'green' };
     if (o.status === 'arranged') return { text: 'Arranged with ' + who, color: 'green' };
     if (o.status === 'cancelled') return { text: 'Cancelled' };
     if (o.status === 'hidden') return { text: 'Hidden after reports', color: 'red' };
@@ -500,7 +500,7 @@ export function mount(root, deps) {
       body.append(U.verdict('green', 'Arranged with ' + who, [W.DISPATCH_REMINDER]), U.contactLine(contact), swap);
       return;
     }
-    body.append(U.verdict('green', o.posterUid === uid() ? 'You picked ' + who : who + ' picked you', ['Call, text or email to agree on the swap.']),
+    body.append(U.verdict('green', o.posterUid === uid() ? 'You picked ' + who + '’s run' : who + ' picked you', ['Call, text or email to agree on the swap.']),
       U.contactLine(contact), swap, el('div', 'sw-remind', W.DISPATCH_REMINDER),
       button('pa-submit', 'We agreed: mark arranged', () => {
         if (confirm('Have you both agreed? The dispatcher must still approve the swap.')) act(() => store.markArranged(o.id, uid()), st.view, o.id);
