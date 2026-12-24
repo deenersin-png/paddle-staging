@@ -645,9 +645,10 @@ export function mount(root, deps) {
   //
   // One question per screen, answered with big buttons, so it works with a
   // thumb between trips:
-  //   day      which day to swap: seven days at a time from today, off days
-  //            included, as far ahead as the picks go (today only while its run
-  //            is more than two hours away, W.CUTOFF_MIN). A day with no run
+  //   day      which day to swap: a week at a time, Sunday to Saturday, from
+  //            this week as far ahead as the picks go, off days included
+  //            (today only while its run is more than two hours away,
+  //            W.CUTOFF_MIN). A day with no run
   //            asks for one in a pop-up and saves it on the schedule.
   //   same     same day or a different day
   //   wantday  only for a different day: which of my off days I'd work
@@ -668,7 +669,7 @@ export function mount(root, deps) {
     const w = st.wizard = offer ? {
       ...blank, id: offer.id,
       date, give: date && offer.give,
-      weekStart: date && W.weekOf(date), page: date ? Math.floor(S.daysBetween(today(), date) / 7) : 0,
+      weekStart: date && W.weekOf(date), page: date ? Math.round(S.daysBetween(W.weekOf(today()), W.weekOf(date)) / 7) : 0,
       same: offer.wants.some(x => x.type === 'same' || x.type === 'shift') ? true : offer.wants.length ? false : null,
       wantDates: offer.wants.filter(x => x.type === 'day').map(x => x.date),
       prefs: { ...blank.prefs, ...offer.prefs, excludeRoutes: [...(offer.prefs.excludeRoutes || [])] }
@@ -779,15 +780,13 @@ export function mount(root, deps) {
     // ---- which day
     if (w.step === 'day') {
       q.textContent = 'Which day do you want to swap?';
-      const from = S.addDays(today(), 7 * w.page);
-      const dates = Array.from({ length: 7 }, (_, i) => S.addDays(from, i));
-      const span = el('div', 'sw-bspan', W.fmtDay(dates[0]) + ' – ' + W.fmtDay(dates[6]));
+      const dates = W.weekDates(S.addDays(W.weekOf(today()), 7 * w.page));
+      const span = el('div', 'sw-bspan', (w.page === 0 ? 'This week · ' : w.page === 1 ? 'Next week · ' : '') + W.fmtDay(dates[0]) + ' – ' + W.fmtDay(dates[6]));
       content.appendChild(span);
       if (dates.some(d => !w.days.has(d))) {
         say('Loading your schedule…');
-        // Whole weeks: the later steps look at the rest of the chosen day's week.
         const page = w.page;
-        Promise.all([loadDistricts(), daysFor([...W.weekDates(W.weekOf(dates[0])), ...W.weekDates(W.weekOf(dates[6]))])])
+        Promise.all([loadDistricts(), daysFor(dates)])
           .then(([, m]) => { m.forEach((v, d) => w.days.set(d, v)); if (st.wizard === w && w.step === 'day' && w.page === page) drawStep(); })
           .catch(() => { if (st.wizard === w && w.page === page) { msg.textContent = ''; fail('Could not load your schedule. Check your signal and try again.'); } });
       }
@@ -804,24 +803,25 @@ export function mount(root, deps) {
       dates.forEach(d => {
         const info = w.days.get(d);
         const noPick = !!info && !info.card && st.seasons.length > 0 && !S.seasonFor(st.seasons, d);
-        const late = !!info && !!info.card && W.runInCutoff(info.card, nowMs);
-        const sub = !info ? '…' : noPick ? 'No paddles for this day yet'
+        const past = d < today();
+        const late = !past && !!info && !!info.card && W.runInCutoff(info.card, nowMs);
+        const sub = past ? '' : !info ? '…' : noPick ? 'No paddles for this day yet'
           : late ? (W.startsAtOf(info.card) <= nowMs ? 'Already started' : 'Starts within 2 hours')
           : info.card ? runLine(info.card) : info.away ? 'Vacation' : info.known ? 'Off' : 'No run';
-        const b = bigButton(W.longDay(d) + ' ' + W.fmtDay(d).slice(4) + (d === today() ? ' · today' : ''), sub, () => {
+        const b = bigButton(W.longDay(d) + ' ' + W.fmtDay(d).slice(4) + (d === today() ? ' · today' : past ? ' · past' : ''), sub, () => {
           if (late) return fail(d === today() ? W.CUTOFF_TEXT : 'You can\'t post a swap within two hours of the run\'s start time.');
           if (info.card) choose(d, info.card);
           else askRun(w, d, info, c => choose(d, c));
-        }, (d === w.date ? 'on' : '') + (late ? ' off' : '') + (info && !info.card ? ' free' : ''));
-        b.disabled = !info || noPick;
+        }, (d === w.date ? 'on' : '') + (past ? ' past' : late ? ' off' : '') + (info && !info.card ? ' free' : ''));
+        b.disabled = past || !info || noPick;
         content.appendChild(b);
       });
       const turn = n => { w.page += n; drawStep(); root.scrollIntoView({ block: 'start' }); };
       const pages = el('div', 'sw-bpages');
-      if (w.page) pages.appendChild(button('sw-bnb', '‹ Earlier days', () => turn(-1)));
+      if (w.page) pages.appendChild(button('sw-bnb', '‹ Week before', () => turn(-1)));
       const after = S.addDays(dates[6], 1);
-      if (after <= S.addDays(today(), W.MAX_DAYS_AHEAD) && (!st.seasons.length || S.seasonFor(st.seasons, after))) {
-        pages.appendChild(button('sw-bnb', 'Later days ›', () => turn(1)));
+      if (S.addDays(after, 6) <= S.addDays(today(), W.MAX_DAYS_AHEAD) && (!st.seasons.length || S.seasonFor(st.seasons, after))) {
+        pages.appendChild(button('sw-bnb', 'Week after ›', () => turn(1)));
       }
       content.appendChild(pages);
       next.disabled = !w.date || !w.give || !w.days.has(w.date);
