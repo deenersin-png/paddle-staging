@@ -91,7 +91,7 @@
     const r = shortRoute(route || routes[0] || '');
     let data = '';
     if (routes.length > 1 && o.day) {
-      data = ' data-rl="' + esc(o.label) + '" data-blk="' + esc(block) + '" data-day="' + esc(dayKey(o.day)) + '"' +
+      data = ' data-rl="' + esc(o.label) + '" data-blk="' + esc(block) + '" data-day="' + esc(/^alternate$/i.test(o.day) ? 'alternate' : dayKey(o.day)) + '"' +
         (o.at != null ? ' data-at="' + Math.round(o.at) + '"' : '') +
         (o.s != null ? ' data-s="' + Math.round(o.s) + '"' : '') + (o.e != null ? ' data-e="' + Math.round(o.e) + '"' : '');
     }

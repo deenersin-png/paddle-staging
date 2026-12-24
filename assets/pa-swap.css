@@ -18,6 +18,7 @@
 .sw-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--line3);z-index:1}
 .sw-card.day-Weekday::before{background:var(--amber)}
 .sw-card.day-Saturday::before{background:var(--blue)}
+.sw-card.day-Alternate::before{background:#6a3fc1}
 .sw-card.day-Sunday::before{background:var(--green)}
 .sw-card > .prc-top,.sw-card > .prc-top + .prc{border:none;border-radius:0}
 .sw-card > .prc-top::before,.sw-card > .prc::before{display:none}

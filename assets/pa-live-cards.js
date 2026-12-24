@@ -334,7 +334,7 @@ export function busCardHtml(bus, { rec = null, leadersOpen = false, note = '' } 
 // departure ➜ that trip's number), then trips left, bus and block. Styles in
 // assets/pa-scorecard.css; wrap the cards in <div class="at-list pa-sc">.
 
-const DAY_LABEL = { weekday: 'Weekday', saturday: 'Saturday', sunday: 'Sunday' };
+const DAY_LABEL = { weekday: 'Weekday', saturday: 'Saturday', sunday: 'Sunday', alternate: 'Alternate' };
 
 /** "12:05", "1:02:05", then "DUE +2:13" once the time has passed. */
 export function dueText(dueMs) {

@@ -227,7 +227,7 @@ export function mount(root, opts = {}) {
       if (r.holidayDate && !r.unregistered) rc.appendChild(el('span', 'tag amber', 'holiday'));
       if (hours.unknownRun) rc.appendChild(el('span', 'tag amber', 'not in paddle'));
       if (r.vacationWeek && r.source === 'assignment') rc.appendChild(el('span', 'tag amber', 'in vacation week'));
-      if (opts.dayInfo && hours.working) {
+      if (opts.dayInfo && hours.working && r.runDayType !== 'alternate') {   // already on the alternate paddle
         const inf = opts.dayInfo(r.date, run && run.pieces ? run.pieces.concat(run.shortRun && run.shortRun.pieces || []).map(p => p.routeLabel) : null);
         if (inf && inf.alt) rc.appendChild(el('span', 'tag red', 'alt schedule · check'));
       }

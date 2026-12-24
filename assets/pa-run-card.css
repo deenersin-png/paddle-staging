@@ -12,6 +12,7 @@
 .prc.day-Sunday::before{background:var(--green)}
 .prc.day-Weekday::before{background:var(--amber)}
 .prc.day-Saturday::before{background:var(--blue)}
+.prc.day-Alternate::before{background:#6a3fc1}
 
 .prc-head{display:grid;grid-template-rows:auto auto;gap:0;border-bottom:1px solid var(--line);background:var(--ink3)}
 .prc-head-top{display:flex;align-items:center;justify-content:flex-start;padding:6px 12px;gap:8px;border-bottom:1px solid var(--line)}
@@ -19,10 +20,12 @@
 .prc.day-Sunday .prc-day{color:var(--green)}
 .prc.day-Weekday .prc-day{color:var(--amber)}
 .prc.day-Saturday .prc-day{color:var(--blue)}
+.prc.day-Alternate .prc-day{color:#6a3fc1}
 .prc-num{font-family:var(--mono);font-size:16px;font-weight:700;color:var(--amber);line-height:1;flex-shrink:0;text-decoration:none}
 .prc.day-Sunday .prc-num{color:var(--green)}
 .prc.day-Weekday .prc-num{color:var(--amber)}
 .prc.day-Saturday .prc-num{color:var(--blue)}
+.prc.day-Alternate .prc-num{color:#6a3fc1}
 .prc-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
 .prc-paddle{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;background:var(--blue);border:1px solid var(--blue);color:#0a1020;padding:4px 10px;border-radius:4px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:3px;transition:all .15s;white-space:nowrap;flex-shrink:0}
 .prc-paddle:hover{border-color:#6fb4ff;background:#6fb4ff;color:#0a1020}
@@ -65,6 +68,7 @@
 .prc-stack.day-Sunday > .prc-top::before{background:var(--green)}
 .prc-stack.day-Weekday > .prc-top::before{background:var(--amber)}
 .prc-stack.day-Saturday > .prc-top::before{background:var(--blue)}
+.prc-stack.day-Alternate > .prc-top::before{background:#6a3fc1}
 .prc-stack > .prc-top + .prc{border-top:none;border-radius:0 0 6px 6px}
 
 /* My Run: status line + countdown */
@@ -72,6 +76,7 @@
 .prc-stack.day-Sunday .prc-cd-status{color:var(--green)}
 .prc-stack.day-Weekday .prc-cd-status{color:var(--amber)}
 .prc-stack.day-Saturday .prc-cd-status{color:var(--blue)}
+.prc-stack.day-Alternate .prc-cd-status{color:#6a3fc1}
 .prc-cd-digits{font-family:var(--mono);font-size:48px;font-weight:700;letter-spacing:.02em;color:var(--bright);line-height:1.1;margin-top:4px;font-variant-numeric:tabular-nums}
 .prc-cd-digits.soon{color:var(--amber)}
 .prc-cd-digits.now{color:var(--red)}

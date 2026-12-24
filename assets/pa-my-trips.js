@@ -15,7 +15,7 @@ function dirNames(route) {
   if (!namesP.has(route)) namesP.set(route, S.routeDirectionNames(route).catch(() => ({})));
   return namesP.get(route);
 }
-const DAY = { weekday: 'Weekday', saturday: 'Saturday', sunday: 'Sunday' };
+const DAY = { weekday: 'Weekday', saturday: 'Saturday', sunday: 'Sunday', alternate: 'Alternate' };
 
 // One card per trip: the feed can list a trip twice under two ids (same
 // block, route, direction and start).

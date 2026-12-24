@@ -98,7 +98,7 @@ export async function assertDayRuns(date, next) {
     sr ? paddleRun(d.depotKey, sr.runDayType || dt, sr.runNo, date).catch(() => null) : null
   ]);
   const msg = checkDayRuns({
-    runNo: d.runNo, payHours: main ? main.payHours : null, run: main, dayType: d.dayType || null,
+    runNo: d.runNo, payHours: main ? main.payHours : null, run: main, dayType: d.runDayType === 'alternate' ? 'alternate' : d.dayType || null,
     shortRun: sr ? { runNo: sr.runNo, payHours: short ? short.payHours : null, run: short, runDayType: sr.runDayType || dt } : null
   }, rules);
   if (msg) throw dayError(msg);

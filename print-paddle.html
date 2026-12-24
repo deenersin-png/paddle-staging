@@ -159,12 +159,11 @@ async function showForm(msg) {
 // block -> [{ runno, depot, startMin, endMin, potype, pitype, pot, pit }] and
 // block -> first pull-out clock.
 async function blockIndex(districts, dayType, iso) {
-  const label = S.dayLabel(dayType);
   const pieces = new Map(), firstOut = new Map();
-  await Promise.all(districts.filter(d => (d.days || []).includes(label)).map(async d => {
-    let m; try { m = await S.loadPaddle(d.name, dayType, iso); } catch (_) { return; }
+  await Promise.all((await S.districtsForDay(districts, dayType)).map(async ({ d, slug, day }) => {
+    let m; try { m = await S.loadPaddle(slug, day, iso); } catch (_) { return; }
     for (const row of m.values()) {
-      const run = S.normalizeRun(row, dayType);
+      const run = S.normalizeRun(row, day);
       if (!run) continue;
       for (const p of run.pieces) {
         if (!p.block || p.block === '0') continue;
@@ -255,7 +254,7 @@ async function main() {
     let trips = [];
     try { trips = MT.groupTrips((await S.pieceTrips(p, dayType)).map(t => ({ ...t }))); } catch (_) {}
     let all = [];
-    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(p.routeLabel), dayType); } catch (_) {}
+    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(p.routeLabel), dayType, iso); } catch (_) {}
     const routes = [...new Set(trips.map(t => t.route))];
     const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
 

@@ -202,6 +202,42 @@ export function districtFor(districts, depotKey) {
   return null;
 }
 
+/**
+ * The depot's ALTERNATE paddle folder in the same pick ("callowhillb-fall-2026"
+ * -> "callowhillb-alt-fall-2026"), or null when SEPTA made no alternate paddles
+ * for it (Elmwood, Frontier, Victory... work their regular weekday paddle).
+ * A day worked from it is saved with runDayType 'alternate'.
+ */
+export async function alternateSlug(slug) {
+  const m = decodeURIComponent(String(slug || '')).match(/-(summer|fall|spring|winter)-?(\d{4})$/i);
+  if (!m) return null;
+  const j = await fetchJson(PADDLE_BASE + 'manifest-alternate-' + m[1].toLowerCase() + '-' + m[2] + '.json');
+  const hit = ((j && j.districts) || []).find(d => depotKeyOf(d.name) === depotKeyOf(slug) + '-alt');
+  return hit ? hit.name : null;
+}
+
+/** True when SEPTA runs its alternate WEEKDAY timetable on `iso`. */
+export async function isAlternateWeekday(iso) {
+  const e = (await loadCalendarDays())[iso];
+  return !!(e && e.alt && e.day === 'weekday');
+}
+
+/**
+ * The paddle files behind a day type: [{ d: district, slug, day }]. For
+ * 'alternate', a depot's alternate paddle, or its regular weekday one when it
+ * has no alternates (what those depots work that day).
+ */
+export async function districtsForDay(districts, dayType) {
+  if (dayType !== 'alternate') {
+    return (districts || []).filter(d => d.days && d.days.includes(dayLabel(dayType))).map(d => ({ d, slug: d.name, day: dayType }));
+  }
+  const out = await Promise.all((districts || []).map(async d => {
+    if (await alternateSlug(d.name)) return { d, slug: d.name, day: 'alternate' };
+    return d.days && d.days.includes('Weekday') ? { d, slug: d.name, day: 'weekday' } : null;
+  }));
+  return out.filter(Boolean);
+}
+
 /** Depot slug for a depot key on a given date, or null when no season / no
  *  district covers it. Also returns the season for display. */
 export async function slugFor(depotKey, iso) {
@@ -244,8 +280,13 @@ export function isHoliday(iso, overrides) { return !!(overrides && overrides[iso
  * GTFS) says which days each works. Pass `iso` (the date worked) to get that
  * day's version; without it the first one listed is used, as on Paddles.
  * Such rows carry `_version` ("Fri") and `_versions` (how many there are).
+ * dayType 'alternate' reads the depot's alternate paddle (alternateSlug).
  */
 export async function loadPaddle(slug, dayType, iso) {
+  if (dayType === 'alternate') {
+    slug = await alternateSlug(slug);
+    if (!slug) return new Map();
+  }
   const [text, variants] = await Promise.all([
     fetchText(PADDLE_BASE + slug + '/' + dayType + '.csv'), loadRunVariants()]);
   const rows = parseCSV(text);
@@ -388,7 +429,10 @@ export function normalizeRun(row, dayType) {
 export async function getRun(slug, dayType, runNo, iso) {
   if (!slug || !runNo) return null;
   const m = await loadPaddle(slug, dayType, iso);
-  return normalizeRun(m.get(String(runNo)), dayType);
+  const run = normalizeRun(m.get(String(runNo)), dayType);
+  // Alternate trips are found by date (loadRouteTrips).
+  if (run && dayType === 'alternate' && iso) run.pieces.forEach(p => { p.iso = iso; });
+  return run;
 }
 
 /**
@@ -411,6 +455,7 @@ export const dayLabel = dayType => String(dayType || '').charAt(0).toUpperCase()
 /** The run's own paddle page: phone link on narrow screens, desktop link otherwise. */
 export async function paddleLinkFor(slug, dayType, runNo) {
   if (!slug || !runNo) return '';
+  if (dayType === 'alternate') { slug = await alternateSlug(slug); if (!slug) return ''; }
   const hit = (await loadPaddleLinks(slug)).get(dayLabel(dayType) + '-' + runNo);
   if (!hit) return '';
   const phone = typeof window !== 'undefined' && window.innerWidth <= 768;
@@ -423,14 +468,13 @@ export async function paddleLinkFor(slug, dayType, runNo) {
  * (PO / PI line and RUN chips). block -> { poTime, piTime, runs:[{runno, link}] }.
  */
 export async function loadBlockPaddles(districts, dayType, iso) {
-  const label = dayLabel(dayType);
   const byBlock = new Map();
-  await Promise.all((districts || []).map(async d => {
-    if (!d.days || !d.days.includes(label)) return;
+  await Promise.all((await districtsForDay(districts, dayType)).map(async ({ slug, day }) => {
+    const label = dayLabel(day);
     // One row per run: the version worked on `iso` (see loadPaddle).
     const [sched, pdfsText] = await Promise.all([
-      loadPaddle(d.name, dayType, iso),
-      fetchText(PADDLE_BASE + d.name + '/pdfs.csv')
+      loadPaddle(slug, day, iso),
+      fetchText(PADDLE_BASE + (day === 'alternate' ? await alternateSlug(slug) : slug) + '/pdfs.csv')
     ]);
     const runLink = new Map();
     for (const row of parseCSV(pdfsText)) {
@@ -521,9 +565,12 @@ export function withoutOldSchedule(list) {
  * All trips on one route for a day type, normalised to minutes. Route files
  * are 110-150 KB; the browser HTTP cache handles repeat loads, and we only
  * ever load the routes on the operator's own run.
+ * dayType 'alternate': the trips SEPTA runs on `iso`, or on the nearest
+ * alternate weekday when `iso` is not one (or not given).
  */
-export async function loadRouteTrips(route, dayType) {
-  const key = route + '|' + dayType;
+export async function loadRouteTrips(route, dayType, iso) {
+  const altIso = dayType === 'alternate' ? await alternateDate(iso) : '';
+  const key = route + '|' + dayType + (altIso ? '|' + altIso : '');
   if (tripsMem.has(key)) return tripsMem.get(key);
   const p = (async () => {
     const j = await fetchJson(GTFS_BASE + '/' + encodeURIComponent(route) + '.json');
@@ -542,7 +589,9 @@ export async function loadRouteTrips(route, dayType) {
       const own = list.filter(t => !weekend.has(String(t.trip_id)));
       if (own.length) list = own;
     }
-    list = withoutOldSchedule(list);
+    // The alternate trips are the short-id ones withoutOldSchedule drops, so
+    // they come from the date's services instead.
+    list = dayType === 'alternate' ? tripsOnDate(j, 'weekday', altIso, await loadCalendarDays()) : withoutOldSchedule(list);
     return list.map(t => ({
       tripId: String(t.trip_id), block: String(t.block_id || ''), route,
       dir: t.direction, headsign: t.headsign || '',
@@ -560,6 +609,12 @@ export function loadCalendarDays() {
   if (!calDaysP) calDaysP = fetchJson(GTFS_BASE + '/calendar-days.json').then(d => { if (!d) calDaysP = null; return d || {}; });
   return calDaysP;
 }
+/** `iso` when it is an alternate weekday, else the next one, else the last. */
+async function alternateDate(iso) {
+  const from = iso || todayIso(), cal = await loadCalendarDays();
+  const days = Object.keys(cal).filter(d => cal[d] && cal[d].alt && cal[d].day === 'weekday').sort();
+  return days.find(d => d >= from) || days[days.length - 1] || from;
+}
 /**
  * The trips of a route file that run on `iso`, as block-tracker.html's
  * dayTrips / tripsOfDate pick them (Trip Sheets' numbers come from that list):
@@ -568,6 +623,7 @@ export function loadCalendarDays() {
  * weekday, without the weekend trips septa-gtfs mixes in.
  */
 export function tripsOnDate(j, dayType, iso, cal) {
+  if (dayType === 'alternate') dayType = 'weekday';   // the date's services say which weekday trips
   const e = cal && cal[iso];
   if (e && Array.isArray(e.services)) {
     const sv = new Set(e.services.map(String)), seen = new Set(), out = [];
@@ -605,8 +661,8 @@ export async function routeTripsOn(route, iso, dayType) {
 }
 
 /** Every trip on a set of routes (an interlined block spans two files). */
-export async function routeTrips(routes, dayType) {
-  const all = (await Promise.all(routes.map(r => loadRouteTrips(r, dayType)))).flat();
+export async function routeTrips(routes, dayType, iso) {
+  const all = (await Promise.all(routes.map(r => loadRouteTrips(r, dayType, iso)))).flat();
   const seen = new Set();
   return all.filter(t => !seen.has(t.tripId) && seen.add(t.tripId)).sort((a, b) => a.s - b.s);
 }
@@ -616,8 +672,8 @@ export async function routeTrips(routes, dayType) {
  * route for an interlined block, so it cannot be used to discover routes —
  * the paddle's own route label ("21-42") is the source of which files to load.
  */
-export async function blockTrips(block, routes, dayType) {
-  const all = await routeTrips(routes, dayType);
+export async function blockTrips(block, routes, dayType, iso) {
+  const all = await routeTrips(routes, dayType, iso);
   return all.filter(t => t.block === String(block));
 }
 
@@ -640,7 +696,7 @@ export function gtfsRoutesOfLabel(label) {
  * see each other's trips.
  */
 export async function pieceTrips(piece, dayType) {
-  const trips = await blockTrips(piece.block, gtfsRoutesOfLabel(piece.routeLabel), dayType);
+  const trips = await blockTrips(piece.block, gtfsRoutesOfLabel(piece.routeLabel), dayType, piece.iso);
   if (piece.startMin == null || piece.endMin == null) return trips;
   const SLACK = 5;
   const out = [], seen = new Set();
@@ -664,7 +720,7 @@ export async function pieceTrips(piece, dayType) {
  */
 export async function leaderTrips(piece, dayType, nowMin) {
   const routes = gtfsRoutesOfLabel(piece.routeLabel);
-  const [all, mine] = await Promise.all([routeTrips(routes, dayType), pieceTrips(piece, dayType)]);
+  const [all, mine] = await Promise.all([routeTrips(routes, dayType, piece.iso), pieceTrips(piece, dayType)]);
   const my = relevantTrip(mine, nowMin);
   return { all, routes, nowMin: nowMin - ((my && my.dayShift) || 0) };
 }
