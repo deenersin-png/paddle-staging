@@ -13,6 +13,7 @@
 import * as S from './pa-schedule.js';
 import * as A from './pa-assignments.js';
 import * as SR from './pa-short-runs.js';
+import { loadMilesFor, milesOfRun } from './pa-miles.js';
 
 const cfg = { profile: null, onSaved: null, onClosed: null, dayNotes: null };
 let overlay = null, msgEl = null;
@@ -526,10 +527,27 @@ export function dayForm(r, opts = {}) {
     drawFields(); drawPay();
   }
 
+  async function milesFor(run) {
+    const { slug } = await slugForDate(depotKey, r.date);
+    return milesOfRun(run, await loadMilesFor({ ...run, slug }));
+  }
+  /** "Sched 7.78 h · 49.4 miles · 0.17 h/mile": the Schedule tab's other columns. */
+  function schedLine(b) {
+    if (!b.working || !st.run) return '';
+    const route = st.run.pieces.reduce((s, p) => s + (p.startMin != null && p.endMin != null ? p.endMin - p.startMin : 0), 0);
+    return '<br>Sched <b>' + (route / 60).toFixed(2) + ' h</b>'
+      + (st.miles ? ' · <b>' + st.miles.toFixed(1) + '</b> miles · <b>' + (b.workedMin / 60 / st.miles).toFixed(2) + '</b> h/mile' : '')
+      + (b.shortMin ? ' (run ' + esc(st.runNo) + ' only)' : '');
+  }
+
   async function doLookup() {
     const lk = lkEl;
     if (!lk) return;
-    st.run = await lookupLine(lk, st.runDayType, st.runNo, r.date, depotKey);
+    const [dt, no] = [st.runDayType, st.runNo];
+    const run = await lookupLine(lk, dt, no, r.date, depotKey);
+    if (dt !== st.runDayType || no !== st.runNo) return;   // changed meanwhile: the newer lookup answers
+    st.run = run; st.miles = 0;
+    if (run) milesFor(run).then(mi => { if (st.run === run) { st.miles = mi; drawPay(); } }).catch(() => {});
     const iH = iHEl;
     if (iH && st.run && st.hoursMin == null) iH.value = hoursStr(Math.round(st.run.payHours * 60));
     if (iH && !st.run) iH.placeholder = 'run not in paddle - enter hours';
@@ -723,7 +741,7 @@ export function dayForm(r, opts = {}) {
       : '0.00 h';
     pay.innerHTML = workLine(b) + '<br>Paid ' + (st.payOverrideMin != null
       ? '<b>' + (st.payOverrideMin / 60).toFixed(2) + ' h</b> set by hand (worked out: ' + calc + ')'
-      : calc.replace(/= ([\d.]+ h)$/, '= <b>$1</b>').replace(/^0\.00 h$/, '<b>0.00 h</b>'));
+      : calc.replace(/= ([\d.]+ h)$/, '= <b>$1</b>').replace(/^0\.00 h$/, '<b>0.00 h</b>')) + schedLine(b);
   }
 
   // ---- the answer

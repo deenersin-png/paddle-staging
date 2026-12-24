@@ -1563,7 +1563,7 @@ async function changeDistrict() {
     const variants = ((await loadRunVariants()).districts || {})[district] || {};
     if (myToken !== loadToken) return;               // superseded
     // Scheduled miles per piece, measured once from the GTFS feed by
-    // tools/run-miles.py. Optional: older picks and alternates have none.
+    // tools/run-miles.py. Optional: older picks have none.
     let miles = null;
     try {
       const r = await fetch(`data/${district}/miles.json`);

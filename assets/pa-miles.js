@@ -1,6 +1,6 @@
 // Scheduled miles of a run (data/<slug>/miles.json, made by tools/run-miles.py).
 // In-service miles only; pull out / pull in deadhead is not in the GTFS feed.
-import { PADDLE_BASE } from './pa-schedule.js';
+import { PADDLE_BASE, alternateSlug } from './pa-schedule.js';
 
 const cache = new Map();
 
@@ -12,6 +12,12 @@ export function loadMiles(slug) {
       .then(r => (r.ok ? r.json() : null)).catch(() => null));
   }
   return cache.get(slug);
+}
+
+/** The miles file a run is in: an alternate run's is with its alternate paddle. */
+export async function loadMilesFor(run) {
+  if (!run || !run.slug) return null;
+  return loadMiles(run.dayType === 'alternate' ? await alternateSlug(run.slug) : run.slug);
 }
 
 /** Total scheduled miles of a normalised run (pieces missing from the feed add nothing). */

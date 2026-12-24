@@ -22,6 +22,10 @@ between its start and end time. Output, next to the paddle CSVs:
       }, "saturday": {...}, "sunday": {...}
     }
 
+An alternate paddle folder (<depot>-alt-<pick>, found from its regular one) gets
+its own miles.json with one "alternate" list. When the feed has no alternate
+dates its file is left as it was.
+
 The app adds the pieces up per run (total miles, miles per pay hour, ...);
 pay hours stay in the paddle CSV's `pay` column.
 
@@ -44,6 +48,10 @@ import sys
 KM_TO_MI = 0.621371
 CAL_COLS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 DAY_WEEKDAYS = {'weekday': [0, 1, 2, 3, 4], 'saturday': [5], 'sunday': [6]}
+# A depot's alternate paddles sit in "<depot>-alt-<pick>/alternate.csv" and are
+# measured on SEPTA's alternate weekday dates (alternate_dates below).
+ALT_DAY = 'alternate'
+ALT_MIN_TRIPS = 100   # smaller dated services are one-off extra trips (septa-gtfs build.js)
 ALIASES = {'MFO': 'L1 OWL', 'BSO': 'B1 OWL'}
 # A relief at 3:20 PM happens at the 3:20 stop: the piece ending then takes
 # the 15:20:xx stop, the piece starting then takes stops from 15:20:00 on. A
@@ -126,10 +134,13 @@ def main(gtfs, manifests):
         for d in json.load(open(mp, encoding='utf-8'))['districts']:
             if d['name'] not in districts and os.path.isdir(os.path.join(data_dir, d['name'])):
                 districts.append(d['name'])
+                alt = re.sub(r'-((?:summer|fall|spring|winter)-?\d{4})$', r'-alt-\1', d['name'])
+                if alt != d['name'] and alt not in districts and os.path.exists(os.path.join(data_dir, alt, ALT_DAY + '.csv')):
+                    districts.append(alt)
     want = collections.defaultdict(list)   # district -> [(day, block, label, st, et, a, e)]
     blocks = set()
     for dist in districts:
-        for day in DAY_WEEKDAYS:
+        for day in [*DAY_WEEKDAYS, ALT_DAY]:
             p = os.path.join(data_dir, dist, day + '.csv')
             if not os.path.exists(p):
                 continue
@@ -164,20 +175,42 @@ def main(gtfs, manifests):
                 out.discard(sid)
         return frozenset(out)
 
+    # ---- alternate weekdays --------------------------------------------
+    # Dates in the whole feed on which a big service with no weekly days of its
+    # own runs (not a holiday on the Sunday timetable). One date per different
+    # set of services. The usual dates below leave these out: around New Year
+    # most weekdays are alternate ones.
+    weekly = {r['service_id'] for r in cal_rows if any(r[c] == '1' for c in CAL_COLS)}
+    n_trips = collections.Counter(r['service_id'] for r in read(G('trips.txt')))
+    dated = {s for s, n in n_trips.items() if s not in weekly and n >= ALT_MIN_TRIPS}
+    weekend = {r['service_id'] for r in cal_rows if not any(r[c] == '1' for c in CAL_COLS[:5])} & weekly
+    alt_dates, alt_sets, rep = [], set(), {}
+    d = ymd(feed['feed_start_date'])
+    while d <= ymd(feed['feed_end_date']):
+        svc = services_on(d)
+        if d.weekday() < 5 and svc & dated and not svc & weekend:
+            alt_dates.append(d)
+            if svc not in alt_sets:
+                alt_sets.add(svc)
+                rep[ALT_DAY + str(d)] = (d, svc)
+        d += datetime.timedelta(days=1)
     start = max(ymd(feed['feed_start_date']), datetime.date.today())
     end = min(ymd(feed['feed_end_date']), start + datetime.timedelta(days=20))  # the schedule in effect now
     by_wd = collections.defaultdict(list)
     d = start
     while d <= end:
-        by_wd[d.weekday()].append((d, services_on(d)))
+        svc = services_on(d)
+        if d not in alt_dates and not (d.weekday() < 5 and svc & weekend):   # nor holidays
+            by_wd[d.weekday()].append((d, svc))
         d += datetime.timedelta(days=1)
-    rep = {}   # weekday -> (date, services): the usual (most common) service set
+    # rep: weekday -> (date, services), the usual (most common) service set
     for wd, lst in by_wd.items():
         mode = collections.Counter(s for _, s in lst).most_common(1)[0][0]
         rep[wd] = next((dd, s) for dd, s in lst if s == mode)
-    # (Alternate paddles, alternate.csv, are not measured: they run on SEPTA's
-    # alternate-schedule dates, not on these usual ones.)
-    print('dates used:', ', '.join(str(rep[w][0]) for w in sorted(rep)))
+    print('dates used:', ', '.join(str(rep[w][0]) for w in sorted(k for k in rep if isinstance(k, int))))
+
+    day_keys = {**DAY_WEEKDAYS, ALT_DAY: [k for k in rep if str(k).startswith(ALT_DAY)]}
+    print('alternate dates:', ', '.join(map(str, alt_dates)) or 'none')
 
     # ---- trips, stops, shapes ------------------------------------------
     rname = {r['route_id']: r['route_short_name'] for r in read(G('routes.txt'))}
@@ -259,7 +292,7 @@ def main(gtfs, manifests):
     def measure(day, block, label, a, e):
         best = None
         routes = label_routes(label)
-        for wd in DAY_WEEKDAYS[day]:
+        for wd in day_keys[day]:
             if wd not in rep:
                 continue
             svc = rep[wd][1]
@@ -319,7 +352,7 @@ def main(gtfs, manifests):
             if m:
                 found += 1
                 out.setdefault(day, {})['%s|%s|%s' % (block, st, et)] = m
-        if not total:
+        if not total or (not found and all(w[0] == ALT_DAY for w in want[dist])):
             continue
         path = os.path.join(data_dir, dist, 'miles.json')
         with open(path, 'w', encoding='utf-8', newline='\n') as f:

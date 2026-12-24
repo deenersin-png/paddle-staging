@@ -5,7 +5,7 @@
 import * as S from './pa-schedule.js';
 import * as A from './pa-assignments.js';
 import * as E from './pa-edit-sheet.js';
-import { loadMiles, milesOfRun } from './pa-miles.js';
+import { loadMilesFor, milesOfRun } from './pa-miles.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
@@ -37,7 +37,7 @@ function afterWork(d, nowMs, today) {
 async function withMiles(d) {
   const run = d.run;
   if (!run || !d.hours.working || !d.hours.past) return d;
-  const mi = milesOfRun(run, await loadMiles(run.slug)) + (run.shortRun ? milesOfRun(run.shortRun, await loadMiles(run.shortRun.slug)) : 0);
+  const mi = milesOfRun(run, await loadMilesFor(run)) + (run.shortRun ? milesOfRun(run.shortRun, await loadMilesFor(run.shortRun)) : 0);
   return mi ? { ...d, mi, payH: d.hours.workedMin / 60 } : d;
 }
 // Days with miles, and days worked in all: older picks have no miles file, so

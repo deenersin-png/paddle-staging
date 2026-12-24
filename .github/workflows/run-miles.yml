@@ -16,6 +16,7 @@ on:
       - 'data/*/weekday.csv'
       - 'data/*/saturday.csv'
       - 'data/*/sunday.csv'
+      - 'data/*/alternate.csv'
       - 'data/manifest.json'
       - 'tools/run-miles.py'
   workflow_dispatch:
