@@ -82,12 +82,15 @@
   .sheet.big .tn{font-size:11px} .sheet.big .ld{font-size:13.5px} .sheet.big col.c1{width:1.5in} .sheet.big col.c4{width:2.5in}
 
   /* Compact layout: about half a landscape page. */
-  .cp{font-size:10px}
-  .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:4px;margin-bottom:6px}
+  /* One big frame round the whole paddle, hugging its width (folds into a
+     shirt pocket); each piece in its own frame inside it (deen). */
+  .cp{font-size:10px;border:2px solid var(--ink);border-radius:6px;padding:6px 8px;width:fit-content;max-width:100%}
+  /* width 0 / min-width 100%: the title line wraps to the pieces' width instead of widening the frame. */
+  .cp-top{width:0;min-width:100%;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:4px;margin-bottom:6px}
   .cp-top .cp-t{font-size:15px;font-weight:800}
   .cp-top b{font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
   .cp-top .cp-t{color:var(--ink);text-transform:none;letter-spacing:0}
-  .cp-piece{margin-bottom:6px;break-inside:avoid}
+  .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
   .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
   table.cg{table-layout:auto;width:auto;font-size:10px;border-collapse:collapse}
@@ -131,10 +134,7 @@
 <body>
 <div class="bar">
   <a class="back" href="home.html">‹ My Run</a>
-  <select class="cust" id="layout"><option value="detail">Layout: Detailed</option><option value="compact">Layout: Compact (½ page)</option></select>
-  <button class="cust" id="cust" type="button">⚙ Customize</button>
   <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
-  <div class="opts" id="opts"></div>
   <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
 </div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
@@ -161,28 +161,10 @@ addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
 addEventListener('afterprint', fitSheet);
 fitSheet();
 
-// ---- Customize: what each driver wants on their paddle (this device) ------
-const OPTS = [
-  ['facts', 'Top boxes (report, pay…)'], ['fromTo', 'From / To'], ['rt', 'Route column'],
-  ['lay', 'Layover'], ['tps', 'Timepoints'], ['ldr', 'Leader'], ['fol', 'Follower'], ['big', 'Bigger text'],
-];
-const OPT_KEY = 'pa-print-opts';
-const opts = Object.assign({ layout: 'detail', facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false },
-  (() => { try { return JSON.parse(localStorage.getItem(OPT_KEY) || '{}'); } catch (_) { return {}; } })());
-$('opts').innerHTML = OPTS.map(([k, l]) => `<label><input type="checkbox" data-opt="${k}"${opts[k] ? ' checked' : ''}> ${l}</label>`).join('');
-$('layout').value = opts.layout === 'compact' ? 'compact' : 'detail';
-$('layout').addEventListener('change', () => {
-  opts.layout = $('layout').value;
-  try { localStorage.setItem(OPT_KEY, JSON.stringify(opts)); } catch (_) {}
-  if (model) render();
-});
-$('cust').addEventListener('click', () => $('opts').classList.toggle('open'));
-$('opts').addEventListener('change', e => {
-  const k = e.target.dataset && e.target.dataset.opt; if (!k) return;
-  opts[k] = e.target.checked;
-  try { localStorage.setItem(OPT_KEY, JSON.stringify(opts)); } catch (_) {}
-  if (model) render();
-});
+// One standard paddle for everyone: the compact layout, everything on, no
+// options (deen, Dec 24). The detailed layout stays reachable as
+// ?layout=detail for comparing.
+const opts = { layout: q.get('layout') === 'detail' ? 'detail' : 'compact', facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false };
 let model = null;
 
 // The paddle's own words for how a piece starts / ends.
