@@ -24,7 +24,7 @@
   .bar .back{color:#cbd5e1;background:transparent;padding-left:0}
   .bar .print{background:#3b82f6;color:#fff;margin-left:auto}
   .bar .hint{font-size:12px;color:#94a3b8;flex-basis:100%}
-  .sheet{background:#fff;max-width:8.5in;margin:14px auto 40px;padding:.45in .45in .5in;box-shadow:0 2px 14px rgba(0,0,0,.18)}
+  .sheet{background:#fff;max-width:11in;margin:14px auto 40px;padding:.45in .45in .5in;box-shadow:0 2px 14px rgba(0,0,0,.18)}
   .msg{padding:30px 0;text-align:center;color:var(--soft);font-size:15px}
   .err{color:#b91c1c}
 
@@ -59,13 +59,13 @@
   .tps{display:grid;grid-template-columns:repeat(auto-fill,minmax(1.3in,1fr));gap:1px 8px;font-size:10.5px;color:#222;line-height:1.45}
   .tps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tps b{display:inline-block;min-width:3.35em;margin-right:3px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
-  .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
+  .lay{font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;margin-left:10px}
   .ord{font-weight:800;font-size:14px;white-space:nowrap}
   .tn{font-size:9.5px;color:#444;line-height:1.25;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* Fixed column widths: the trip label (with From / To, running down
      beside the timepoints line) is widest; the rest only as wide as they need. */
   table{table-layout:fixed}
-  col.c1{width:1.25in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:.95in}
+  col.c1{width:1.3in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:2.2in}
   .tn .fl{font-size:7.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
   .tm{font-weight:800;font-size:15px;white-space:nowrap}
   .st{font-size:11.5px;color:#333;line-height:1.25}
@@ -79,7 +79,7 @@
   .foot{margin-top:8px;font-size:10px;color:var(--soft)}
   /* Bigger text (a reader's option). */
   .sheet.big table{font-size:14px} .sheet.big .tm{font-size:17px} .sheet.big .tps{font-size:12.5px;grid-template-columns:repeat(auto-fill,minmax(1.35in,1fr))}
-  .sheet.big .tn{font-size:11px} .sheet.big .ld{font-size:13.5px} .sheet.big col.c1{width:1.45in}
+  .sheet.big .tn{font-size:11px} .sheet.big .ld{font-size:13.5px} .sheet.big col.c1{width:1.5in} .sheet.big col.c4{width:2.5in}
 
   /* "Customize" panel: what goes on the paddle, kept on this device. */
   .bar .cust{background:#1e293b;color:#e2e8f0}
@@ -95,10 +95,10 @@
 
   /* Phone: the same sheet as the printout, shrunk to the screen width
      (pinch to zoom), so it looks exactly like the PDF. */
-  @media screen and (max-width:8.6in){
-    .sheet{width:8.5in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
+  @media screen and (max-width:11.1in){
+    .sheet{width:11in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
   }
-  @page{size:letter portrait;margin:.4in}
+  @page{size:letter landscape;margin:.4in}
   @media print{
     html,body{background:#fff}
     .bar,.opts{display:none!important}
@@ -131,7 +131,7 @@ $('print').addEventListener('click', () => window.print());
 // Narrow screens: scale the letter-size sheet down to fit (zoom keeps the page
 // height right; print is untouched - zoom is set for the screen only).
 function fitSheet() {
-  const w = document.documentElement.clientWidth, full = 8.5 * 96;
+  const w = document.documentElement.clientWidth, full = 11 * 96;
   sheet.style.zoom = w < full + 10 ? String(w / full) : '';
 }
 addEventListener('resize', fitSheet);
@@ -302,7 +302,6 @@ async function main() {
     const names = Object.fromEntries(await Promise.all(routes.map(async r => [r, await S.routeDirectionNames(r).catch(() => ({}))])));
 
     const rows = [];
-    let prevEnd = null;
     for (const t of trips) {
       tripCount++;
       const dir = (names[t.route] || {})[t.dir] || '';
@@ -315,8 +314,10 @@ async function main() {
       const fol = followerForTrip(all, p.block, me, pullIns);
       const at = x => x ? { block: x.block, time: clk(x.s + (t.dayShift || 0)) } : null;
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
-      const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
-      prevEnd = t.e;
+      // Layover after this trip, until the next one of the piece leaves
+      // (shown beside the arrival time, deen).
+      const nx = trips[trips.indexOf(t) + 1];
+      const lay = nx && nx.s - t.e > 0 ? nx.s - t.e : null;
       // The timepoints line keeps only the stops in between (the ends' times
       // are Leaves / Arrives).
       const mid = tps.length > 2 ? tps.slice(1, -1) : [];
@@ -347,8 +348,8 @@ function render() {
         <td${tp ? ' rowspan="2"' : ''}><div class="ord">${esc(r.ord)}</div>
           ${opts.fromTo ? `<div class="tn"><span class="fl">From</span> ${esc(tinyStop(r.first))}</div><div class="tn"><span class="fl">To</span> ${esc(tinyStop(r.last))}</div>` : ''}</td>
         ${opts.rt ? `<td><span class="rt">${esc(r.route)}</span></td>` : ''}
-        <td><div class="tm">${esc(r.s)}</div>${opts.lay && r.lay != null ? `<div class="lay">${r.lay} min</div>` : ''}</td>
-        <td><div class="tm">${esc(r.e)}</div></td>
+        <td><div class="tm">${esc(r.s)}</div></td>
+        <td><span class="tm">${esc(r.e)}</span>${opts.lay && r.lay != null ? `<span class="lay">${r.lay} min Layover</span>` : ''}</td>
         ${opts.ldr ? `<td>${who(r.ldr)}</td>` : ''}
         ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
       </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
