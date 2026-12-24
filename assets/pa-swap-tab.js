@@ -645,9 +645,10 @@ export function mount(root, deps) {
   //
   // One question per screen, answered with big buttons, so it works with a
   // thumb between trips:
-  //   day      which day to swap, this week or next (today only while its run is
-  //            more than two hours away, W.CUTOFF_MIN)
-  //   run      only when that day has no run on file: add it by run number
+  //   day      which day to swap: seven days at a time from today, off days
+  //            included, as far ahead as the picks go (today only while its run
+  //            is more than two hours away, W.CUTOFF_MIN). A day with no run
+  //            asks for one in a pop-up and saves it on the schedule.
   //   same     same day or a different day
   //   wantday  only for a different day: which of my off days I'd work
   //   time     the hours I'd work (start no earlier than, finish by)
@@ -661,24 +662,21 @@ export function mount(root, deps) {
   for (let m = 360; m <= 1620; m += 30) FINISH_OPTS.push([String(m), S.fmtClock(m) + (m >= 1440 ? ' (next day)' : '')]);
 
   function renderWizard(offer) {
-    const weeks = W.weekChoices(today());
-    const offerWeek = offer && W.weekOf(offer.give.date);
-    const ws = weeks.includes(offerWeek) ? offerWeek : weeks[0];
-    const blank = { step: 'day', weekStart: ws, date: null, give: null, needRun: false, same: null, wantDates: [],
-      prefs: { flexible: false, excludeRoutes: [], earliestMin: null, latestMin: null, note: '' }, days: null, routes: null, adding: false };
+    const date = offer && offer.give.date >= today() ? offer.give.date : null;
+    const blank = { step: 'day', page: 0, weekStart: null, date: null, give: null, same: null, wantDates: [],
+      prefs: { flexible: false, excludeRoutes: [], earliestMin: null, latestMin: null, note: '' }, days: new Map(), routes: null };
     const w = st.wizard = offer ? {
       ...blank, id: offer.id,
-      date: offer.give.date >= today() && W.weekOf(offer.give.date) === ws ? offer.give.date : null,
-      give: offer.give,
+      date, give: date && offer.give,
+      weekStart: date && W.weekOf(date), page: date ? Math.floor(S.daysBetween(today(), date) / 7) : 0,
       same: offer.wants.some(x => x.type === 'same' || x.type === 'shift') ? true : offer.wants.length ? false : null,
       wantDates: offer.wants.filter(x => x.type === 'day').map(x => x.date),
       prefs: { ...blank.prefs, ...offer.prefs, excludeRoutes: [...(offer.prefs.excludeRoutes || [])] }
     } : blank;
-    if (!w.date) w.give = null;
     drawStep();
   }
 
-  const stepsOf = w => ['day', ...(w.needRun ? ['run'] : []), 'same', ...(w.same === false ? ['wantday'] : []), 'time', 'routes', 'review'];
+  const stepsOf = w => ['day', 'same', ...(w.same === false ? ['wantday'] : []), 'time', 'routes', 'review'];
 
   // Days I could work someone's run in return: the same week, not past, not the
   // day I give, and not a day I already work or am away.
@@ -691,8 +689,7 @@ export function mount(root, deps) {
   }
 
   const runLine = c => 'Run ' + c.runNo + (c.routeLabel ? ' · ' + c.routeLabel : '')
-    + (c.reportMin != null ? ' · ' + S.fmtClock(c.reportMin) + '–' + S.fmtClock(c.finishMin) : '')
-    + (c.payHours ? ' · ' + c.payHours.toFixed(2) + ' h' : '');
+    + (c.reportMin != null ? ' · ' + W.hoursText(c) : '');
 
   function bigButton(title, sub, onClick, cls = '') {
     const b = button('sw-bb ' + cls, null, onClick);
@@ -701,12 +698,60 @@ export function mount(root, deps) {
     return b;
   }
 
+  // A day with no run on the schedule: working it? Then its run number goes on
+  // the schedule, as Edit this day would save it, and the offer carries on.
+  function askRun(w, d, info, onRun) {
+    const day = W.longDay(d) + ' ' + W.fmtDay(d).slice(4);
+    const sheet = openSheet(day);
+    const body = sheet.body;
+    const acts = el('div', 'sw-acts');
+    acts.append(button('pa-submit', 'Yes, I\'m working', () => {
+      body.innerHTML = '';
+      const p = el('form', 'sw-form');
+      const inp = field(p, 'Your run number for ' + day, { inputmode: 'numeric', maxlength: '8', placeholder: 'e.g. 209', autocomplete: 'off' });
+      const msg = el('div', 'msgline');
+      const save = button('pa-submit', 'Save and continue');
+      save.type = 'submit';
+      p.append(el('div', 'hint', 'This saves the run on your schedule for ' + day + '.'), save, msg);
+      p.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (save.disabled) return;
+        const v = inp.value.trim();
+        const bad = t => { save.disabled = false; msg.className = 'msgline err'; msg.textContent = t; };
+        if (!v) return bad('Enter a run number.');
+        save.disabled = true; msg.className = 'msgline'; msg.textContent = 'Looking it up…';
+        let c = null; try { c = await withTimeout(lookupCard(d, v)); } catch (err) { return bad(errText(err)); }
+        if (!c) return bad('Run ' + v + ' is not in the ' + W.longDay(d) + ' paddle for your district.');
+        if (W.runInCutoff(c, Date.now())) return bad(d === today() ? W.CUTOFF_TEXT : 'That run starts within two hours, so it can\'t be posted.');
+        msg.textContent = 'Saving…';
+        try {
+          await E.confirmWrite(A.saveAssignment(d, {
+            kind: 'normal', status: 'scheduled', runNo: c.runNo, runDayType: c.dayType, dayType: S.dayTypeFor(d, overrides()),
+            shortRun: null, paidRun: null, depotKey: profile().depotKey || null, extras: [],
+            payMin: null, reportMin: null, assignedMin: null, payOverrideMin: null,
+            flags: { holiday: false, late: false, overtime: false, callIn: false }, source: 'swap'
+          }), () => { msg.textContent = E.WAITING_FOR_SIGNAL; });
+        } catch (err) { console.warn('[swap] save run', err.code || err.message); return bad(err.message && !err.code ? err.message : 'Could not save it on your schedule. Try again.'); }
+        setManual(d, null);              // the schedule has it now
+        w.days.set(d, { known: true, card: c });
+        if (st.sheet !== sheet || st.wizard !== w) return;   // closed meanwhile: the run is saved, nothing more
+        closeSheet();
+        onRun(c);
+      });
+      body.appendChild(p);
+      inp.focus();
+    }), button('pa-ghost', 'No', () => sheet.close()));
+    body.append(U.verdict('mine', 'No run assigned for this day', [
+      info.away ? 'You are on vacation.' : info.known ? 'Your schedule says you are off.' : 'Your schedule has nothing for this day.',
+      'Are you working on this day?']), acts);
+  }
+
   function drawStep() {
     const w = st.wizard;
     const steps = stepsOf(w);
     if (!steps.includes(w.step)) w.step = 'day';
     const idx = steps.indexOf(w.step);
-    const goTo = name => { w.step = name; w.adding = false; drawStep(); };
+    const goTo = name => { w.step = name; drawStep(); };
     const nextStep = () => { const s = stepsOf(w); goTo(s[s.indexOf(w.step) + 1]); };
 
     const body = frame();
@@ -734,91 +779,53 @@ export function mount(root, deps) {
     // ---- which day
     if (w.step === 'day') {
       q.textContent = 'Which day do you want to swap?';
-      const weeks = W.weekChoices(today());
-      const pickWeek = el('div', 'sw-weeks');
-      weeks.forEach((ws, i) => {
-        const b = bigButton(i ? 'Next week' : 'This week', W.fmtDay(ws).slice(4) + '–' + W.fmtDay(S.addDays(ws, 6)).slice(4), () => {
-          if (ws === w.weekStart) return;
-          // A swap stays inside one week, so the days picked in the other go.
-          Object.assign(w, { weekStart: ws, days: null, date: null, give: null, needRun: false, wantDates: [], routes: null });
-          drawStep();
-        }, ws === w.weekStart ? 'on' : '');
-        b.setAttribute('aria-pressed', String(ws === w.weekStart));
-        pickWeek.appendChild(b);
-      });
-      content.appendChild(pickWeek);
-      if (!w.days) {
-        say('Loading your week…');
-        const ws = w.weekStart;
-        daysFor(W.weekDates(ws)).then(m => { if (w.weekStart !== ws) return; w.days = m; if (st.wizard === w && w.step === 'day') drawStep(); })
-          .catch(() => w.weekStart === ws && fail('Could not load your schedule. Check your signal and try again.'));
+      const from = S.addDays(today(), 7 * w.page);
+      const dates = Array.from({ length: 7 }, (_, i) => S.addDays(from, i));
+      const span = el('div', 'sw-bspan', W.fmtDay(dates[0]) + ' – ' + W.fmtDay(dates[6]));
+      content.appendChild(span);
+      if (dates.some(d => !w.days.has(d))) {
+        say('Loading your schedule…');
+        // Whole weeks: the later steps look at the rest of the chosen day's week.
+        const page = w.page;
+        Promise.all([loadDistricts(), daysFor([...W.weekDates(W.weekOf(dates[0])), ...W.weekDates(W.weekOf(dates[6]))])])
+          .then(([, m]) => { m.forEach((v, d) => w.days.set(d, v)); if (st.wizard === w && w.step === 'day' && w.page === page) drawStep(); })
+          .catch(() => { if (st.wizard === w && w.page === page) { msg.textContent = ''; fail('Could not load your schedule. Check your signal and try again.'); } });
       }
+      const choose = (d, card) => {
+        if (d !== w.date) {
+          const ws = W.weekOf(d);
+          // Both runs of a swap are in one week, so days picked in another go.
+          Object.assign(w, { date: d, weekStart: ws, routes: null, wantDates: w.wantDates.filter(x => x !== d && W.weekOf(x) === ws) });
+        }
+        w.give = card;
+        nextStep();
+      };
       const nowMs = Date.now();
-      W.weekDates(w.weekStart).forEach(d => {
-        const info = w.days && w.days.get(d);
-        const past = d < today();
-        const late = !past && !!info && !!info.card && W.runInCutoff(info.card, nowMs);
-        const sub = past ? 'Past' : !info ? '…' : late ? (W.startsAtOf(info.card) <= nowMs ? 'Already started' : 'Starts within 2 hours')
-          : info.card ? runLine(info.card) : info.away ? 'Vacation · no run on file' : info.known ? 'Off · no run on file' : 'No run on file';
+      dates.forEach(d => {
+        const info = w.days.get(d);
+        const noPick = !!info && !info.card && st.seasons.length > 0 && !S.seasonFor(st.seasons, d);
+        const late = !!info && !!info.card && W.runInCutoff(info.card, nowMs);
+        const sub = !info ? '…' : noPick ? 'No paddles for this day yet'
+          : late ? (W.startsAtOf(info.card) <= nowMs ? 'Already started' : 'Starts within 2 hours')
+          : info.card ? runLine(info.card) : info.away ? 'Vacation' : info.known ? 'Off' : 'No run';
         const b = bigButton(W.longDay(d) + ' ' + W.fmtDay(d).slice(4) + (d === today() ? ' · today' : ''), sub, () => {
           if (late) return fail(d === today() ? W.CUTOFF_TEXT : 'You can\'t post a swap within two hours of the run\'s start time.');
-          if (d !== w.date) {
-            w.date = d;
-            w.give = info.card || null;
-            w.needRun = !info.card;
-            w.wantDates = w.wantDates.filter(x => x !== d);
-            w.routes = null;
-          }
-          nextStep();
-        }, (d === w.date ? 'on' : '') + (late ? ' off' : ''));
-        b.disabled = past || !info;
+          if (info.card) choose(d, info.card);
+          else askRun(w, d, info, c => choose(d, c));
+        }, (d === w.date ? 'on' : '') + (late ? ' off' : '') + (info && !info.card ? ' free' : ''));
+        b.disabled = !info || noPick;
         content.appendChild(b);
       });
-      next.disabled = !w.date || !w.days;
+      const turn = n => { w.page += n; drawStep(); root.scrollIntoView({ block: 'start' }); };
+      const pages = el('div', 'sw-bpages');
+      if (w.page) pages.appendChild(button('sw-bnb', '‹ Earlier days', () => turn(-1)));
+      const after = S.addDays(dates[6], 1);
+      if (after <= S.addDays(today(), W.MAX_DAYS_AHEAD) && (!st.seasons.length || S.seasonFor(st.seasons, after))) {
+        pages.appendChild(button('sw-bnb', 'Later days ›', () => turn(1)));
+      }
+      content.appendChild(pages);
+      next.disabled = !w.date || !w.give || !w.days.has(w.date);
       next.addEventListener('click', () => nextStep());
-      return;
-    }
-
-    // ---- no run on file: add it by number
-    if (w.step === 'run') {
-      const day = W.longDay(w.date);
-      if (w.give && !w.adding) {
-        q.textContent = 'Your run on ' + day;
-        content.appendChild(el('div', 'sw-bcard', runLine(w.give)));
-        content.appendChild(bigButton('Change run number', null, () => { w.adding = true; drawStep(); }));
-        next.addEventListener('click', () => nextStep());
-        return;
-      }
-      if (!w.adding) {
-        q.textContent = 'You don\'t have a run on file for ' + day + '. Add one now?';
-        content.appendChild(bigButton('Yes, add my run', 'Just the run number', () => { w.adding = true; drawStep(); }));
-        content.appendChild(bigButton('No, pick another day', null, () => goTo('day')));
-        next.hidden = true;
-        return;
-      }
-      q.textContent = 'Your run number for ' + day + '?';
-      const inp = el('input', 'sw-binput');
-      Object.assign(inp, { type: 'text', inputMode: 'numeric', maxLength: 8, placeholder: 'e.g. 209', autocomplete: 'off' });
-      content.appendChild(inp);
-      content.appendChild(el('div', 'sw-bhint', 'Route, times, hours and pay come from the paddle. This stays on this phone and does not change your schedule.'));
-      const look = async () => {
-        const v = inp.value.trim();
-        if (!v) return fail('Enter a run number.');
-        next.disabled = true; say('Looking it up…');
-        let c = null; try { c = await lookupCard(w.date, v); } catch (_) {}
-        next.disabled = false;
-        if (st.wizard !== w) return;
-        if (!c) return fail('Run ' + v + ' is not in the ' + day + ' paddle for your district.');
-        if (W.runInCutoff(c, Date.now())) return fail(W.CUTOFF_TEXT);
-        setManual(w.date, { runNo: v });
-        w.days.set(w.date, { known: true, card: c, manual: true });
-        w.give = c; w.adding = false;
-        drawStep();
-      };
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') look(); });
-      next.textContent = 'Look up ›';
-      next.addEventListener('click', look);
-      setTimeout(() => inp.focus(), 0);
       return;
     }
 
@@ -905,25 +912,31 @@ export function mount(root, deps) {
     // ---- routes to leave out
     if (w.step === 'routes') {
       q.textContent = 'Any routes you won\'t drive?';
+      content.appendChild(el('div', 'sw-bhint', 'Tap a route to cross it out. Tap it again to take it back.'));
       const grid = el('div', 'sw-bgrid');
       content.appendChild(grid);
-      const skip = button('sw-bnb', 'Skip · none', () => { w.prefs.excludeRoutes = []; nextStep(); });
-      const drawNext = () => { skip.hidden = w.prefs.excludeRoutes.length > 0; next.hidden = !w.prefs.excludeRoutes.length; };
+      const out = el('div', 'sw-bmsg');
+      content.appendChild(out);
+      const skip = button('sw-bnb go', 'Any route is fine', () => { w.prefs.excludeRoutes = []; nextStep(); });
+      const drawNext = () => { skip.hidden = w.prefs.excludeRoutes.length > 0; next.hidden = !w.prefs.excludeRoutes.length; out.textContent = w.prefs.excludeRoutes.length ? 'You won\'t take: ' + w.prefs.excludeRoutes.map(r => (r === W.OWL ? 'night liners' : r)).join(', ') : ''; };
       const draw = () => {
         grid.innerHTML = '';
         if (!w.routes) { grid.appendChild(el('div', 'sw-bhint', 'Loading routes…')); return; }
         [...w.routes, W.OWL].forEach(r => {
           const on = w.prefs.excludeRoutes.includes(r);
-          grid.appendChild(button('sw-bb sq' + (on ? ' on' : '') + (r === W.OWL ? ' wide' : ''), r === W.OWL ? 'Night liners' : r, () => {
+          const b = button('sw-bb' + (on ? ' out' : '') + (r === W.OWL ? ' wide' : ''), null, () => {
             w.prefs.excludeRoutes = on ? w.prefs.excludeRoutes.filter(x => x !== r) : [...w.prefs.excludeRoutes, r];
             draw(); drawNext();
-          }));
+          });
+          b.appendChild(el('span', null, r === W.OWL ? 'Night liners' : r));
+          b.setAttribute('aria-pressed', String(on));
+          b.setAttribute('aria-label', (r === W.OWL ? 'Night liners' : 'Route ' + r) + (on ? ', crossed out' : ''));
+          grid.appendChild(b);
         });
       };
       draw();
       if (!w.routes) districtRoutes(w.date).then(r => { w.routes = r; }).catch(() => { w.routes = []; })
         .then(() => { if (st.wizard === w && w.step === 'routes') draw(); });
-      content.appendChild(el('div', 'sw-bhint', 'Tap every route you won\'t take.'));
       nav.insertBefore(skip, next);
       drawNext();
       next.addEventListener('click', () => nextStep());

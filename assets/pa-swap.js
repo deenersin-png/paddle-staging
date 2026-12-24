@@ -61,10 +61,8 @@ export const OFFER_VERSION = 1;
 /** Minimum rest between two runs, checked for BOTH operators. */
 export const MIN_REST_MIN = 8 * 60;
 
-/** How many weeks ahead an offer can be posted, counting this one: the
- *  current Sunday-to-Saturday week and the next. The swap itself still stays
- *  inside one of them. */
-export const WEEKS_AHEAD = 2;
+/** How far ahead an offer can be posted. The picks usually end sooner. */
+export const MAX_DAYS_AHEAD = 182;
 
 /** No offer for a run that starts within this many minutes (or has started). */
 export const CUTOFF_MIN = 120;
@@ -83,15 +81,6 @@ export const OWL = 'OWL';
 export const weekOf = iso => weekStartOf(iso);
 export const weekDates = weekStart => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 export const sameWeek = (a, b) => weekOf(a) === weekOf(b);
-
-/** Sundays an offer may be posted for: this week and the next WEEKS_AHEAD - 1. */
-export function weekChoices(today, n = WEEKS_AHEAD) {
-  const w0 = weekOf(today);
-  return Array.from({ length: n }, (_, i) => addDays(w0, 7 * i));
-}
-
-/** Days of a week that are still open for an offer (today counts). */
-export const openDates = (weekStart, today) => weekDates(weekStart).filter(d => d >= today);
 
 /** Every date the offer depends on. */
 export function offerDates(offer) {
@@ -378,7 +367,7 @@ export function buildOffer(input, poster, today, nowMs) {
   if (!give || !give.runNo || !give.date) return { error: 'Pick the day and run you are offering.' };
   const ws = weekOf(give.date);
   if (give.date < today) return { error: 'That day has already passed.' };
-  if (!weekChoices(today).includes(ws)) return { error: 'Swaps are for this week and next week only.' };
+  if (daysBetween(today, give.date) > MAX_DAYS_AHEAD) return { error: 'That day is too far ahead.' };
   if (nowMs != null && runInCutoff(give, nowMs)) return { error: CUTOFF_TEXT };
   const list = (wants || []).filter(Boolean);
   if (!list.length) return { error: 'Pick at least one thing you would take in return.' };
