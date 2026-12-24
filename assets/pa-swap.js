@@ -276,6 +276,8 @@ const an = w => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w;
  * be answerable by me.day; an unknown neighbour is treated as off.
  *
  * Returns { color: 'green' | 'red' | 'yellow' | 'mine', reason, want, myCard, needs[] }.
+ * Green also has options: [{ want, myCard }], every one of the poster's options
+ * that fits; red has reasons: [{ date, reason }], why each one does not.
  *  green  — at least one of the poster's options fits both weeks
  *  red    — none does; `reason` is the one to show
  *  yellow — no run on record for a day that decides it; `needs` lists the
@@ -356,15 +358,17 @@ export function checkOffer(offer, me, today) {
     return { color: 'green', want: i, myCard: mine };
   });
 
-  const green = results.find(r => r.color === 'green');
-  if (green) return { color: 'green', reason: 'Fits your week', want: green.want, myCard: green.myCard, needs: [] };
+  const greens = results.filter(r => r.color === 'green').map(({ want, myCard }) => ({ want, myCard }));
+  if (greens.length) return { color: 'green', reason: 'Fits your week', ...greens[0], options: greens, needs: [] };
   const yellow = results.filter(r => r.color === 'yellow');
   if (yellow.length) {
     const needs = [...new Set(yellow.flatMap(r => r.needs))].sort();
     return { color: 'yellow', reason: 'No run on record for ' + needs.map(dayName).join(' and ') + '. Enter it to check.', needs };
   }
-  const red = results.find(r => r.color === 'red');
-  return { color: 'red', reason: red ? red.reason : 'Poster did not say what they want in return', needs: [] };
+  const reasons = results.map((r, i) => ({ date: offer.wants[i].date || D, reason: r.reason }))
+    .filter((r, i, all) => all.findIndex(x => x.reason === r.reason) === i);
+  if (!reasons.length) reasons.push({ date: D, reason: 'Poster did not say what they want in return' });
+  return { color: 'red', reason: reasons[0].reason, reasons, needs: [] };
 }
 
 /** The guest board: everything is yellow, because nothing is known. */
@@ -431,6 +435,16 @@ export function buildOffer(input, poster, today, nowMs) {
 export const shortDay = iso => DAY_SHORT[dowOf(iso)];
 export const longDay = dayName;
 export const fmtDay = iso => DAY_SHORT[dowOf(iso)] + ' ' + Number(iso.slice(5, 7)) + '/' + Number(iso.slice(8, 10));
+
+/** "5:12 AM – 1:40 PM"; a run that starts the evening before says which day. */
+export function hoursText(card) {
+  if (!card || card.reportMin == null) return 'Times not known';
+  return (card.reportMin < 0 ? shortDay(addDays(card.date, -1)) + ' ' : '')
+    + fmtClock(card.reportMin) + ' – ' + fmtClock(card.finishMin);
+}
+
+/** A reason from checkOffer with the poster's name in it. */
+export const named = (reason, name) => String(reason || '').replace(/\b(the )?poster\b/gi, () => name || 'The poster');
 
 /** What the poster wants in return, as one line. */
 export function describeWants(offer) {

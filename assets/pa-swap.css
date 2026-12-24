@@ -11,7 +11,52 @@
 .sw-seg button.on{color:var(--amber);border-color:rgba(245,166,35,.35);background:var(--amber-dim)}
 .sw-seg .n{display:inline-block;min-width:16px;padding:0 4px;margin-left:4px;border-radius:8px;background:var(--amber);color:var(--ink);font-size:10px;line-height:16px}
 
-/* An offer: the swap details (.sw-details, a .prc-top) on the Paddle App's run
+/* The board: one line per offer. */
+.sw-tip{margin:0 0 10px;font-size:14px}
+.sw-line{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:10px 14px;margin-bottom:8px;text-align:left;background:var(--ink2);border:1px solid var(--line2);border-radius:8px;color:var(--bright);font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sw-line:hover{border-color:var(--amber)}
+.sw-line:focus-visible,.sw-sheet button:focus-visible,.sw-sheet a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.sw-line b{display:block;font-size:20px;font-weight:600;line-height:1.2}
+.sw-line .d{flex:0 0 52px}
+.sw-line .d span,.sw-line .r span{display:block;font-size:16px;color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums}
+.sw-line .r{flex:1 1 auto;min-width:0;padding-left:14px;border-left:1px solid var(--line2)}
+.sw-line .tag{flex:0 0 auto;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--amber)}
+.sw-line .go{flex:0 0 auto;font-size:24px;line-height:1;color:var(--mid)}
+
+/* The pop-up behind a line. */
+.sw-sheet{position:fixed;inset:0;margin:auto;width:min(480px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 48px);padding:0;border:0;border-radius:12px;background:var(--ink2);color:var(--text);font-family:var(--sans);overflow:auto;overscroll-behavior:contain}
+.sw-sheet::backdrop{background:rgba(8,18,43,.55)}
+html:has(.sw-sheet[open]){overflow:hidden}
+.sw-sheet-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;background:var(--ink2);border-bottom:1px solid var(--line)}
+.sw-sheet-h h2{flex:1 1 auto;font-size:20px;font-weight:600;line-height:1.25;color:var(--bright)}
+.sw-sheet-x{flex:0 0 44px;height:44px;background:none;border:0;border-radius:8px;font-size:18px;color:var(--mid);cursor:pointer}
+.sw-sheet-b{display:flex;flex-direction:column;gap:12px;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.sw-sheet-b > *{margin:0}
+.sw-sheet-b .pa-submit,.sw-sheet-b .pa-ghost{font-size:15px;min-height:48px}
+.sw-sheet-b > .pa-submit{width:100%}
+.sw-sheet-b .hint{font-size:14px;color:var(--mid);margin:0 0 8px}
+.sw-sheet-b .k{font-size:12px;letter-spacing:.04em;text-transform:none;color:var(--mid)}
+.sw-sheet-b .sw-seg button{font-family:var(--sans);font-size:16px;letter-spacing:0;min-height:44px}
+.sw-sheet-b .sw-panel .sw-panel{padding:0;border:0;margin:0 0 8px}
+.sw-sheet-b .msgline{font-size:14px}
+.sw-verdict{padding:12px 14px;border-radius:8px;background:var(--amber-dim);color:var(--bright)}
+.sw-verdict b{display:block;font-size:19px;font-weight:600;line-height:1.25;color:var(--amber)}
+.sw-verdict p{font-size:16px;line-height:1.4;margin-top:4px}
+.sw-verdict.green{background:var(--green-dim)}.sw-verdict.green b{color:var(--green)}
+.sw-verdict.red{background:var(--red-dim)}.sw-verdict.red b{color:var(--red)}
+.sw-side{min-width:0;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+.sw-side > *{display:block}
+.sw-side b{font-size:17px;font-weight:600;color:var(--bright)}
+.sw-side a{display:inline-block;padding:6px 0;color:var(--amber);font-weight:600}
+.sw-side .sw-note{font-size:16px;margin-top:4px}
+.sw-swap{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line2);border-radius:8px}
+.sw-swap .sw-side{padding:12px}
+.sw-swap .sw-side + .sw-side{border-left:1px solid var(--line2)}
+@media (max-width:560px){
+  .sw-sheet{width:100%;max-height:90dvh;margin:auto 0 0;border-radius:14px 14px 0 0}
+}
+
+/* An offer in My Offers and Interested: the swap details (.sw-details, a .prc-top) on the Paddle App's run
    scorecard (.prc, pa-run-card.css), then who posted it and what to do, all
    in one box with one day-colored stripe. The top edge is the eligibility. */
 .sw-card{position:relative;background:var(--ink2);border:1px solid var(--line2);border-radius:6px;overflow:hidden;margin-bottom:12px;padding-bottom:12px}
@@ -50,8 +95,7 @@
 .sw-foot{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
 .sw-by{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--dim);margin-right:auto;min-width:0;overflow-wrap:anywhere}
 .sw-foot .pa-submit,.sw-foot .pa-ghost{width:auto;margin-top:0;padding:10px 14px}
-.sw-more{font-family:var(--mono);font-size:14px;line-height:1;padding:8px 10px;background:none;border:1px solid var(--line2);border-radius:4px;color:var(--mid);cursor:pointer}
-.sw-menu{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sw-menu{display:flex;gap:6px;flex-wrap:wrap}
 .sw-menu .rowbtn,.sw-acts .rowbtn{padding:8px 10px}
 
 .sw-panel{margin-top:10px;padding:10px;border:1px solid var(--line2);border-radius:4px;background:var(--ink)}
@@ -70,7 +114,9 @@
 .sw-int small{display:block;color:var(--mid);font-weight:400;font-size:11px;margin-top:2px;overflow-wrap:anywhere}
 .sw-status{font-family:var(--mono);font-size:11px;letter-spacing:.04em;margin-top:10px;color:var(--text);line-height:1.6}
 .sw-status b{color:var(--bright)}
-.sw-contact a{color:var(--amber);text-decoration:none;font-weight:600}
+.sw-contact{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sw-contact a{flex:1 1 90px;min-width:0;padding:10px 8px;text-align:center;border:1px solid var(--amber);border-radius:6px;font-family:var(--sans);font-size:16px;color:var(--amber);text-decoration:none;font-weight:600}
+.sw-contact a small{display:block;font-size:12px;font-weight:400;color:var(--mid);overflow-wrap:anywhere}
 .sw-remind{margin-top:10px;padding:10px;border:1px solid rgba(245,166,35,.35);border-radius:4px;background:var(--amber-dim);color:var(--amber);font-family:var(--sans);font-size:13px;line-height:1.45}
 .sw-empty{border:1px dashed var(--line2);border-radius:4px;padding:22px 16px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--dim);line-height:1.7}
 

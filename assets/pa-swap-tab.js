@@ -2,12 +2,14 @@
 // Paddle App — the SWAP tab (home.html, fourth tab after Today, Schedule
 // and Alerts).
 //
-//   BOARD       offers in the user's own district (from the profile), each
-//               checked against the user's own week: green fits, red not
-//               eligible with the reason, yellow no run on record for a day
-//               that decides it — enter it, and it is checked again
+//   BOARD       offers in the user's own district (from the profile), one line
+//               each. A tap opens a pop-up with the offer checked against the
+//               user's own week: green fits (both runs, and a request to the
+//               poster), red not eligible with the reason, yellow no run on
+//               record for a day that decides it — enter it, and it is checked
+//               again
 //   MY OFFERS   what I posted, who is interested, pick one, contact, arranged
-//   INTERESTED  offers I said "I'm interested" in, and where they stand
+//   INTERESTED  offers I requested, and where they stand
 //   + NEW OFFER one question per screen, big buttons
 //
 // The app only connects operators. Nothing here approves a swap; "arranged"
@@ -43,7 +45,7 @@ export function mount(root, deps) {
   const store = deps.store || realStore;
   const st = {
     view: 'board', district: '', districts: [], seasons: [], blocks: new Map(),
-    interestedIds: new Set(), pending: null, wizard: null, token: 0
+    interestedIds: new Set(), pending: null, wizard: null, sheet: null, token: 0
   };
 
   const user = () => deps.getUser();
@@ -168,6 +170,7 @@ export function mount(root, deps) {
   }
 
   function go(v, opts = {}) {
+    if (st.sheet) { st.sheet.close(); st.sheet = null; }
     st.view = v;
     if (v !== 'new') st.wizard = null;
     const t = ++st.token;
@@ -223,74 +226,123 @@ export function mount(root, deps) {
       try { localStorage.removeItem(PENDING_KEY); } catch (_) {}
       st.pending = null;
     }
-    if (opened) {
-      list.appendChild(el('div', 'sw-sub', 'The offer you opened'));
-      list.appendChild(offerCard(opened, me, true));
-    }
-    const shown = offers.filter(o => !st.blocks.has(o.posterUid) && (!opened || o.id !== opened.id));
-    if (opened && shown.length) list.appendChild(el('div', 'sw-sub', 'All open offers'));
-    if (!shown.length && !opened) {
-      list.appendChild(el('div', 'sw-empty', 'No open offers in this district yet. Post one with + New offer.'));
-    }
-    shown.forEach(o => list.appendChild(offerCard(o, me, false)));
+    const shown = offers.filter(o => !st.blocks.has(o.posterUid));
+    if (!shown.length) list.appendChild(el('div', 'sw-empty', 'No open offers in this district yet. Post one with + New offer.'));
+    else list.appendChild(el('div', 'hint sw-tip', 'Tap an offer to see if your run fits.'));
+    shown.forEach(o => list.appendChild(U.offerRow(o, () => openOffer(o, me),
+      o.posterUid === uid() ? 'YOURS' : st.interestedIds.has(o.id) ? 'REQUESTED' : '')));
+    if (opened) openOffer(opened, me);
   }
 
-  function offerCard(o, me, highlight) {
-    const check = W.checkOffer(o, me, today());
-    const actions = [];
-    let card;
-    const menu = check.color === 'mine' ? null : [
-      ['Report', () => { const p = card.querySelector('.sw-panel'); if (p) p.remove(); card.appendChild(U.reportPanel(
-        (reason, note) => store.reportOffer(o.id, uid(), reason, note), () => { const x = card.querySelector('.sw-panel'); if (x) x.remove(); })); }],
-      ['Block ' + (o.posterName || 'poster'), async () => {
+  // The pop-up behind a line on the board: does my run fit, and if it does,
+  // which run goes which way and a request to the poster.
+  function openOffer(o, me) {
+    if (st.sheet) st.sheet.close();
+    const sheet = st.sheet = U.sheet(U.sheetTitle(o));
+    const body = sheet.body;
+    const poster = o.posterName || 'The poster';
+    const recheck = async () => {
+      try { me = await withTimeout(meFor([o])); } catch (_) { /* keep the last answer */ }
+      if (st.sheet === sheet) draw();
+    };
+
+    function draw() {
+      const check = W.checkOffer(o, me, today());
+      const theirs = () => U.runBox(poster + '’s run', o.give, o);
+      body.innerHTML = '';
+      if (check.color === 'mine') {
+        body.append(U.verdict('mine', 'This is your offer'), U.runBox('You give', o.give, o), U.wantsBox(o),
+          button('pa-submit', 'Manage in My Offers', () => go('mine')));
+        return;
+      }
+      if (st.interestedIds.has(o.id)) {
+        body.append(U.verdict('green', 'You requested this swap', [poster + ' has your request. If they pick you, you both see each other’s contact.']),
+          theirs(), U.wantsBox(o), button('pa-submit', 'See my requests', () => go('interested')));
+      } else if (check.color === 'green') {
+        drawFits(check);
+      } else if (check.color === 'yellow') {
+        body.append(U.verdict('yellow', 'Which run do you have?', ['Your schedule has nothing for ' + check.needs.map(W.longDay).join(' or ') + '.']));
+        manualPanel(body, check.needs, recheck);
+        body.append(theirs(), U.wantsBox(o));
+      } else {
+        const why = check.reasons || [{ reason: check.reason }];
+        body.append(U.verdict('red', 'Your run does not fit this swap', why.map(r =>
+          (why.length > 1 ? W.longDay(r.date) + ': ' : '') + W.named(r.reason, poster) + '.')), theirs(), U.wantsBox(o));
+      }
+      if (check.color !== 'yellow') entryLine(body, o, recheck);
+      body.appendChild(menu());
+    }
+
+    function drawFits(check) {
+      let pick = check.options[0];
+      const swap = el('div', 'sw-swap');
+      const drawSwap = () => {
+        swap.innerHTML = '';
+        swap.append(U.runBox('You give', pick.myCard), U.runBox('You take', o.give, o));
+      };
+      body.appendChild(U.verdict('green', 'You can do this swap', [check.options.length > 1
+        ? poster + ' can work more than one of your days. Pick the one you want to give.'
+        : 'Your run fits what ' + poster + ' asked for.']));
+      if (check.options.length > 1) {
+        const days = el('div', 'sw-seg');
+        check.options.forEach(opt => {
+          const b = button(opt === pick ? 'on' : '', W.fmtDay(opt.myCard.date), () => {
+            pick = opt;
+            [...days.children].forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+            drawSwap();
+          });
+          b.setAttribute('aria-pressed', String(opt === pick));
+          days.appendChild(b);
+        });
+        body.appendChild(days);
+      }
+      drawSwap();
+      body.append(swap, U.wantsBox(o));
+      const ask = button('pa-submit', 'Request this swap', () => ask.replaceWith(requestForm(o, () => pick)));
+      body.appendChild(ask);
+    }
+
+    function menu() {
+      const m = el('div', 'sw-menu');
+      const report = button('rowbtn', 'Report', () => {
+        report.disabled = true;
+        const done = () => { p.remove(); report.disabled = false; };
+        const p = U.reportPanel((reason, note) => store.reportOffer(o.id, uid(), reason, note), done);
+        body.appendChild(p);
+        p.scrollIntoView({ block: 'nearest' });
+      });
+      m.append(report, button('rowbtn', 'Block ' + (o.posterName || 'poster'), async () => {
         if (!confirm('Hide every offer from ' + (o.posterName || 'this operator') + '? You can undo this in My Offers.')) return;
         await store.block(uid(), o.posterUid, o.posterName).catch(() => {});
         go('board');
-      }]
-    ];
-    if (check.color === 'mine') {
-      actions.push(button('pa-ghost', 'Manage', () => go('mine')));
-    } else if (st.interestedIds.has(o.id)) {
-      const b = button('pa-ghost', 'Interest sent ✓', () => go('interested'));
-      actions.push(b);
-    } else if (check.color === 'green') {
-      actions.push(button('pa-submit', 'I’m interested', () => interestPanel(card, o, check)));
-    } else if (check.color === 'yellow') {
-      // The run entry below opens by itself; interest waits for the recheck.
-      const b = button('pa-ghost', 'Check first'); b.disabled = true; actions.push(b);
-    } else {
-      const b = button('pa-ghost', 'Not eligible'); b.disabled = true; actions.push(b);
+      }));
+      return m;
     }
-    card = U.scorecard(o, check, { actions, menu, blocked: check.color === 'mine' ? blockedNames() : null });
-    if (highlight) card.style.boxShadow = '0 0 0 1px rgba(245,166,35,.45)';
-    if (check.color === 'yellow') manualPanel(card, check.needs);
-    else if (check.color !== 'mine') entryLine(card, o);
-    return card;
+
+    draw();
   }
 
   // Days of this offer the operator typed in by hand, as one line with a
   // way to change them. Without it a mistyped run could never be fixed.
-  function entryLine(card, o) {
+  function entryLine(box, o, onChange) {
     const m = manual();
     const dates = [...new Set(W.offerDates(o).flatMap(d => [S.addDays(d, -1), d, S.addDays(d, 1)]))].filter(d => m[d]).sort();
     if (!dates.length) return;
     const line = el('div', 'sw-status');
     line.append('You entered: ' + dates.map(d => W.shortDay(d) + ' ' + (m[d].off ? 'off' : 'run ' + m[d].runNo)).join(', ') + ' ');
-    line.appendChild(button('rowbtn', 'Change', () => { line.remove(); manualPanel(card, dates, true); }));
-    card.appendChild(line);
+    line.appendChild(button('rowbtn', 'Change', () => { const at = el('div'); line.replaceWith(at); manualPanel(at, dates, onChange, true); }));
+    box.appendChild(line);
   }
 
-  // Yellow: ask which run they hold (or that they are off), then check again.
+  // Ask which run they hold (or that they are off), then check again.
   // `editing` reopens days already entered, with a way back to the schedule.
-  function manualPanel(card, needs, editing) {
-    const old = card.querySelector('.sw-panel.manual');
-    if (old) return;
+  function manualPanel(box, needs, onChange, editing) {
     const m = manual();
-    const p = el('div', 'sw-panel manual');
+    const p = el('div', 'sw-panel');
     p.appendChild(el('span', 'k', editing ? 'Change what you entered' : 'Your run that day'));
     p.appendChild(el('div', 'hint', editing
       ? 'Fix the run number, mark the day off, or clear it to go back to your schedule.'
-      : 'Your schedule has nothing for ' + needs.map(W.longDay).join(' or ') + '. Enter the run you hold (or say you\'re off) and the offer is checked again. This stays on this phone and does not change your schedule.'));
+      : 'Enter the run you hold, or say you\'re off, and the offer is checked again. This stays on this phone and does not change your schedule.'));
     for (const d of needs) {
       const row = el('div', 'sw-row');
       const inp = field(row, W.longDay(d) + ' ' + W.fmtDay(d).slice(4) + ' run #', { inputmode: 'numeric', maxlength: '8', placeholder: 'e.g. 209', value: (m[d] && m[d].runNo) || '' });
@@ -302,48 +354,33 @@ export function mount(root, deps) {
         let c = null; try { c = await lookupCard(d, v); } catch (_) {}
         if (!c) { msg.className = 'msgline err'; msg.textContent = 'Run ' + v + ' is not in the ' + W.longDay(d) + ' paddle for your district.'; return; }
         setManual(d, { runNo: v });
-        go(st.view);
+        onChange();
       }));
-      row.appendChild(button('pa-ghost', 'I\'m off', () => { setManual(d, { off: true }); go(st.view); }));
-      if (m[d]) row.appendChild(button('pa-ghost', 'Clear', () => { setManual(d, null); go(st.view); }));
+      row.appendChild(button('pa-ghost', 'I\'m off', () => { setManual(d, { off: true }); onChange(); }));
+      if (m[d]) row.appendChild(button('pa-ghost', 'Clear', () => { setManual(d, null); onChange(); }));
       p.append(row, msg);
     }
-    if (editing) {
-      const acts = el('div', 'sw-acts');
-      acts.appendChild(button('pa-ghost', 'Close', () => go(st.view)));
-      p.appendChild(acts);
-    }
-    card.appendChild(p);
+    box.appendChild(p);
   }
 
-  function interestPanel(card, o, check) {
-    const old = card.querySelector('.sw-panel');
-    if (old) { old.remove(); return; }
+  // The request itself. `chosen()` is the option picked above: { want, myCard }.
+  function requestForm(o, chosen) {
     const p = el('div', 'sw-panel');
-    const mine = check.myCard;
-    const w = o.wants[check.want];
-    p.appendChild(el('span', 'k', 'The swap'));
-    const line = el('div', 'sw-pick');
-    line.innerHTML = '';
-    line.append('You take ', strong('run ' + o.give.runNo), ' on ' + W.longDay(o.give.date) + '. ');
-    line.append((o.posterName || 'The poster') + ' takes your ', strong('run ' + mine.runNo),
-      ' on ' + W.longDay(w.type === 'day' ? w.date : o.give.date)
-      + (mine.reportMin != null ? ' (' + S.fmtClock(mine.reportMin) + '–' + S.fmtClock(mine.finishMin) + ')' : '') + '.');
-    p.appendChild(line);
     const name = field(p, 'Your name on the board', { maxlength: '60', value: myName(), autocomplete: 'name' });
     const contact = U.contactFields(p, realStore.lastContact(), 'How should ' + (o.posterName || 'the poster') + ' reach you?');
     const note = field(p, 'Message (optional)', { maxlength: '140' });
     const msg = el('div', 'msgline');
     const acts = el('div', 'sw-acts');
-    const send = button('pa-submit', 'Send interest', async () => {
+    const send = button('pa-submit', 'Send request', async () => {
       const c = contact.value(), n = name.value.trim();
       if (!n) { msg.className = 'msgline err'; msg.textContent = 'Enter the name to show the poster.'; return; }
       if (!c.phone && !c.email) { msg.className = 'msgline err'; msg.textContent = 'Leave a phone number or an email, so they can reach you if they pick you.'; return; }
+      const { want, myCard } = chosen();
       send.disabled = true; msg.className = 'msgline'; msg.textContent = 'Sending…';
       try {
         await withTimeout(store.saveContact(o.id, uid(), { name: n, ...c }));
         await withTimeout(store.expressInterest(o.id, uid(), {
-          name: n, run: mine, wantIndex: check.want, color: 'green', reason: check.reason || '', note: note.value.trim().slice(0, 140)
+          name: n, run: myCard, wantIndex: want, color: 'green', reason: 'Fits your week', note: note.value.trim().slice(0, 140)
         }));
         rememberName(n); realStore.rememberContact(c);
         msg.className = 'msgline ok'; msg.textContent = 'Sent. ' + (o.posterName || 'The poster') + ' will see it and can pick you.';
@@ -351,9 +388,9 @@ export function mount(root, deps) {
         setTimeout(() => go('interested'), 900);
       } catch (e) { send.disabled = false; msg.className = 'msgline err'; msg.textContent = errText(e); }
     });
-    acts.append(send, button('pa-ghost', 'Cancel', () => p.remove()));
+    acts.append(send);
     p.append(acts, msg);
-    card.appendChild(p);
+    return p;
   }
 
   const strong = t => el('b', null, t);
@@ -557,7 +594,7 @@ export function mount(root, deps) {
     st.interestedIds = new Set(rows.map(r => r.offer.id));
     const t = today();
     const current = rows.filter(r => !W.isExpired(r.offer, t) || r.offer.status === 'arranged');
-    if (!current.length) list.appendChild(el('div', 'sw-empty', 'You have not said "I\'m interested" to any offer. Find one on the BOARD.'));
+    if (!current.length) list.appendChild(el('div', 'sw-empty', 'You have not requested any swap. Find one on the BOARD.'));
     current.forEach(r => list.appendChild(interestedCard(r)));
     setCounts({ interested: rows.filter(r => r.offer.status === 'matched' && r.offer.matchedUid === uid()).length });
   }
@@ -980,6 +1017,6 @@ export function mount(root, deps) {
       return go(st.pending ? 'board' : st.view);
     },
     refreshBadge,
-    reset() { st.view = 'board'; st.wizard = null; st.pending = null; st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
+    reset() { st.view = 'board'; st.wizard = null; st.pending = null; if (st.sheet) { st.sheet.close(); st.sheet = null; } st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
   };
 }

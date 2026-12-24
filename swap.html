@@ -53,8 +53,6 @@ header{background:var(--ink2);border-bottom:1px solid var(--line2);padding:12px 
 .msgline.ok{color:var(--green)}.msgline.err{color:var(--red)}
 .notice{font-family:var(--sans);font-size:13px;line-height:1.5;color:var(--mid);border:1px solid var(--line);border-radius:4px;background:var(--ink2);padding:12px 14px;margin-bottom:12px}
 .notice b{color:var(--bright)}
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--dim);margin:0 0 12px 2px}
-.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
 @media (max-width:640px){ .stats{grid-template-columns:repeat(2,1fr)} }
 </style>
 <link rel="stylesheet" href="assets/pa-theme.css">
@@ -85,12 +83,6 @@ header{background:var(--ink2);border-bottom:1px solid var(--line2);padding:12px 
     </div>
     <a class="pa-submit" id="post-btn" href="home.html?view=swap&amp;new=1" style="text-align:center;text-decoration:none;flex:0 0 auto;width:auto;margin-top:0;padding:12px 14px">+ Post an offer</a>
   </div>
-  <div class="legend">
-    <span><i style="background:var(--green)"></i>fits you</span>
-    <span><i style="background:var(--red)"></i>not eligible</span>
-    <span><i style="background:var(--amber)"></i>check (sign in to see yours)</span>
-  </div>
-
   <div id="list"><div class="sw-empty">Loading offers…</div></div>
   <div class="hint" id="foot"></div>
 </div>
@@ -98,7 +90,6 @@ header{background:var(--ink2);border-bottom:1px solid var(--line2);padding:12px 
 <script type="module" src="assets/pa-account-ui.js"></script>
 <script type="module">
 import * as S from './assets/pa-schedule.js';
-import * as W from './assets/pa-swap.js';
 import * as U from './assets/pa-swap-ui.js';
 import { listBoard } from './assets/pa-swap-store.js';
 
@@ -122,26 +113,22 @@ function chosen(list) {
   return [q, saved].find(k => k && list.some(d => d.key === k)) || (list[0] && list[0].key) || '';
 }
 
-// A guest's "I'm interested": explain, then send them to make an account.
-// The offer is remembered so it is waiting in their Swap tab afterwards.
-function interestPrompt(card, offer) {
-  const old = card.querySelector('.sw-panel');
-  if (old) { old.remove(); return; }
-  const p = U.el('div', 'sw-panel');
-  const url = 'home.html?view=swap&offer=' + encodeURIComponent(offer.id);
-  if (signedIn()) {
-    p.appendChild(U.el('div', 'hint', 'Open it in your Swap tab to check it against your schedule and tell the poster.'));
-  } else {
-    p.appendChild(U.el('span', 'k', 'Free account needed'));
-    p.appendChild(U.el('div', 'hint', 'Create an account (email and password, about a minute) so the app can check this run against your schedule: green if it fits, red with the reason if not. The offer will be waiting in your Swap tab.'));
-  }
+// The pop-up behind an offer. This page does not know anyone's schedule, so it
+// sends them to their Swap tab, where the offer opens again and is checked.
+function openOffer(offer) {
+  const { body, close } = U.sheet(U.sheetTitle(offer));
+  const poster = offer.posterName || 'The poster';
+  body.append(signedIn()
+    ? U.verdict('yellow', 'Does your run fit?', ['Open it in your Swap tab to check it against your schedule and request the swap.'])
+    : U.verdict('yellow', 'Sign in to see if your run fits', ['With a free account the app checks this offer against your schedule, tells you why if it does not fit, and lets you request the swap.']),
+    U.runBox(poster + '’s run', offer.give, offer), U.wantsBox(offer));
   const acts = U.el('div', 'sw-acts');
-  const go = U.el('a', 'pa-submit', signedIn() ? 'Open in my Swap tab' : 'Create account / sign in');
-  go.href = url; go.style.textAlign = 'center'; go.style.textDecoration = 'none';
+  const go = U.el('a', 'pa-submit', signedIn() ? 'Check my run' : 'Create account / sign in');
+  go.href = 'home.html?view=swap&offer=' + encodeURIComponent(offer.id);
+  go.style.textAlign = 'center'; go.style.textDecoration = 'none';
   go.addEventListener('click', () => { try { localStorage.setItem(PENDING_KEY, offer.id); } catch (_) {} });
-  acts.append(go, U.button('pa-ghost', 'Not now', () => p.remove()));
-  p.appendChild(acts);
-  card.appendChild(p);
+  acts.append(go, U.button('pa-ghost', 'Not now', close));
+  body.appendChild(acts);
 }
 
 async function show(key) {
@@ -169,13 +156,7 @@ async function show(key) {
   if (!offers.length) {
     list.appendChild(U.el('div', 'sw-empty', 'No open offers for this district right now.'));
   }
-  // Guests see every offer in yellow: the board cannot know their schedule.
-  for (const o of offers) {
-    const btn = U.button('pa-submit', 'I’m interested');
-    const card = U.scorecard(o, W.guestCheck(), { guest: true, actions: [btn] });
-    btn.addEventListener('click', () => interestPrompt(card, o));
-    list.appendChild(card);
-  }
+  offers.forEach(o => list.appendChild(U.offerRow(o, () => openOffer(o))));
   $('foot').textContent = offers.length ? offers.length + ' open offer' + (offers.length === 1 ? '' : 's') + '. An offer disappears the moment its run starts.' : '';
 }
 
