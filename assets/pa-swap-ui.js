@@ -209,24 +209,6 @@ export function scorecard(offer, check, opts = {}) {
   return card;
 }
 
-/** The report form, inline under a card. Resolves through onSend(reason, note). */
-export function reportPanel(onSend, onCancel) {
-  const p = el('div', 'sw-panel');
-  p.appendChild(el('span', 'k', 'Report this offer'));
-  const reason = field(p, 'Reason', { tag: 'select', options: Object.entries(W.REPORT_REASONS) });
-  const note = field(p, 'Details (optional)', { maxlength: '280' });
-  const msg = el('div', 'msgline');
-  const acts = el('div', 'sw-acts');
-  const send = button('pa-submit', 'Send report', async () => {
-    send.disabled = true;
-    try { await onSend(reason.value, note.value); msg.className = 'msgline ok'; msg.textContent = 'Thanks. An admin will look at it.'; setTimeout(onCancel, 1200); }
-    catch (e) { send.disabled = false; msg.className = 'msgline err'; msg.textContent = e && e.code === 'permission-denied' ? 'You already reported this offer.' : 'Could not send. Try again.'; }
-  });
-  acts.append(send, button('pa-ghost', 'Cancel', onCancel));
-  p.append(acts, msg);
-  return p;
-}
-
 /** Contact buttons: call, text, email. */
 export function contactLine(c) {
   const box = el('div', 'sw-contact');

@@ -270,7 +270,6 @@ export function mount(root, deps) {
           (why.length > 1 ? W.longDay(r.date) + ': ' : '') + W.named(r.reason, poster) + '.')), theirs(), U.wantsBox(o));
       }
       if (check.color !== 'yellow') entryLine(body, o, recheck);
-      body.appendChild(menu());
     }
 
     function drawFits(check) {
@@ -300,23 +299,6 @@ export function mount(root, deps) {
       body.append(swap, U.wantsBox(o));
       const ask = button('pa-submit', 'Request this swap', () => ask.replaceWith(requestForm(o, () => pick)));
       body.appendChild(ask);
-    }
-
-    function menu() {
-      const m = el('div', 'sw-menu');
-      const report = button('rowbtn', 'Report', () => {
-        report.disabled = true;
-        const done = () => { p.remove(); report.disabled = false; };
-        const p = U.reportPanel((reason, note) => store.reportOffer(o.id, uid(), reason, note), done);
-        body.appendChild(p);
-        p.scrollIntoView({ block: 'nearest' });
-      });
-      m.append(report, button('rowbtn', 'Block ' + (o.posterName || 'poster'), async () => {
-        if (!confirm('Hide every offer from ' + (o.posterName || 'this operator') + '? You can undo this in My Offers.')) return;
-        await store.block(uid(), o.posterUid, o.posterName).catch(() => {});
-        go('board');
-      }));
-      return m;
     }
 
     draw();
@@ -412,7 +394,7 @@ export function mount(root, deps) {
       st.blocks = blocks;
       rows = await withTimeout(Promise.all(offers.map(async o => ({
         o,
-        interest: ['open', 'matched', 'arranged'].includes(o.status) ? await store.listInterest(o.id).catch(() => []) : [],
+        interest: ['open', 'matched', 'arranged'].includes(o.status) ? await store.listInterest(o.id).catch(e => { console.warn('[swap] requests', e.code || e.message); return null; }) : [],
         contact: ['matched', 'arranged'].includes(o.status) && o.matchedUid ? await store.readContact(o.id, o.matchedUid) : null
       }))));
     } catch (e) { if (live()) failed(list, e, () => go('mine')); return; }
@@ -423,7 +405,7 @@ export function mount(root, deps) {
     if (!current.length) list.appendChild(el('div', 'sw-empty', 'You have no offers. Tap + New offer to post one.'));
     current.forEach(r => list.appendChild(mineCard(r)));
     blocksSection(list);
-    setCounts({ mine: rows.reduce((n, r) => n + (r.o.status === 'open' ? r.interest.filter(i => !st.blocks.has(i.uid)).length : 0), 0) });
+    setCounts({ mine: rows.reduce((n, r) => n + (r.o.status === 'open' ? (r.interest || []).filter(i => !st.blocks.has(i.uid)).length : 0), 0) });
   }
 
   function mineCard({ o, interest, contact }) {
@@ -445,14 +427,27 @@ export function mount(root, deps) {
     card.appendChild(box);
 
     if (st_ === 'open') {
-      const people = interest.filter(i => !st.blocks.has(i.uid));
-      box.textContent = people.length ? people.length + ' interested. Pick one to share contact details.' : 'On the board. Nobody interested yet.';
-      people.forEach(i => card.appendChild(interestRow(o, i)));
+      const people = (interest || []).filter(i => !st.blocks.has(i.uid));
+      if (!interest) {
+        box.append('Could not load the requests for this offer. ', button('rowbtn', 'Try again', () => go('mine')));
+      } else if (!people.length) {
+        box.textContent = 'On the board. No requests yet.';
+      } else {
+        // The requests go above the offer: under it they were off the screen.
+        box.textContent = 'On the board.';
+        const reqs = el('div', 'sw-reqs');
+        reqs.appendChild(el('b', null, (people.length === 1 ? '1 person wants' : people.length + ' people want') + ' your ' + W.longDay(o.give.date) + ' run ' + o.give.runNo));
+        reqs.appendChild(el('p', null, 'Pick one and you both see each other’s phone or email.'));
+        people.forEach(i => reqs.appendChild(interestRow(o, i)));
+        const both = el('div');
+        both.append(reqs, card);
+        return both;
+      }
     }
     if (st_ === 'matched' || st_ === 'arranged') {
       box.innerHTML = '';
       box.append(st_ === 'matched' ? 'Talking with ' : 'Arranged with ', strong(o.matchedName || 'operator'), '. ');
-      const mi = interest.find(i => i.uid === o.matchedUid);
+      const mi = (interest || []).find(i => i.uid === o.matchedUid);
       if (mi && mi.run) box.append('They give run ' + mi.run.runNo + ' on ' + W.longDay(mi.run.date) + '. ');
       box.appendChild(U.contactLine(contact));
       card.appendChild(remind());
@@ -560,17 +555,19 @@ export function mount(root, deps) {
     const line = el('div', 'hint');
     line.style.margin = '0 0 12px';
     if (!P.pushConfigured()) {
-      line.textContent = 'Phone alerts are not switched on for this app yet. Check this tab for new interest.';
+      line.textContent = 'Phone alerts are not switched on for this app yet. Check this tab for new requests.';
       body.appendChild(line);
       return;
     }
+    line.textContent = 'Get an alert on this phone when someone requests your swap or picks you, even with the app closed.';
     const b = button('pa-ghost', 'Get swap alerts on this phone', async () => {
       b.disabled = true;
       const r = await P.registerPush(uid());
       if (r.ok) { line.textContent = 'Phone alerts are on for this phone.'; b.remove(); }
       else { b.disabled = false; line.textContent = P.pushProblem(r.reason); }
     });
-    body.append(b, line);
+    body.append(line, b);
+    b.style.margin = '0 0 12px';
   }
 
   // ---- INTERESTED ----------------------------------------------------------
@@ -987,36 +984,55 @@ export function mount(root, deps) {
   function setCounts(c) {
     counts = { ...counts, ...c };
     drawCounts();
-    if (deps.onBadge) deps.onBadge(counts.mine + counts.interested);
+    if (deps.onBadge) deps.onBadge(counts);
   }
 
-  /** Cheap-ish refresh of the badge without drawing anything. */
-  async function refreshBadge() {
+  // Requests on my offers and picks of me arrive live while the app is open, so
+  // a poster hears about one without leaving the app and coming back.
+  let stopWatch = null;
+  async function watch() {
     if (!uid()) return;
-    try {
-      const [offers, mine, blocks] = await withTimeout(Promise.all([
-        store.interestedOffers(uid()), store.myOffers(uid()), store.listBlocks(uid()).catch(() => new Map())]));
-      const open = mine.filter(o => o.status === 'open' && !W.isExpired(o, today()));
-      const lists = await Promise.all(open.map(o => store.listInterest(o.id).catch(() => [])));
-      setCounts({
-        mine: lists.reduce((n, l) => n + l.filter(i => !blocks.has(i.uid)).length, 0),
-        interested: offers.filter(r => r.offer.status === 'matched' && r.offer.matchedUid === uid()).length
-      });
-    } catch (_) { /* the badge is a nicety */ }
+    unwatch();
+    const me = uid();
+    let off = false;
+    const stops = [() => { off = true; }];
+    stopWatch = () => stops.forEach(f => f());
+    st.blocks = await store.listBlocks(me).catch(() => st.blocks);
+    if (off) return;
+    const seen = {};
+    const arrived = (view, sig, n) => {
+      if (off) return;
+      const changed = view in seen && seen[view] !== sig;
+      seen[view] = sig;
+      setCounts({ [view]: n });
+      // Redraw the list being looked at, unless a form is open in it.
+      if (changed && !root.closest('[hidden]') && st.view === view && !root.querySelector('.sw-panel')) go(view);
+    };
+    stops.push(
+      store.watchRequests(me, rows => {
+        const list = rows.filter(r => !st.blocks.has(r.uid) && !W.isExpired(r.offer, today()));
+        arrived('mine', list.map(r => r.offer.id + r.uid).sort().join(), list.length);
+      }),
+      store.watchPicks(me, offers => {
+        const list = offers.filter(o => !W.isExpired(o, today()));
+        arrived('interested', list.map(o => o.id).sort().join(), list.length);
+      }));
   }
+  function unwatch() { if (stopWatch) stopWatch(); stopWatch = null; }
 
   return {
     state: st,
-    /** Open the tab. params: { offer: id, new: bool } from the URL or the board. */
+    /** Open the tab. params: { offer: id, new: bool } from the URL or the board, { list: 'mine' | 'interested' } from the home notice. */
     show(params = {}) {
       let pending = params.offer || null;
       if (!pending) { try { pending = localStorage.getItem(PENDING_KEY); } catch (_) {} }
       if (pending) st.pending = pending;
       if (params.new) return go('new');
+      if (params.list) return go(params.list);
       if (st.view === 'new' && st.wizard) return drawStep();
       return go(st.pending ? 'board' : st.view);
     },
-    refreshBadge,
-    reset() { st.view = 'board'; st.wizard = null; st.pending = null; if (st.sheet) { st.sheet.close(); st.sheet = null; } st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
+    watch,
+    reset() { unwatch(); st.view = 'board'; st.wizard = null; st.pending = null; if (st.sheet) { st.sheet.close(); st.sheet = null; } st.districts = []; st.district = ''; counts = { mine: 0, interested: 0 }; root.innerHTML = ''; }
   };
 }

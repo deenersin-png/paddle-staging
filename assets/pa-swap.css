@@ -11,6 +11,10 @@
 .sw-seg button.on{color:var(--amber);border-color:rgba(245,166,35,.35);background:var(--amber-dim)}
 .sw-seg .n{display:inline-block;min-width:16px;padding:0 4px;margin-left:4px;border-radius:8px;background:var(--amber);color:var(--ink);font-size:10px;line-height:16px}
 
+/* Home, on every tab but SWAP: a request or a pick is waiting. */
+.sw-news{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 14px;margin-bottom:12px;text-align:left;background:var(--amber);border:0;border-radius:8px;color:#fff;font-family:var(--sans);font-size:17px;font-weight:600;line-height:1.3;cursor:pointer}
+.sw-news::after{content:'›';margin-left:auto;font-size:24px;line-height:1}
+.sw-news:focus-visible{outline:3px solid var(--bright);outline-offset:2px}
 /* The board: one line per offer. */
 .sw-tip{margin:0 0 10px;font-size:14px}
 .sw-line{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:10px 14px;margin-bottom:8px;text-align:left;background:var(--ink2);border:1px solid var(--line2);border-radius:8px;color:var(--bright);font-family:var(--sans);cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -95,8 +99,7 @@ html:has(.sw-sheet[open]){overflow:hidden}
 .sw-foot{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
 .sw-by{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--dim);margin-right:auto;min-width:0;overflow-wrap:anywhere}
 .sw-foot .pa-submit,.sw-foot .pa-ghost{width:auto;margin-top:0;padding:10px 14px}
-.sw-menu{display:flex;gap:6px;flex-wrap:wrap}
-.sw-menu .rowbtn,.sw-acts .rowbtn{padding:8px 10px}
+.sw-acts .rowbtn{padding:8px 10px}
 
 .sw-panel{margin-top:10px;padding:10px;border:1px solid var(--line2);border-radius:4px;background:var(--ink)}
 .sw-panel .pa-field{margin-bottom:8px}
@@ -108,6 +111,13 @@ html:has(.sw-sheet[open]){overflow:hidden}
 .sw-acts > .pa-submit,.sw-acts > .pa-ghost{flex:1 1 120px;width:auto;margin-top:0}
 .sw-int{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px}
 .sw-int:last-child{border-bottom:none}
+.sw-reqs{padding:14px;margin-bottom:8px;border:2px solid var(--amber);border-radius:8px;background:var(--ink2);font-family:var(--sans);font-size:16px;line-height:1.4}
+.sw-reqs > b{display:block;font-size:19px;font-weight:600;color:var(--bright)}
+.sw-reqs .sw-int{font-family:var(--sans);font-size:17px}
+.sw-reqs .sw-int small{font-size:15px;color:var(--text)}
+.sw-reqs .sw-int .rowbtn{min-height:44px;padding:8px 14px;font-family:var(--sans);font-size:15px;letter-spacing:0}
+.sw-reqs .sw-int .rowbtn:first-child{background:var(--amber);border-color:var(--amber);color:#fff}
+@media (max-width:640px){ .sw-reqs .sw-int{grid-template-columns:10px 1fr} .sw-reqs .sw-int .sw-acts{grid-column:2} }
 .sw-dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .sw-dot.green{background:var(--green)}.sw-dot.red{background:var(--red)}.sw-dot.yellow{background:var(--amber)}
 .sw-int .who{color:var(--bright);font-weight:600}

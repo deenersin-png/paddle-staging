@@ -230,6 +230,7 @@ h2.k{margin-bottom:10px}
 <div class="wrap">
   <div class="net-banner" id="net-banner" role="status" hidden>Offline · countdown still runs from your schedule · alerts arrive when signal returns</div>
   <div class="net-toast" id="net-toast" role="status" hidden></div>
+  <div role="status"><button class="sw-news" id="swap-news" type="button" hidden></button></div>
   <div class="net-missed" id="net-missed" hidden>
     <div class="net-missed-h">While you were offline</div>
     <ul id="net-missed-list"></ul>
@@ -379,6 +380,7 @@ function setView(v, params) {
   if (v === 'bulk') renderSchedule();
   if (v === 'alerts') renderAlerts();
   if (v === 'swap') swap.show(params || {});
+  drawSwapNews();
 }
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setView(t.dataset.view)));
 
@@ -497,8 +499,15 @@ $('sch-week').addEventListener('click', e => {
 // SWAP tab. Opens to the operator's own district.
 const swap = SW.mount($('swap-body'), {
   getUser: () => ctx.user, getProfile: () => ctx.profile, getOverrides: () => ctx.overrides,
-  onBadge: n => { const b = $('swap-n'); b.hidden = !n; b.textContent = String(n); }
+  onBadge: c => { const b = $('swap-n'), n = c.mine + c.interested; b.hidden = !n; b.textContent = String(n); ctx.swapNews = c; drawSwapNews(); }
 });
+// Someone requested my swap, or picked me: said on every tab but SWAP itself.
+function drawSwapNews() {
+  const c = ctx.swapNews || {}, b = $('swap-news');
+  b.hidden = !(c.mine || c.interested) || ctx.view === 'swap' || $('tabs').hidden;
+  b.textContent = c.mine ? (c.mine === 1 ? 'Someone wants to swap with you' : c.mine + ' people want to swap with you') : 'You were picked for a swap';
+}
+$('swap-news').addEventListener('click', () => setView('swap', { list: ctx.swapNews.mine ? 'mine' : 'interested' }));
 
 // Links from the public board (swap.html): ?view=swap&offer=<id> or &new=1.
 // Read once; the offer id also waits in localStorage through sign-up.
@@ -521,8 +530,8 @@ window.addEventListener('pa:auth', e => {
   if (!ctx.user) {
     ctx.authToken++;
     ctx.runsGate = false;
-    A.detach(); N.detach(); ctx.profile = null; swap.reset(); $('swap-n').hidden = true;
-    showOnly('gate-out'); $('hd-ctx').textContent = ''; renderSyncLine();
+    A.detach(); N.detach(); ctx.profile = null; swap.reset(); $('swap-n').hidden = true; ctx.swapNews = null;
+    showOnly('gate-out'); drawSwapNews(); $('hd-ctx').textContent = ''; renderSyncLine();
     return;
   }
   start();
@@ -626,7 +635,7 @@ async function boot() {
   syncPhoneAlerts();
   if (offlineSince()) recover(true);     // the app was shut while offline: catch up now
   if (toSwap && !ctx.runsGate) { setView('swap', { offer: urlParams.offer, new: urlParams.new }); urlParams.view = urlParams.offer = null; urlParams.new = false; }
-  swap.refreshBadge();
+  swap.watch();
 }
 
 // ---- runs gate (set up, but no run on record) -----------------------------

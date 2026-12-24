@@ -11,7 +11,7 @@
 
 import {
   doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, collectionGroup,
-  query, where, serverTimestamp, deleteField
+  query, where, serverTimestamp, deleteField, onSnapshot
 } from 'https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js';
 
 import { initFirebase } from './pa-firebase.js';
@@ -124,6 +124,43 @@ export async function interestedOffers(uid) {
   return rows.filter(r => r && !pastCutoff(r.offer, now)).sort((a, b) => a.offer.give.date.localeCompare(b.offer.give.date));
 }
 
+// ---- live -----------------------------------------------------------------
+
+const quiet = what => e => console.warn('[swap] ' + what, e.code || e.message);
+
+/** Every request on this operator's open offers, now and as they arrive:
+ *  onRows([{ ...interest, offer }]). Returns the function that stops it. */
+export function watchRequests(uid, onRows) {
+  const open = new Map();                  // offerId -> { offer, rows | null while loading, stop }
+  const emit = () => {
+    const all = [...open.values()];
+    if (all.every(x => x.rows)) onRows(all.flatMap(x => x.rows.map(r => ({ ...r, offer: x.offer }))));
+  };
+  const stop = onSnapshot(query(offersCol(), where('posterUid', '==', uid)), snap => {
+    const now = Date.now();
+    const mine = new Map(snap.docs.map(withId).filter(o => o.status === 'open' && !pastCutoff(o, now)).map(o => [o.id, o]));
+    open.forEach((x, id) => { if (!mine.has(id)) { x.stop(); open.delete(id); } });
+    mine.forEach((offer, id) => {
+      if (open.has(id)) { open.get(id).offer = offer; return; }
+      const x = { offer, rows: null, stop: () => {} };
+      open.set(id, x);
+      x.stop = onSnapshot(collection(db(), 'swapOffers', id, 'interest'),
+        s => { x.rows = s.docs.map(withId); emit(); },
+        e => { quiet('requests')(e); x.rows = x.rows || []; emit(); });
+    });
+    emit();
+  }, quiet('my offers'));
+  return () => { stop(); open.forEach(x => x.stop()); open.clear(); };
+}
+
+/** Offers whose poster picked this operator: onOffers([offer]). */
+export function watchPicks(uid, onOffers) {
+  return onSnapshot(query(offersCol(), where('matchedUid', '==', uid)), snap => {
+    const now = Date.now();
+    onOffers(snap.docs.map(withId).filter(o => o.status === 'matched' && !pastCutoff(o, now)));
+  }, quiet('picks'));
+}
+
 // ---- contact (shared only after a pick) -----------------------------------
 
 const contactRef = (offerId, uid) => doc(db(), 'swapOffers', offerId, 'contact', uid);
@@ -146,13 +183,7 @@ const CONTACT_KEY = 'pa_swap_contact';
 export function lastContact() { try { return JSON.parse(localStorage.getItem(CONTACT_KEY) || 'null') || {}; } catch (_) { return {}; } }
 export function rememberContact(c) { try { localStorage.setItem(CONTACT_KEY, JSON.stringify({ phone: c.phone || '', email: c.email || '' })); } catch (_) {} }
 
-// ---- report and block -------------------------------------------------------
-
-export async function reportOffer(offerId, uid, reason, note) {
-  await setDoc(doc(db(), 'swapReports', offerId + '_' + uid), {
-    offerId, reporterUid: uid, reason, note: String(note || '').slice(0, 280), createdAt: serverTimestamp()
-  });
-}
+// ---- block -------------------------------------------------------
 
 export async function listBlocks(uid) {
   const snap = await getDocs(collection(db(), 'users', uid, 'swapBlocks'));

@@ -75,13 +75,6 @@ export const SHIFTS = { early: 'Early', mid: 'Midday', late: 'Late', night: 'Nig
 /** Pseudo-route for the night liners (paddles label them "L1 OWL"). */
 export const OWL = 'OWL';
 
-export const REPORT_REASONS = {
-  fake: 'Not a real run / fake offer',
-  rude: 'Rude or abusive',
-  spam: 'Spam or selling',
-  other: 'Something else'
-};
-
 // ---- week rule ------------------------------------------------------------
 // A swap lives inside ONE work week, Sunday through Saturday (pay week starts
 // Sunday, see pa-store WEEK_STARTS_ON). Current or future weeks only, never a
