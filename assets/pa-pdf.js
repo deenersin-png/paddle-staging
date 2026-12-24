@@ -2,8 +2,8 @@
 //
 // Adobe's browser add-on takes over PDFs opened in a tab and ignores the
 // "#page=7" at the end of the link, so every run opened at page 1. On a
-// computer the links therefore open paddle.html, which shows the same SEPTA
-// file in the browser's own PDF viewer at the run's page. Phones and tablets
+// computer the links therefore open paddle.html, which shows only that run's
+// pages in the browser's own PDF viewer, ready to print. Phones and tablets
 // keep the direct link. Loaded on every page by assets/pa-menu.js.
 (function () {
   'use strict';

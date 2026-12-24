@@ -1,0 +1,49 @@
+# Copies of SEPTA's paddle PDFs (data/paddle-pdfs/), used by paddle.html to
+# show and print one run. Checks SEPTA's site every morning, and right after a
+# pdfs.csv or a pick's manifest changes. Commits only when a file changed.
+# What it does is at the top of tools/paddle-pdfs.py.
+
+name: Paddle PDFs
+
+on:
+  schedule:
+    - cron: '20 9 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'data/*/pdfs.csv'
+      - 'data/manifest-*.json'
+      - 'tools/paddle-pdfs.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paddle-pdfs
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pdftotext
+        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+
+      - name: Copy the PDFs
+        run: python3 -I tools/paddle-pdfs.py .
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/paddle-pdfs
+          if git diff --staged --quiet; then
+            echo "Paddle PDFs unchanged."
+          else
+            git commit -m "data: paddle PDFs from SEPTA's site"
+            git pull --rebase --autostash
+            git push
+          fi

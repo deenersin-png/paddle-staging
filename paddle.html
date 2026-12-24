@@ -4,7 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paddle</title>
-<!-- Opened by assets/pa-pdf.js on computers: ?file=picking/...pdf&page=7 -->
+<!-- Opened by assets/pa-pdf.js on computers: ?file=picking/...pdf&page=7
+     Shows only that run's pages, cut out of our copy of SEPTA's file
+     (data/paddle-pdfs/, tools/paddle-pdfs.py), so printing never prints the
+     whole district. Without a copy (older picks) it shows SEPTA's whole file
+     at the page, with no print button. -->
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0b4ea2">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -12,18 +16,27 @@
 <style>
 html,body{height:100%;margin:0}
 body{display:flex;flex-direction:column;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f3f5f9;color:#14213d}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:7px 14px;background:#0b4ea2;color:#fff;font-size:15px}
-.bar a{color:#fff}
+.bar{display:flex;align-items:center;gap:20px;padding:8px 14px;background:#0b4ea2;color:#fff;font-size:15px}
+.bar b{font-size:19px}
+.bar a{color:#fff;margin-left:auto}
+button,.msg a{padding:9px 22px;border:0;border-radius:8px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.bar button{background:#fff;color:#0b4ea2}
+.msg a{display:inline-block;margin-top:12px;background:#0b4ea2;color:#fff}
 iframe{flex:1;width:100%;border:0}
 .msg{margin:auto;padding:24px;text-align:center;font-size:20px;line-height:1.6}
-.msg a{display:inline-block;margin-top:12px;padding:10px 22px;border-radius:8px;background:#0b4ea2;color:#fff;font-weight:700;text-decoration:none}
 </style>
 </head>
 <body>
+<div class="msg" id="msg">Opening the paddle&hellip;</div>
+<script src="assets/pdf-lib.min.js"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
   var file = q.get('file') || '', page = parseInt(q.get('page'), 10) || 1;
+  // Set to hand PDFs to another program (Adobe) instead of showing them.
+  var noViewer = navigator.pdfViewerEnabled === false;
+  var msg = document.getElementById('msg');
+
   function el(tag, text, cls) {
     var n = document.createElement(tag);
     if (text) n.textContent = text;
@@ -35,28 +48,88 @@ iframe{flex:1;width:100%;border:0}
     a.href = href;
     return a;
   }
-  var box = el('div', '', 'msg');
+  function show(url, title, items) {
+    var bar = el('div', '', 'bar');
+    bar.append(el('b', title));
+    var frame = el('iframe');
+    frame.title = 'SEPTA paddle';
+    frame.src = url;
+    items(frame).forEach(function (n) { bar.append(n); });
+    msg.remove();
+    document.body.append(bar, frame);
+  }
+
   // Only SEPTA's own picking PDFs are ever shown here.
-  if (!/^picking\/[\w\/-]+\.pdf$/.test(file)) {
-    box.append(el('div', 'This paddle link is not complete.'), link('Go to Paddles', 'index.html'));
-    document.body.append(box);
+  var m = /^picking\/pdf\/([\w\/-]+)\.pdf$/.exec(file);
+  if (!m) {
+    msg.replaceChildren(el('div', 'This paddle link is not complete.'), link('Go to Paddles', 'index.html'));
     return;
   }
-  var url = 'https://www4.septa.org/' + file + '#page=' + page;
-  document.title = 'Paddle, page ' + page;
-  // This browser is set to hand PDFs to another program, which always starts
-  // at page 1: say which page to go to.
-  if (navigator.pdfViewerEnabled === false) {
-    box.append(el('div', 'This computer opens PDFs in another program.'), el('b', 'Your paddle is on page ' + page), el('br'), link('Open the PDF', url));
-    document.body.append(box);
-    return;
+  var septa = 'https://www4.septa.org/' + file + '#page=' + page;
+  var copy = 'data/paddle-pdfs/' + m[1];
+
+  function get(url, how) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error(url + ' ' + r.status);
+      return r[how]();
+    });
   }
-  var bar = el('div', '', 'bar');
-  bar.append(el('b', 'Page ' + page), link('Open the SEPTA file', url));
-  var frame = el('iframe');
-  frame.title = 'SEPTA paddle';
-  frame.src = url;
-  document.body.append(bar, frame);
+
+  function runOnly() {
+    return Promise.all([get(copy + '.json', 'json'), get(copy + '.pdf', 'arrayBuffer')]).then(function (got) {
+      var hit = got[0][page];
+      if (!hit) throw new Error('no run at page ' + page);
+      var run = hit[0], count = hit[1];
+      return Promise.all([PDFLib.PDFDocument.load(got[1]), PDFLib.PDFDocument.create()]).then(function (d) {
+        var pages = Array.from({ length: count }, function (_, i) { return page - 1 + i; });
+        d[1].setTitle('Run ' + run);
+        return d[1].copyPages(d[0], pages).then(function (ps) {
+          ps.forEach(function (p) { d[1].addPage(p); });
+          return d[1].save();
+        });
+      }).then(function (bytes) {
+        return { run: run, count: count, url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })) };
+      });
+    });
+  }
+
+  function showRun(r) {
+    var title = 'Run ' + r.run, pages = r.count + (r.count === 1 ? ' page' : ' pages');
+    document.title = title;
+    if (noViewer) {
+      var a = link('Open ' + title, r.url);
+      a.download = title + '.pdf';
+      msg.replaceChildren(el('div', 'This computer opens PDFs in another program.'), el('div', 'This file has only ' + title + ' (' + pages + ').'), a);
+      return;
+    }
+    show(r.url, title, function (frame) {
+      function print() {
+        try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+        catch (_) { window.open(r.url, '_blank'); }    // still only this run
+      }
+      var b = el('button', 'Print this run (' + pages + ')');
+      b.type = 'button';
+      b.addEventListener('click', print);
+      // Ctrl+P outside the PDF would print this page's frame, not the paddle.
+      document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); print(); }
+      });
+      return [b, link('All runs (SEPTA file)', septa)];
+    });
+  }
+
+  function showSepta() {
+    document.title = 'Paddle, page ' + page;
+    if (noViewer) {
+      msg.replaceChildren(el('div', 'This computer opens PDFs in another program.'), el('b', 'Your paddle is on page ' + page), el('br'), link('Open the PDF', septa));
+      return;
+    }
+    show(septa, 'Page ' + page, function () {
+      return [el('span', 'This file has every run. To print, choose only your page.'), link('Open the SEPTA file', septa)];
+    });
+  }
+
+  runOnly().then(showRun, function (e) { console.warn(e); showSepta(); });
 })();
 </script>
 </body>
