@@ -16,11 +16,12 @@
 
   // Every page with the menu also gets the red ✕ clear button in its search
   // boxes (assets/pa-clear.js) and Share / QR code / Install app
-  // (assets/pa-share.js), plus the Meta Pixel (assets/pa-pixel.js), loaded
+  // (assets/pa-share.js), the Meta Pixel (assets/pa-pixel.js) and paddle PDF
+  // links that open at the right page (assets/pa-pdf.js), loaded
   // from the same folder as this file.
   (function () {
     var me = document.currentScript && document.currentScript.src;
-    ['pa-clear.js', 'pa-share.js', 'pa-pixel.js'].forEach(function (f) {
+    ['pa-clear.js', 'pa-share.js', 'pa-pixel.js', 'pa-pdf.js'].forEach(function (f) {
       var s = document.createElement('script');
       s.src = me ? me.replace(/pa-menu\.js(\?.*)?$/, f) : 'assets/' + f;
       s.defer = true;
