@@ -39,7 +39,7 @@
   .facts span{font-size:17px;font-weight:800;white-space:nowrap}
 
   .piece{margin:0 0 16px;break-inside:auto}
-  .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;background:var(--ink);color:#fff;padding:6px 10px;border-radius:6px 6px 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ph{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;background:#fff;color:var(--ink);border:2px solid var(--ink);padding:5px 10px;border-radius:6px}
   .ph .t{font-size:15px;font-weight:800}
   .ph .m{font-size:12.5px}
   .ph .m b{font-weight:700}
@@ -53,17 +53,20 @@
   tbody.trip{break-inside:avoid;page-break-inside:avoid}
   tbody.trip tr:last-child td{border-bottom:1px solid var(--line)}
   tbody.trip:nth-of-type(even) td{background:#f6f7f9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  td.tp{padding-top:0;font-size:11.5px;color:#222;line-height:1.5}
-  td.tp b{font-weight:800;color:var(--ink)}
-  td.tp .ar{color:#888;padding:0 3px}
+  td.tp{padding-top:0}
+  /* Timepoints: "1:49p Chest & Broad", time first, in even columns so they
+     line up from trip to trip. */
+  .tps{display:grid;grid-template-columns:repeat(auto-fill,minmax(1.3in,1fr));gap:1px 8px;font-size:10.5px;color:#222;line-height:1.45}
+  .tps span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tps b{display:inline-block;min-width:3.35em;margin-right:3px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
   .lay{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
   .ord{font-weight:800;font-size:14px;white-space:nowrap}
-  .tn{font-size:11px;color:#333;line-height:1.25;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tn{font-size:9.5px;color:#444;line-height:1.25;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* Fixed column widths: the trip label (with From / To, running down
      beside the timepoints line) is widest; the rest only as wide as they need. */
   table{table-layout:fixed}
-  col.c1{width:2.45in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:.95in}
-  .tn .fl{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--soft)}
+  col.c1{width:1.25in} col.c2{width:.45in} col.c3{width:1.05in} col.c4{width:.95in}
+  .tn .fl{font-size:7.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
   .tm{font-weight:800;font-size:15px;white-space:nowrap}
   .st{font-size:11.5px;color:#333;line-height:1.25}
   .ld{white-space:nowrap}
@@ -73,8 +76,17 @@
   .na{color:#999}
   .rt{display:inline-block;border:1.5px solid var(--ink);border-radius:4px;padding:0 5px;font-weight:800;font-size:12px}
 
-  .notes{margin-top:10px;border:1.5px solid var(--ink);border-radius:6px;padding:6px 10px;min-height:1in;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
-  .foot{margin-top:10px;font-size:10px;color:var(--soft);line-height:1.4}
+  .foot{margin-top:8px;font-size:10px;color:var(--soft)}
+  /* Bigger text (a reader's option). */
+  .sheet.big table{font-size:14px} .sheet.big .tm{font-size:17px} .sheet.big .tps{font-size:12.5px;grid-template-columns:repeat(auto-fill,minmax(1.35in,1fr))}
+  .sheet.big .tn{font-size:11px} .sheet.big .ld{font-size:13.5px} .sheet.big col.c1{width:1.45in}
+
+  /* "Customize" panel: what goes on the paddle, kept on this device. */
+  .bar .cust{background:#1e293b;color:#e2e8f0}
+  .opts{display:none;flex-basis:100%;flex-wrap:wrap;gap:6px 14px;padding:8px 2px 2px;font-size:13px}
+  .opts.open{display:flex}
+  .opts label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+  .opts input{width:16px;height:16px}
 
   form.pick{display:grid;gap:10px;max-width:360px;margin:10px auto}
   form.pick label{font-size:12px;font-weight:700;color:var(--soft);display:grid;gap:4px}
@@ -89,7 +101,7 @@
   @page{size:letter portrait;margin:.4in}
   @media print{
     html,body{background:#fff}
-    .bar{display:none}
+    .bar,.opts{display:none!important}
     .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
     thead{display:table-header-group}
   }
@@ -98,7 +110,9 @@
 <body>
 <div class="bar">
   <a class="back" href="home.html">‹ My Run</a>
+  <button class="cust" id="cust" type="button">⚙ Customize</button>
   <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
+  <div class="opts" id="opts"></div>
   <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
 </div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
@@ -124,6 +138,24 @@ addEventListener('resize', fitSheet);
 addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
 addEventListener('afterprint', fitSheet);
 fitSheet();
+
+// ---- Customize: what each driver wants on their paddle (this device) ------
+const OPTS = [
+  ['facts', 'Top boxes (report, pay…)'], ['fromTo', 'From / To'], ['rt', 'Route column'],
+  ['lay', 'Layover'], ['tps', 'Timepoints'], ['ldr', 'Leader'], ['fol', 'Follower'], ['big', 'Bigger text'],
+];
+const OPT_KEY = 'pa-print-opts';
+const opts = Object.assign({ facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false },
+  (() => { try { return JSON.parse(localStorage.getItem(OPT_KEY) || '{}'); } catch (_) { return {}; } })());
+$('opts').innerHTML = OPTS.map(([k, l]) => `<label><input type="checkbox" data-opt="${k}"${opts[k] ? ' checked' : ''}> ${l}</label>`).join('');
+$('cust').addEventListener('click', () => $('opts').classList.toggle('open'));
+$('opts').addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.opt; if (!k) return;
+  opts[k] = e.target.checked;
+  try { localStorage.setItem(OPT_KEY, JSON.stringify(opts)); } catch (_) {}
+  if (model) render();
+});
+let model = null;
 
 // The paddle's own words for how a piece starts / ends.
 // deen: RE / RW / RS / RN = street relief east / west / south / north; CG =
@@ -202,6 +234,17 @@ const shortStop = n => String(n || '')
   .replace(/\s*(Boarding Area|North Berth|South Berth|Berth|Bay|Platform)\s*\w*$/i, '')
   .replace(/Transportation Center/i, 'TC').replace(/Transit Center/i, 'TC')
   .replace(/\bAv\b/g, 'Av').trim();
+// Timepoint names cut down for the line under a trip: "Chestnut St & Broad
+// St" -> "Chest & Broad" (street words dropped, long names shortened).
+const WORD = { chestnut: 'Chest', germantown: 'Gtn', wissahickon: 'Wiss', terminal: 'Term', transportation: 'Trans', center: 'Ctr', north: 'N', south: 'S', east: 'E', west: 'W', malvern: 'Malv', belmont: 'Belm', houghton: 'Hough', loop: 'Loop', station: 'Sta', avenue: 'Av' };
+const DROP = /^(st|av|ave|blvd|rd|dr|ln|pkwy|pike|street|road|drive|lane)$/i;
+function tinyStop(n) {
+  return shortStop(n).split(/\s*&\s*/).map(side => side.split(/\s+/).filter(w => !DROP.test(w)).map(w => {
+    const k = w.toLowerCase();
+    if (WORD[k]) return WORD[k];
+    return w.length > 8 ? w.slice(0, 5) : w;
+  }).join(' ')).filter(Boolean).join(' & ');
+}
 async function timepoints(route, ids, shift) {
   const j = await stopFile(route);
   if (!j || !j.t) return [];
@@ -247,7 +290,7 @@ async function main() {
   const [idx, table] = await Promise.all([blockIndex(districts, dayType, iso), S.loadBlockPaddles(districts, dayType, iso).catch(() => null)]);
   const pullIns = S.pullInMap(table);
 
-  const pieceHtml = [];
+  const pieces = [];
   const dirOrd = new Map();          // 1st EB, 2nd EB ... across the whole run
   let tripCount = 0;
   for (const p of run.pieces) {
@@ -270,38 +313,56 @@ async function main() {
       const me = { ...t, s: gS };
       const ldr = C.leaderForTrip(all, p.block, me, pullIns);
       const fol = followerForTrip(all, p.block, me, pullIns);
-      const who = x => {
-        if (!x) return '<span class="na">—</span>';
-        return `<div class="ld"><span class="k">Blk ${esc(x.block)}</span> · <span class="lt">${esc(clk(x.s + (t.dayShift || 0)))}</span></div>`;
-      };
+      const at = x => x ? { block: x.block, time: clk(x.s + (t.dayShift || 0)) } : null;
       const tps = await timepoints(t.route, t.ids, t.dayShift || 0);
       const lay = prevEnd != null && t.s - prevEnd > 0 ? t.s - prevEnd : null;
       prevEnd = t.e;
-      // Where it leaves from sits under "1st EB" (deen); the timepoints line
-      // keeps only the stops in between (the ends' times are Leaves / Arrives).
+      // The timepoints line keeps only the stops in between (the ends' times
+      // are Leaves / Arrives).
       const mid = tps.length > 2 ? tps.slice(1, -1) : [];
-      const tpHtml = mid.length ? mid.map(x => `${esc(x.name)} <b>${esc(clk(x.min).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()))}</b>`).join('<span class="ar">›</span>') : '';
-      rows.push(`<tbody class="trip"><tr>
-        <td${tpHtml ? ' rowspan="2"' : ''}><div class="ord">${ordinal(n)} ${esc(ds)}</div>
-          <div class="tn"><span class="fl">From</span> ${esc(shortStop(t.first))}</div>
-          <div class="tn"><span class="fl">To</span> ${esc(shortStop(t.last))}</div></td>
-        <td><span class="rt">${esc(t.route)}</span></td>
-        <td><div class="tm">${esc(clk(t.s))}</div>${lay != null ? `<div class="lay">${lay} min</div>` : ''}</td>
-        <td><div class="tm">${esc(clk(t.e))}</div></td>
-        <td>${who(ldr)}</td>
-        <td>${who(fol)}</td>
-      </tr>${tpHtml ? `<tr><td class="tp" colspan="5">${tpHtml}</td></tr>` : ''}</tbody>`);
+      rows.push({ ord: ordinal(n) + ' ' + ds, first: shortStop(t.first), last: shortStop(t.last), route: t.route,
+        s: clk(t.s), e: clk(t.e), lay, mid, ldr: at(ldr), fol: at(fol) });
     }
+    pieces.push({ p, rows });
+  }
+  model = { run, iso, dayType, season, district, depotKey, tripCount, nPieces: run.pieces.length, pieces };
+  render();
+  document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
+  $('print').disabled = false;
+  if (q.get('print') === '1') setTimeout(() => window.print(), 300);
+}
+
+// The sheet from the model, with this device's options.
+function render() {
+  const { run, iso, dayType, season, district, depotKey, tripCount, pieces } = model;
+  sheet.classList.toggle('big', !!opts.big);
+  const cols = [['c1', 'Trip', true], ['c2', 'Rt', opts.rt], ['c3', 'Leaves', true], ['c4', 'Arrives', true], ['c5', 'Leader', opts.ldr], ['c6', 'Follower', opts.fol]].filter(c => c[2]);
+  const who = x => x ? `<div class="ld"><span class="k">Blk ${esc(x.block)}</span> · <span class="lt">${esc(x.time)}</span></div>` : '<span class="na">—</span>';
+  const short = t => t.replace(/ ([AP])M$/, (m, a) => a.toLowerCase());
+  const pieceHtml = pieces.map(({ p, rows }) => {
+    const body = rows.map(r => {
+      const tp = opts.tps && r.mid.length
+        ? `<div class="tps">${r.mid.map(x => `<span><b>${esc(short(clk(x.min)))}</b>${esc(tinyStop(x.name))}</span>`).join('')}</div>` : '';
+      return `<tbody class="trip"><tr>
+        <td${tp ? ' rowspan="2"' : ''}><div class="ord">${esc(r.ord)}</div>
+          ${opts.fromTo ? `<div class="tn"><span class="fl">From</span> ${esc(tinyStop(r.first))}</div><div class="tn"><span class="fl">To</span> ${esc(tinyStop(r.last))}</div>` : ''}</td>
+        ${opts.rt ? `<td><span class="rt">${esc(r.route)}</span></td>` : ''}
+        <td><div class="tm">${esc(r.s)}</div>${opts.lay && r.lay != null ? `<div class="lay">${r.lay} min</div>` : ''}</td>
+        <td><div class="tm">${esc(r.e)}</div></td>
+        ${opts.ldr ? `<td>${who(r.ldr)}</td>` : ''}
+        ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
+      </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
+    }).join('');
     const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
         <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
 `;
     // The piece's heading rides in the table head: printed again on top of
     // each page the piece runs onto, never left alone at a page's foot.
-    pieceHtml.push(`<section class="piece">
-      ${rows.length ? `<table><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col><col></colgroup><thead><tr><th colspan="6" class="phc">${head}</th></tr><tr><th>Trip</th><th>Rt</th><th>Leaves</th><th>Arrives</th><th>Leader</th><th>Follower</th></tr></thead>${rows.join('')}</table>`
+    return `<section class="piece">
+      ${rows.length ? `<table><colgroup>${cols.map(c => `<col class="${c[0]}">`).join('')}</colgroup><thead><tr><th colspan="${cols.length}" class="phc">${head}</th></tr><tr>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead>${body}</table>`
         : head + '<div class="msg">No trips found for this piece.</div>'}
-    </section>`);
-  }
+    </section>`;
+  });
 
   const fact = (k, v) => v ? `<div><b>${k}</b><span>${esc(v)}</span></div>` : '';
   sheet.innerHTML = `
@@ -310,7 +371,7 @@ async function main() {
         <div class="sub">${esc(S.dayLabel(dayType))}${run.versionLabel ? ' (' + esc(run.versionLabel) + ')' : ''} · ${esc(S.fmtDate(iso))} · ${esc(season.label || season.name || '')}${season.label || season.name ? ' pick' : ''} · Route ${esc(run.routes.join(' / '))}</div></div>
       <div class="brand">Paddle App<br>printed ${esc(new Date().toLocaleDateString())}</div>
     </div>
-    <div class="facts">
+    ${opts.facts ? `<div class="facts">
       ${fact('Report', cleanTime(run.startText))}
       ${fact(run.pieces[0] && isRelief(run.pieces[0].startType) ? 'Relief (start)' : 'Pull out', cleanTime(run.pieces[0] && run.pieces[0].startClock))}
       ${fact(run.pieces.length && isRelief(run.pieces[run.pieces.length - 1].endType) ? 'Relieved (end)' : 'Pull in', cleanTime(run.pieces.length && run.pieces[run.pieces.length - 1].endClock))}
@@ -319,13 +380,9 @@ async function main() {
       ${fact('Pay', run.payText ? run.payText + ' h' : '')}
       ${fact('Swing', swingText(run.swingDur))}
       ${fact('Trips', String(tripCount))}
-    </div>
+    </div>` : ''}
     ${pieceHtml.join('')}
-    <div class="notes">Notes</div>
-    <div class="foot">Scheduled times from SEPTA's published paddles and GTFS. Leader = the block that leaves your first stop just before you that way; follower = the one just after, with its leaving time. The time under Leaves is your layover before the trip. The line under each trip is its timepoints, the same stops as the columns on SEPTA's paddle. Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
-  document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
-  $('print').disabled = false;
-  if (q.get('print') === '1') setTimeout(() => window.print(), 300);
+    <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
 }
 main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
 </script>
