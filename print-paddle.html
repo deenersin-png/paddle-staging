@@ -102,7 +102,10 @@
   table.cg .ly{font-weight:600;font-size:9px;color:var(--accent)}
   table.cg td.ar{font-weight:800;padding:1px 2px;text-align:center}
   table.cg td.x{color:#333;font-weight:500}
-  table.cg tbody tr:nth-child(even) td{background:#f4f5f7;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* Every other row framed, not shaded: a grey fill prints too dark (deen). */
+  table.cg tbody tr:nth-child(even) td{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+  table.cg tbody tr:nth-child(even) td:first-child{border-left:1px solid var(--ink)}
+  table.cg tbody tr:nth-child(even) td:last-child{border-right:1px solid var(--ink)}
   .sheet.big .cp, .sheet.big table.cg{font-size:12px} .sheet.big table.cg th{font-size:9.5px}
 
   /* "Customize" panel: what goes on the paddle, kept on this device. */
