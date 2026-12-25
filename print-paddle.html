@@ -132,12 +132,28 @@
      (pinch to zoom), so it looks exactly like the PDF. */
   @media screen and (max-width:11.1in){
     .sheet{width:11in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
+    .septa-page{width:auto;max-width:100%;margin:10px 0}
   }
+  .pick2{display:inline-flex;gap:12px;align-items:center;font-size:13px;margin-left:auto}
+  .pick2 label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
+  .pick2 input{width:16px;height:16px}
+  .pick2:not([hidden]) + .print{margin-left:0}
+  .septa-page{max-width:8.5in;padding:.3in;text-align:center}
+  .septa-page h2{font-size:13px;margin:0 0 6px;text-align:left}
+  .septa-page img{width:100%;height:auto;display:block;border:1px solid var(--line)}
+  .septa-page .msg{font-size:13px;color:var(--soft);text-align:left}
+  body.no-ours #sheet, body.no-septa #septa{opacity:.35}
   @page{size:letter landscape;margin:.4in}
+  @page septa{size:letter portrait;margin:.3in}
   @media print{
     html,body{background:#fff}
     .bar,.opts{display:none!important}
     .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
+    .septa-page{page:septa;break-before:page}
+    .septa-page h2{display:none}
+    .septa-page img{border:0;max-height:10.3in;width:auto;max-width:100%;margin:0 auto}
+    body.no-ours #sheet{display:none} body.no-ours .septa-page{break-before:auto}
+    body.no-septa #septa{display:none}
     thead{display:table-header-group}
   }
 </style>
@@ -145,10 +161,15 @@
 <body>
 <div class="bar">
   <a class="back" href="home.html">‹ My Run</a>
+  <span class="pick2" id="pick2" hidden>Print:
+    <label><input type="checkbox" id="pOurs" checked> This paddle</label>
+    <label><input type="checkbox" id="pSepta" checked> SEPTA paddle</label></span>
   <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
   <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
 </div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
+<!-- The run's first page of SEPTA's own paddle, to compare and print (deen). -->
+<div class="sheet septa-page" id="septa" hidden></div>
 
 <script src="assets/pa-trip-num.js"></script>
 <script type="module">
@@ -357,11 +378,50 @@ async function main() {
     pieces.push({ p, rows });
   }
   model = { run, iso, dayType, season, district, depotKey, tripCount, nPieces: run.pieces.length, pieces };
+  showSepta(slug, dayType, run.runNo);
   render();
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
 }
+
+// SEPTA's own paddle, first page of this run: cut from our copy of SEPTA's
+// file (data/paddle-pdfs/, the same copies paddle.html uses) and drawn as a
+// picture, so it prints with this page. No copy: a link to SEPTA's PDF.
+async function showSepta(slug, dayType, runNo) {
+  const box = $('septa');
+  const link = await S.paddleLinkFor(slug, dayType, runNo).catch(() => '');
+  const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
+  if (!m) return;
+  box.hidden = false;
+  box.innerHTML = '<h2>SEPTA paddle · first page</h2><div class="msg">Loading SEPTA’s paddle…</div>';
+  try {
+    const pdfjs = await import('./assets/pdfjs/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', location.href).href;
+    const doc = await pdfjs.getDocument({ url: 'data/paddle-pdfs/' + m[1] + '.pdf', disableAutoFetch: true }).promise;
+    const page = await doc.getPage(+m[2]);
+    const vp = page.getViewport({ scale: 2.5 });
+    const cv = document.createElement('canvas');
+    cv.width = vp.width; cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const img = new Image();
+    img.alt = 'SEPTA paddle, Run ' + runNo;
+    img.src = cv.toDataURL('image/png');
+    box.innerHTML = '<h2>SEPTA paddle · first page</h2>';
+    box.append(img);
+    $('pick2').hidden = false;
+  } catch (e) {
+    console.warn(e);
+    box.innerHTML = '<h2>SEPTA paddle</h2><div class="msg">Couldn’t load it here. <a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s PDF</a></div>';
+  }
+}
+const syncPick = () => {
+  document.body.classList.toggle('no-ours', !$('pOurs').checked);
+  document.body.classList.toggle('no-septa', !$('pSepta').checked || $('septa').hidden);
+  $('print').disabled = !$('pOurs').checked && !$('pSepta').checked;
+};
+$('pOurs').addEventListener('change', syncPick);
+$('pSepta').addEventListener('change', syncPick);
 
 // The sheet from the model, with this device's options.
 function render() {
