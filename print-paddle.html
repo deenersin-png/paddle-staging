@@ -147,9 +147,9 @@
     html,body{background:#fff}
     .bar,.opts{display:none!important}
     .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
-    .septa-page{break-before:page}
+    .septa-page{break-after:page}
     .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
-    body.no-ours #sheet{display:none} body.no-ours .septa-page{break-before:auto}
+    body.no-ours #sheet{display:none} body.no-ours .septa-page{break-after:auto}
     body.no-septa #septa{display:none}
     thead{display:table-header-group}
   }
@@ -159,14 +159,14 @@
 <div class="bar">
   <a class="back" href="home.html">‹ My Run</a>
   <span class="pick2" id="pick2" hidden>Print:
-    <label><input type="checkbox" id="pOurs" checked> This paddle</label>
-    <label><input type="checkbox" id="pSepta" checked> SEPTA paddle</label></span>
+    <label><input type="checkbox" id="pSepta" checked> SEPTA paddle</label>
+    <label><input type="checkbox" id="pOurs" checked> Paddle App</label></span>
   <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
   <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
 </div>
-<div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
-<!-- The run's first page of SEPTA's own paddle, to compare and print (deen). -->
+<!-- SEPTA's own paddle first (the run's first page), then ours (deen, Dec 25). -->
 <div class="sheet septa-page" id="septa" hidden></div>
+<div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
 
 <script src="assets/pa-trip-num.js"></script>
 <script type="module">

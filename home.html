@@ -177,6 +177,8 @@ h2.k{margin-bottom:10px}
 .hd-run{font-family:var(--mono);font-size:13px;font-weight:600;color:#d3e2fa;margin-left:6px}
 .prc-cur{flex:1;min-width:0;font-family:var(--mono);font-size:12px;color:var(--mid);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prc-cur b{color:var(--bright);font-weight:700;font-size:13px}
+#cur-lead{display:flex;align-items:center;gap:6px}
+#cur-lead .prc-cur-none{font-family:var(--sans);font-size:12px;color:var(--dim)}
 .prc-cur-k{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
 .prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
@@ -972,12 +974,23 @@ async function curBus(p) {
 // seen earlier on this run shows straight away, marked as not live until the
 // feed confirms it.
 const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
+// The line under the countdown shows the LEADER: its bus and block, as on the
+// trip sheet cards (deen, Dec 25). refreshLeader() fills it.
 function curLabel(p) {
-  const lab = el('div', 'prc-cur');
-  const b = el('span', 'at-bus unknown'); b.id = 'cur-bus';
-  b.innerHTML = BUS_TAG_ICO + ' Bus# pending';
-  lab.append(b);
+  const lab = el('div', 'prc-cur'); lab.id = 'cur-lead';
+  lab.innerHTML = (ctx.curLeadKey === myTripsKey(ctx.current) && ctx.curLeadHtml) || leadTagsHtml(null);
   return lab;
+}
+function leadTagsHtml(l) {
+  const bus = l && l.vid ? '<span class="at-bus">' + BUS_TAG_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_TAG_ICO + ' Bus# pending</span>';
+  const blk = l ? (window.PaTags ? PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') : '';
+  return bus + blk + '<span class="at-lead-tag">LEADER</span>';
+}
+function paintLead(l, none) {
+  ctx.curLeadKey = myTripsKey(ctx.current);
+  ctx.curLeadHtml = none ? '<span class="at-lead-tag">LEADER</span><span class="prc-cur-none">No bus ahead</span>' : leadTagsHtml(l);
+  const box = $('cur-lead');
+  if (box) box.innerHTML = ctx.curLeadHtml;
 }
 function curNote() {
   const n = el('div', 'prc-cur-note'); n.id = 'cur-bus-note'; n.hidden = true;
@@ -1084,7 +1097,7 @@ function renderToday() {
     // later day) the block's bus right now belongs to someone else: "—".
     if (p && c.mode === 'live') { curBusKept(c, p); curBus(p); }
   }
-  if (r.runNo && run && !run.synthetic) { attachPaddleLink(cardEl, r, run, c.date); attachPrintLink(cardEl, r, c.date, run.dayType); }
+  if (r.runNo && run && !run.synthetic) attachPrintLink(cardEl, r, c.date, run.dayType);
   body.appendChild(RC.stack(top, cardEl, dayType));
   // The day's additional short run, named under the regular run's card. The
   // countdown and alerts above follow the regular run only.
@@ -1309,7 +1322,7 @@ async function refreshLeader() {
         else f.late.add(String(ldr.tripId));           // over by schedule: kept only if still on it
       }
     }
-    if (!found.size) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
+    if (!found.size) { paintLead(null, true); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
 
     const busesFor = new Map(), namesFor = new Map();
     const routesKey = p => p.routes.join(',');
@@ -1330,20 +1343,25 @@ async function refreshLeader() {
       f.buses = buses; f.names = names; f.liveBus = liveBus || null;
       leaders.push({ f, model });
     }
-    if (!leaders.length) { show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
+    if (!leaders.length) { paintLead(null, true); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
     // The leader line under each of my trips still to come (or that its bus
     // is still out on, running late).
     const map = new Map();
+    let curLead = null, curT = null;
     for (const { f, model } of leaders) {
       for (const { t, ldr } of f.pairs) {
         const stillOn = f.liveBus && f.liveBus.trip != null && String(f.liveBus.trip) === String(ldr.tripId);
         if (t.e < c.nowMin && !stillOn) continue;
         // Its place among its block's trips that way ("2/4 WB"), as on Trip Sheets.
         const { pos } = await MT.tripNumbers(ldr.route, MT.tripIso(c.date, t), c.run.dayType, pullIns, !t.dayShift, ldr.block, ldr.s);
-        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names, pos }));
+        const line = MT.leaderLine({ trip: ldr, all: f.all, vid: String(model.VehicleID || ''), names: f.names, pos });
+        map.set(t.block + '|' + t.route + '|' + t.dir + '|' + t.s, line);
+        // Under the countdown: the leader on my trip under way, else the next one.
+        if (!curT || t.s < curT.s) { curT = t; curLead = line; }
       }
     }
     if (token !== ctx.leaderToken || !$('my-trips')) return;
+    if (curLead) paintLead(curLead); else paintLead(null, true);
     ctx.leaders = map;
     renderStopCards();
   } catch (_) { if (!navigator.onLine) show(); }   // a failed lookup keeps the lines from before
@@ -1447,16 +1465,18 @@ function attachPaddleLink(cardEl, r, run, iso) {
     .catch(() => {});
 }
 
-// PRINT next to PADDLE: the whole run on paper (print-paddle.html), with
-// every trip's leader, follower and timepoints; Save as PDF from there.
+// PADDLE: our paddle page (print-paddle.html) with SEPTA's first page, to
+// read or print; the run tag opens it too. SEPTA's PDF link is gone from My
+// Run (deen, Dec 25).
 function attachPrintLink(cardEl, r, iso, day) {
   const acts = cardEl.querySelector('.prc-actions');
   const depot = r.depotKey || (ctx.profile && ctx.profile.depotKey);
   if (!acts || !depot || acts.querySelector('.prc-print')) return;
   const a = document.createElement('a');
-  a.className = 'prc-paddle prc-print'; a.textContent = 'PRINT';
+  a.className = 'prc-paddle prc-print'; a.textContent = 'PADDLE';
   a.href = 'print-paddle.html?' + new URLSearchParams({ depot, run: r.runNo, date: iso, ...(day === 'alternate' ? { day } : {}) });
   acts.prepend(a);
+  RC.setPaddleUrl(cardEl, a.href);
 }
 
 // ---- ALERTS ---------------------------------------------------------------

@@ -119,7 +119,7 @@ export function setPaddleUrl(n, url) {
     num.replaceWith(a);
   }
   const acts = n.querySelector('.prc-actions');
-  if (acts && !acts.querySelector('.prc-paddle:not(.prc-print)')) {
+  if (acts && !acts.querySelector('.prc-paddle')) {
     const b = document.createElement('a');
     b.className = 'prc-paddle'; b.href = url; b.target = '_blank'; b.rel = 'noopener'; b.textContent = 'PADDLE';
     acts.appendChild(b);
