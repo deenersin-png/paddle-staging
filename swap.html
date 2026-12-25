@@ -90,7 +90,8 @@ header{background:var(--ink2);border-bottom:1px solid var(--line2);padding:12px 
 <script type="module">
 import * as S from './assets/pa-schedule.js';
 import * as U from './assets/pa-swap-ui.js';
-import { listBoard } from './assets/pa-swap-store.js';
+import { pastCutoff } from './assets/pa-swap.js';
+import { listBoard, getOffer } from './assets/pa-swap-store.js';
 
 const $ = id => document.getElementById(id);
 const today = S.todayIso();
@@ -105,8 +106,16 @@ async function districts() {
   return list.map(d => ({ key: S.depotKeyOf(d.name), label: d.label }));
 }
 
-function chosen(list) {
-  const q = new URLSearchParams(location.search).get('d');
+// A link shared on Facebook: ?offer=<id>. Someone signed in goes straight to
+// their Swap tab, where the offer is checked against their schedule.
+const sharedId = new URLSearchParams(location.search).get('offer');
+const inFacebook = /FBAN|FBAV|FB_IAB/.test(navigator.userAgent);
+
+// Signed out, an offer shows no name and no note: a shared link is open to all.
+const publicView = o => (signedIn() ? o : { ...o, posterName: '', prefs: { ...o.prefs, note: '' } });
+
+function chosen(list, shared) {
+  const q = (shared && shared.depotKey) || new URLSearchParams(location.search).get('d');
   let saved = '';
   try { saved = localStorage.getItem(DISTRICT_KEY) || ''; } catch (_) {}
   return [q, saved].find(k => k && list.some(d => d.key === k)) || (list[0] && list[0].key) || '';
@@ -114,7 +123,8 @@ function chosen(list) {
 
 // The pop-up behind an offer. This page does not know anyone's schedule, so it
 // sends them to their Swap tab, where the offer opens again and is checked.
-function openOffer(offer) {
+function openOffer(full) {
+  const offer = publicView(full);
   const { body, close } = U.sheet(U.sheetTitle(offer));
   const poster = offer.posterName || 'The poster';
   body.append(signedIn()
@@ -128,6 +138,28 @@ function openOffer(offer) {
   go.addEventListener('click', () => { try { localStorage.setItem(PENDING_KEY, offer.id); } catch (_) {} });
   acts.append(go, U.button('pa-ghost', 'Not now', close));
   body.appendChild(acts);
+  if (inFacebook && !signedIn()) body.appendChild(U.el('div', 'hint', 'You are inside Facebook. If you sign in with Google, open this page in your phone’s browser first: tap the menu (⋯ or ⋮), then the choice to open in a browser.'));
+}
+
+function openGone() {
+  const { body, close } = U.sheet('Swap offer');
+  body.append(U.verdict('red', 'This swap is no longer open', ['Someone took it, it was taken down, or its run has started.']),
+    U.button('pa-submit', 'See the open offers', close));
+}
+
+/** Open the offer the link names. Returns it, or null when it is gone. */
+async function openShared() {
+  let offer = null;
+  try {
+    offer = await Promise.race([getOffer(sharedId),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000))]);
+  } catch (e) {
+    // An offer hidden by reports is refused: gone, as far as the reader goes.
+    // Anything else is the signal; the board says so itself.
+    if (e.code !== 'permission-denied') { console.warn('[swap] offer', e); return null; }
+  }
+  if (offer && offer.status === 'open' && !pastCutoff(offer, Date.now())) openOffer(offer); else openGone();
+  return offer;
 }
 
 async function show(key) {
@@ -160,14 +192,18 @@ async function show(key) {
 }
 
 (async () => {
-  let list = [];
-  try { list = await districts(); } catch (_) {}
+  if (sharedId && signedIn()) { location.replace('home.html?view=swap&offer=' + encodeURIComponent(sharedId)); return; }
+  // The offer opens as soon as it is here; the board fills in behind it.
+  const [list, shared] = await Promise.all([districts().catch(() => []), sharedId ? openShared() : null]);
   const sel = $('district');
   sel.innerHTML = '';
   list.forEach(d => { const o = document.createElement('option'); o.value = d.key; o.textContent = d.label; sel.appendChild(o); });
   if (!list.length) { $('list').innerHTML = '<div class="sw-empty">Could not load the district list. Check your signal and reload.</div>'; return; }
-  sel.value = chosen(list);
-  sel.addEventListener('change', () => show(sel.value));
+  sel.value = chosen(list, shared);
+  sel.addEventListener('change', () => {
+    const u = new URL(location.href); u.searchParams.delete('offer'); history.replaceState(null, '', u);
+    show(sel.value);
+  });
   show(sel.value);
 })();
 </script>

@@ -9,6 +9,7 @@
 
 import { slugFor, getRun, paddleLinkFor } from './pa-schedule.js';
 import * as W from './pa-swap.js';
+import { shareUrl, shareWords, facebookUrl } from './pa-swap-share.js';
 
 export function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -137,6 +138,25 @@ export function wantsBox(offer, label) {
   W.describePrefs(offer.prefs).forEach(t => n.appendChild(el('span', null, t)));
   if (offer.prefs && offer.prefs.note) n.appendChild(el('span', 'sw-note', '“' + offer.prefs.note + '”'));
   return n;
+}
+
+/** Share an offer: Facebook, opened with its link, and the words to paste. */
+export function shareBox(offer) {
+  const link = shareUrl(offer), words = shareWords(offer, link);
+  const track = method => { try { window.gtag('event', 'share', { method, content_type: 'swap_offer' }); } catch (_) {} };
+  const box = el('div', 'sw-share');
+  const fb = el('a', 'pa-submit', 'Share on Facebook');
+  fb.href = facebookUrl(link); fb.target = '_blank'; fb.rel = 'noopener';
+  fb.addEventListener('click', () => track('facebook'));
+  const text = el('p', 'sw-words', words);
+  const copy = button('pa-ghost', 'Copy the words', async () => {
+    try { await navigator.clipboard.writeText(words); copy.textContent = 'Copied. Paste it in your post'; track('copy_words'); }
+    catch (_) { getSelection().selectAllChildren(text); copy.textContent = 'Press and hold the words to copy'; }
+  });
+  box.append(el('p', null, 'Facebook opens with a link to this offer. Choose your page or a group, then tap Post.'), fb,
+    el('p', null, 'Want words in your post too? Copy these and paste them.'), text, copy,
+    el('p', 'hint', 'The link does not show your name, phone or email.'));
+  return box;
 }
 
 /** Contact buttons: call, text, email. */

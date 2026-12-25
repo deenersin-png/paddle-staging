@@ -235,12 +235,14 @@ export function mount(root, deps) {
     if (!live()) return;
 
     list.innerHTML = '';
-    let opened = null;
+    let opened = null, gone = false;
     if (st.pending) {
       opened = extra || offers.find(x => x.id === st.pending) || null;
+      gone = !opened;
       try { localStorage.removeItem(PENDING_KEY); } catch (_) {}
       st.pending = null;
     }
+    if (gone) { const v = U.verdict('red', 'That swap offer is gone', ['It was taken down, or its run has started. These are the open offers in your district.']); v.style.marginBottom = '12px'; list.appendChild(v); }
     const shown = offers.filter(o => !st.blocks.has(o.posterUid));
     if (!shown.length) list.appendChild(el('div', 'sw-empty', 'No open offers in this district yet. Post one with + New offer.'));
     else list.appendChild(el('div', 'hint sw-tip', 'Tap an offer to see if your run fits.'));
@@ -478,7 +480,8 @@ export function mount(root, deps) {
         body.appendChild(U.verdict('mine', 'No requests yet', ['Your offer is on the board. You will see it here when someone wants it.']));
       }
       body.append(mine(), U.wantsBox(o, 'You asked for'));
-      acts.append(button('pa-ghost', 'Edit offer', () => go('new', { offer: o })),
+      acts.append(button('pa-ghost', 'Share on Facebook', () => openShare(o)),
+        button('pa-ghost', 'Edit offer', () => go('new', { offer: o })),
         button('pa-ghost pa-danger', 'Cancel offer', () => {
           if (confirm('Cancel this offer? It comes off the board.')) act(() => store.cancelOffer(o.id), 'mine');
         }));
@@ -489,6 +492,13 @@ export function mount(root, deps) {
       acts.appendChild(del());
     }
     body.appendChild(acts);
+  }
+
+  // Share one of my open offers on Facebook; `posted` right after posting it.
+  function openShare(o, posted) {
+    const sheet = openSheet(posted ? 'Your offer is posted' : 'Share on Facebook');
+    if (posted) sheet.body.appendChild(U.verdict('green', 'It is on the board', ['Share it on Facebook so more operators see it.']));
+    sheet.body.append(U.shareBox(o), button('pa-ghost', posted ? 'Not now' : 'Close', () => sheet.close()));
   }
 
   // Both sides once a person is picked: how to reach them, the swap, and the
@@ -979,9 +989,10 @@ export function mount(root, deps) {
           seasonId: info.season.id, seasonLabel: info.season.label
         };
         rememberName(posterName);
-        if (w.id) await withTimeout(store.editOffer(w.id, fields)); else await withTimeout(store.createOffer(fields));
+        const newId = w.id ? await withTimeout(store.editOffer(w.id, fields)) : await withTimeout(store.createOffer(fields));
         st.wizard = null;
         go('mine');
+        if (newId) openShare({ ...fields, id: newId }, true);
       } catch (e) {
         next.disabled = false;
         fail(e && e.code === 'no-season' ? 'That week is not in a picking the app knows yet.' : errText(e));
