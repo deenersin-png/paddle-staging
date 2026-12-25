@@ -126,13 +126,16 @@ function chosen(list, shared) {
 function openOffer(full) {
   const offer = publicView(full);
   const { body, close } = U.sheet(U.sheetTitle(offer));
-  const poster = offer.posterName || 'The poster';
-  body.append(signedIn()
-    ? U.verdict('yellow', 'Does your run fit?', ['Open it in your Swap tab to check it against your schedule and request the swap.'])
-    : U.verdict('yellow', 'Sign in to see if your run fits', ['With a free account the app checks this offer against your schedule, tells you why if it does not fit, and lets you request the swap.']),
-    U.runBox(poster + '’s run', offer.give, offer), U.wantsBox(offer));
+  const poster = offer.posterName || 'The driver';
+  // No account: the whole offer first. An account is only for contacting the driver.
+  const offerBoxes = [U.runBox(poster + '’s run', offer.give, offer), U.wantsBox(offer, poster + ' wants')];
+  if (signedIn()) body.append(U.verdict('yellow', 'Does your run fit?', ['Open it in your Swap tab to check it against your schedule and request the swap.']), ...offerBoxes);
+  else {
+    if (offer.depotLabel) body.append(U.el('div', 'sw-side', offer.depotLabel));
+    body.append(...offerBoxes, U.verdict('yellow', 'Want this swap?', ['Create a free account to contact the driver. The app also checks if your run fits.']));
+  }
   const acts = U.el('div', 'sw-acts');
-  const go = U.el('a', 'pa-submit', signedIn() ? 'Check my run' : 'Create account / sign in');
+  const go = U.el('a', 'pa-submit', signedIn() ? 'Check my run' : 'Contact the driver');
   go.href = 'home.html?view=swap&offer=' + encodeURIComponent(offer.id);
   go.style.textAlign = 'center'; go.style.textDecoration = 'none';
   go.addEventListener('click', () => { try { localStorage.setItem(PENDING_KEY, offer.id); } catch (_) {} });

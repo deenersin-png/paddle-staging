@@ -1,0 +1,53 @@
+# The pages swap offers are shared with on Facebook (offer/), one per run and
+# weekday, so the post shows the run's hours and pay. Made again when a paddle
+# or the current pick changes. What they are: top of tools/swap-share-pages.mjs.
+
+name: Swap pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'data/*/weekday.csv'
+      - 'data/*/saturday.csv'
+      - 'data/*/sunday.csv'
+      - 'data/*/alternate.csv'
+      - 'data/manifest*.json'
+      - 'data/run-variants.json'
+      - 'tools/swap-share-pages.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: swap-pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Make the pages
+        env:
+          TZ: America/New_York
+        run: node tools/swap-share-pages.mjs "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+
+      - name: Commit if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add offer
+          if git diff --staged --quiet; then
+            echo "Swap pages unchanged."
+          else
+            git commit -q -m "data: swap pages for Facebook"
+            git pull -q --rebase --autostash
+            git push
+          fi
