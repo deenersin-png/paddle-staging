@@ -479,6 +479,12 @@ html,body{max-width:100%;overflow-x:clip}
   flex-shrink: 0;
 }
 
+/* Run tag that opens the printable paddle: styled like the PADDLE button. */
+.card .pa-run.pa-print{background:var(--blue);border-color:var(--blue);color:#fff}
+.card .pa-run.pa-print:hover{background:#6fb4ff;border-color:#6fb4ff;color:#fff}
+.card .pa-run.pa-print:active{background:#3c8ae6;border-color:#3c8ae6}
+.card .pa-run.pa-print .pa-run-n,.card .pa-run.pa-print .pa-run-d{font-family:var(--mono)}
+
 .btn-paddle.show {
   display: inline-flex;
 }
@@ -2041,6 +2047,13 @@ function render() {
     return;
   }
 
+  // The run tag opens our printable paddle (print-paddle.html) for this run,
+  // on regular paddles; older picks and alternates keep SEPTA's PDF.
+  const printLink = run => {
+    if (NOT_REGULAR || !STATE.currentDistrict || !/^(weekday|saturday|sunday)$/i.test(run.day || '')) return '';
+    return 'print-paddle.html?depot=' + encodeURIComponent(STATE.currentDistrict.replace(/-(fall|spring|summer|winter)-\d{4}$/, '')) +
+      '&run=' + encodeURIComponent(run.runno) + '&day=' + String(run.day).toLowerCase();
+  };
   grid.innerHTML = filtered.map(run => {
     const pdfLink = STATE.pdfLinks[run.day + '-' + run.runno] || {};
     const paddleLink = isMobile ? pdfLink.moblink : pdfLink.pclink;
@@ -2103,7 +2116,7 @@ function render() {
       <div class="card day-${run.day}">
         <div class="card-head">
           <div class="card-head-top">
-            ${PaTags.runTag(run.runno, run.day, paddleLink)}
+            ${PaTags.runTag(run.runno, run.day, printLink(run) || paddleLink, printLink(run) ? { cls: 'pa-print' } : null)}
             <div class="run-actions">${pickedBadge}${paddleBtn}</div>
           </div>
           <div class="card-head-bottom">

@@ -287,10 +287,19 @@ function followerForTrip(all, block, trip, pullIns) {
 async function main() {
   const depotKey = q.get('depot'), runNo = (q.get('run') || '').trim();
   if (!depotKey || !runNo) return showForm();
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : S.todayIso();
-
   const overrides = await S.loadCalendarOverrides().catch(() => ({}));
-  const dayType = q.get('day') || S.dayTypeFor(iso, overrides);
+  // ?day= with no date (the Paddles page): the next date that runs that day
+  // type, so the timepoints and leaders come from a day that really runs it.
+  const wantDay = (q.get('day') || '').toLowerCase();
+  let iso = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : '';
+  if (!iso) {
+    iso = S.todayIso();
+    if (wantDay) for (let i = 0; i < 21; i++) {
+      const d = S.addDays(S.todayIso(), i);
+      if (S.dayTypeFor(d, overrides) === wantDay) { iso = d; break; }
+    }
+  }
+  const dayType = wantDay || S.dayTypeFor(iso, overrides);
   const { season, slug, district } = await S.slugFor(depotKey, iso);
   if (!slug) return showForm('No paddle for that depot on ' + S.fmtDate(iso) + '.');
   const run = await S.getRun(slug, dayType, runNo, iso);
