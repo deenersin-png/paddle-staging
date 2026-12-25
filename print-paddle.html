@@ -439,12 +439,41 @@ function colLines(a, b) {
   let name = a || b;
   if (a && b && keyStop(a) === keyStop(b)) name = tinyStop(a).length <= tinyStop(b).length ? a : b;
   // Every word on its own line ("Spring / Garden"), the cross street bold.
-  const words = x => String(x).split(/\s+/).filter(Boolean).map(esc);
-  const bold = x => words(x).map(w => '<b>' + w + '</b>');
-  if (a && b && keyStop(a) !== keyStop(b)) { const pa = parts(a), pb = parts(b); return [...words(pa[0]), ...words(pb[0]), ...bold(pa[1])]; }
-  const ps = tinyStop(name).split(/\s*&\s*/);
-  if (ps.length === 2) return [...words(ps[0]), ...bold(ps[1])];
-  return words(tinyStop(name));
+  const words = (x, bd) => String(x || '').split(/\s+/).filter(Boolean).map(t => ({ t, bd }));
+  let toks;
+  if (a && b && keyStop(a) !== keyStop(b)) { const pa = parts(a), pb = parts(b); toks = [...words(pa[0]), ...words(pb[0]), ...words(pa[1], true)]; }
+  else {
+    const ps = tinyStop(name).split(/\s*&\s*/);
+    toks = ps.length === 2 ? [...words(ps[0]), ...words(ps[1], true)] : words(tinyStop(name));
+  }
+  return packLines(toks);
+}
+
+// At most 3 heading lines, and never a line of just one letter or symbol
+// ("S", "-", "&"): those ride on the word before them (deen).
+function packLines(toks) {
+  const g = [];
+  for (const k of toks) {
+    const lone = k.t.length <= 1 || !/[A-Za-z0-9]{2}/.test(k.t);
+    if (lone && g.length) g[g.length - 1].push(k); else g.push([k]);
+  }
+  if (g.length > 1 && g[0].length === 1 && (g[0][0].t.length <= 1 || !/[A-Za-z0-9]{2}/.test(g[0][0].t))) g.splice(0, 2, [...g[0], ...g[1]]);
+  const len = grp => grp.reduce((n, k) => n + k.t.length, 0) + grp.length - 1;
+  const n = g.length, L = Math.min(3, n);
+  // Split the groups into L lines, keeping the longest line as short as possible.
+  let best = null;
+  const cuts = n <= L ? [[...Array(n).keys()].slice(1)] : [];
+  if (n > L) for (let i = 1; i < n; i++) {
+    if (L === 2) cuts.push([i]);
+    else for (let j = i + 1; j < n; j++) cuts.push([i, j]);
+  }
+  for (const c of cuts) {
+    const idx = [0, ...c, n], lines = [];
+    for (let i = 0; i < idx.length - 1; i++) lines.push(g.slice(idx[i], idx[i + 1]).flat());
+    const w = Math.max(...lines.map(len));
+    if (!best || w < best.w) best = { w, lines };
+  }
+  return (best ? best.lines : [g.flat()]).map(l => l.map(k => k.bd ? '<b>' + esc(k.t) + '</b>' : esc(k.t)).join(' '));
 }
 
 // Compact headings call a route change by its paddle code, CG (deen).
