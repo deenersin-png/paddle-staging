@@ -138,20 +138,17 @@
   .pick2 label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
   .pick2 input{width:16px;height:16px}
   .pick2:not([hidden]) + .print{margin-left:0}
-  .septa-page{max-width:8.5in;padding:.3in;text-align:center}
-  .septa-page h2{font-size:13px;margin:0 0 6px;text-align:left}
+  .septa-page{max-width:11in;padding:.4in;text-align:center}
   .septa-page img{width:100%;height:auto;display:block;border:1px solid var(--line)}
   .septa-page .msg{font-size:13px;color:var(--soft);text-align:left}
   body.no-ours #sheet, body.no-septa #septa{opacity:.35}
   @page{size:letter landscape;margin:.4in}
-  @page septa{size:letter portrait;margin:.3in}
   @media print{
     html,body{background:#fff}
     .bar,.opts{display:none!important}
     .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
-    .septa-page{page:septa;break-before:page}
-    .septa-page h2{display:none}
-    .septa-page img{border:0;max-height:10.3in;width:auto;max-width:100%;margin:0 auto}
+    .septa-page{break-before:page}
+    .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
     body.no-ours #sheet{display:none} body.no-ours .septa-page{break-before:auto}
     body.no-septa #septa{display:none}
     thead{display:table-header-group}
@@ -394,7 +391,7 @@ async function showSepta(slug, dayType, runNo) {
   const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
   if (!m) return;
   box.hidden = false;
-  box.innerHTML = '<h2>SEPTA paddle · first page</h2><div class="msg">Loading SEPTA’s paddle…</div>';
+  box.innerHTML = '<div class="msg">Loading SEPTA’s paddle…</div>';
   try {
     const pdfjs = await import('./assets/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', location.href).href;
@@ -404,15 +401,29 @@ async function showSepta(slug, dayType, runNo) {
     const cv = document.createElement('canvas');
     cv.width = vp.width; cv.height = vp.height;
     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    // Trim the blank paper round the printed part, so it fills a landscape sheet.
+    const cx = cv.getContext('2d'), W = cv.width, H = cv.height, px = cx.getImageData(0, 0, W, H).data;
+    let top = H, bot = -1, lft = W, rgt = -1;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const i = (y * W + x) * 4;
+      if (px[i] < 200 || px[i + 1] < 200 || px[i + 2] < 200) { if (y < top) top = y; if (y > bot) bot = y; if (x < lft) lft = x; if (x > rgt) rgt = x; }
+    }
+    let out = cv;
+    if (bot > top && rgt > lft) {
+      const pad = 12; top = Math.max(0, top - pad); lft = Math.max(0, lft - pad); bot = Math.min(H, bot + pad); rgt = Math.min(W, rgt + pad);
+      out = document.createElement('canvas'); out.width = rgt - lft; out.height = bot - top;
+      const oc = out.getContext('2d'); oc.fillStyle = '#fff'; oc.fillRect(0, 0, out.width, out.height);
+      oc.drawImage(cv, lft, top, out.width, out.height, 0, 0, out.width, out.height);
+    }
     const img = new Image();
     img.alt = 'SEPTA paddle, Run ' + runNo;
-    img.src = cv.toDataURL('image/png');
-    box.innerHTML = '<h2>SEPTA paddle · first page</h2>';
+    img.src = out.toDataURL('image/png');
+    box.innerHTML = '';
     box.append(img);
     $('pick2').hidden = false;
   } catch (e) {
     console.warn(e);
-    box.innerHTML = '<h2>SEPTA paddle</h2><div class="msg">Couldn’t load it here. <a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s PDF</a></div>';
+    box.innerHTML = '<div class="msg">Couldn’t load it here. <a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s PDF</a></div>';
   }
 }
 const syncPick = () => {
@@ -476,7 +487,7 @@ function render() {
       ${fact('Trips', String(tripCount))}
     </div>` : ''}
     ${pieceHtml.join('')}
-    <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
 }
 // ---- Compact layout (deen): the whole run on about half a landscape page --
 // Like SEPTA's paddle grid: one row per trip, the route's timepoints as
@@ -612,7 +623,7 @@ function renderCompact() {
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     <div class="cp">${blocks.join('')}</div>
-    <div class="foot">Unofficial: your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
 }
 
 main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
