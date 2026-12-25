@@ -23,6 +23,9 @@ button,.msg a{padding:9px 22px;border:0;border-radius:8px;font:inherit;font-weig
 .bar button,.bar select{background:#fff;color:#0b4ea2}
 .bar select{padding:8px 10px;border:0;border-radius:8px;font:inherit;font-size:19px;font-weight:700}
 .bar .step{padding:4px 16px 8px;font-size:22px;line-height:1.1}
+[hidden]{display:none!important}
+.one{display:flex;align-items:center;gap:8px;padding:8px 4px;font-weight:700;cursor:pointer}
+.one input{width:20px;height:20px;margin:0}
 .bar button:disabled{opacity:.5;cursor:default}
 .area{flex:1;display:flex;flex-direction:column}
 .msg a{display:inline-block;margin-top:12px;background:#0b4ea2;color:#fff}
@@ -76,9 +79,9 @@ iframe{flex:1;width:100%;border:0}
     });
   }
 
-  /** One run's pages as a PDF of their own -> its blob: address. */
-  function cut(all, first) {
-    var run = all.runs[first][0], count = all.runs[first][1];
+  /** The first `count` pages of one run as a PDF of their own -> its blob: address. */
+  function cut(all, first, count) {
+    var run = all.runs[first][0];
     return PDFLib.PDFDocument.create().then(function (out) {
       var pages = Array.from({ length: count }, function (_, i) { return first - 1 + i; });
       out.setTitle('Run ' + run);
@@ -90,7 +93,8 @@ iframe{flex:1;width:100%;border:0}
   }
 
   // The bar: ‹ run ›, Print. Changing the run changes the paddle below, and
-  // Print always prints the run showing.
+  // Print always prints what is showing: the whole run, or with "First page
+  // only" ticked just its first page.
   function showRuns(all) {
     var firsts = Object.keys(all.runs).map(Number).sort(function (a, b) { return a - b; });
     var bar = el('div', '', 'bar'), area = el('div', '', 'area');
@@ -104,34 +108,39 @@ iframe{flex:1;width:100%;border:0}
       o.value = f;
       pick.append(o);
     });
+    var one = el('input'), oneBox = el('label', '', 'one');
+    one.type = 'checkbox';
+    oneBox.append(one, 'First page only');
     var septaLink = link('All runs (SEPTA file)', septa);
-    bar.append(prev, pick, next, print, septaLink);
+    bar.append(prev, pick, next, print, oneBox, septaLink);
     msg.remove();
     document.body.append(bar, area);
 
     var url = '', frame = null, turn = 0;
     function go(first) {
-      var mine = ++turn, name = 'Run ' + all.runs[first][0], n = all.runs[first][1];
+      var mine = ++turn, name = 'Run ' + all.runs[first][0], total = all.runs[first][1];
+      var n = one.checked ? 1 : total;
       var pages = n + (n === 1 ? ' page' : ' pages'), at = firsts.indexOf(first);
       page = first;
       pick.value = first;
       prev.disabled = at === 0;
       next.disabled = at === firsts.length - 1;
+      oneBox.hidden = total === 1;                 // nothing to choose
       print.disabled = true;                       // until this run is showing
-      print.textContent = 'Print ' + name + ' (' + pages + ')';
+      print.textContent = 'Print ' + name + ' (' + (n < total ? 'first page' : pages) + ')';
       document.title = name;
       septaLink.href = 'https://www4.septa.org/' + file + '#page=' + first;
       var u = new URL(location.href);
       u.searchParams.set('page', first);
       history.replaceState(null, '', u);           // reload stays on this run
-      return cut(all, first).then(function (blob) {
+      return cut(all, first, n).then(function (blob) {
         if (mine !== turn) { URL.revokeObjectURL(blob); return; }
         if (url) URL.revokeObjectURL(url);
         url = blob;
         if (noViewer) {
           var box = el('div', '', 'msg'), a = link('Open ' + name, url);
           a.download = name + '.pdf';
-          box.append(el('div', 'This computer opens PDFs in another program.'), el('div', 'This file has only ' + name + ' (' + pages + ').'), a);
+          box.append(el('div', 'This computer opens PDFs in another program.'), el('div', 'This file has only ' + name + ' (' + (n < total ? 'first page' : pages) + ').'), a);
           area.replaceChildren(box);
           return;
         }
@@ -151,6 +160,7 @@ iframe{flex:1;width:100%;border:0}
     prev.addEventListener('click', function () { step(-1); });
     next.addEventListener('click', function () { step(1); });
     pick.addEventListener('change', function () { go(+pick.value); });
+    one.addEventListener('change', function () { go(page); });
     print.addEventListener('click', doPrint);
     if (noViewer) print.remove();
     // Ctrl+P outside the PDF would print this page's frame, not the paddle.
