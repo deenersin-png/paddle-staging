@@ -93,6 +93,17 @@
   .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
   .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
+  /* ?layout=tight: one grid per block, the frame full width, less padding. */
+  .tight .cp{width:auto;padding:3px 4px;border-radius:4px}
+  .tight .cp-piece{margin-bottom:3px;padding:2px 4px;border-radius:4px}
+  .tight .cp-h{display:block;border:0;border-bottom:1px solid var(--ink);border-radius:0;padding:0 0 2px;margin-bottom:1px}
+  .tight .cp-h .seq{font-weight:500}
+  .tight table.cg{width:100%}
+  .tight table.cg + table.cg{margin-top:4px}
+  .tight table.cg th{font-size:7.5px;padding:1px 2px}
+  .tight table.cg td{padding:0 2px}
+  .tight table.cg td.rn{font-size:8.5px;font-weight:700;color:#333;padding-right:1px}
+  .tight table.cg tr.np td{border-top:1.5px solid var(--ink)}
   table.cg{table-layout:auto;width:auto;font-size:10px;border-collapse:collapse}
   table.cg th{font-size:8px;line-height:1.1;font-weight:500;letter-spacing:0;text-transform:none;color:#333;text-align:center;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
   table.cg td{padding:1px 3px;border-bottom:1px solid #ddd;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:400;font-size:11.5px}
@@ -193,7 +204,7 @@ fitSheet();
 // One standard paddle for everyone: the compact layout, everything on, no
 // options (deen, Dec 24). The detailed layout stays reachable as
 // ?layout=detail for comparing.
-const opts = { layout: q.get('layout') === 'detail' ? 'detail' : 'compact', facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false };
+const opts = { layout: ['detail', 'tight'].includes(q.get('layout')) ? q.get('layout') : 'compact', facts: true, fromTo: true, rt: true, lay: true, tps: true, ldr: true, fol: true, big: false };
 let model = null;
 
 // The paddle's own words for how a piece starts / ends.
@@ -437,9 +448,11 @@ $('pSepta').addEventListener('change', syncPick);
 // The sheet from the model, with this device's options.
 function render() {
   sheet.classList.toggle('big', !!opts.big);
-  sheet.classList.toggle('compact', opts.layout === 'compact');
+  sheet.classList.toggle('compact', opts.layout === 'compact' || opts.layout === 'tight');
+  sheet.classList.toggle('tight', opts.layout === 'tight');
   for (const k of ['1', '2', '3']) sheet.classList.toggle('hdr' + k, HDR === k);
   if (opts.layout === 'compact') return renderCompact();
+  if (opts.layout === 'tight') return renderTight();
   const { run, iso, dayType, season, district, depotKey, tripCount, pieces } = model;
   const cols = [['c1', 'Trip', true], ['c2', 'Rt', opts.rt], ['c3', 'Leaves', true], ['c4', 'Arrives', true], ['c5', 'Leader', opts.ldr], ['c6', 'Follower', opts.fol]].filter(c => c[2]);
   const who = x => x ? `<div class="ld"><span class="k">Blk ${esc(x.block)}</span> · <span class="lt">${esc(x.time)}</span></div>` : '<span class="na">—</span>';
@@ -622,6 +635,95 @@ function renderCompact() {
   sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
+    <div class="cp">${blocks.join('')}</div>
+    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+}
+
+// ?layout=tight (second option, deen Dec 26): the pieces a block runs one
+// after the other (CG route changes, same bus) share ONE grid, as SEPTA's own
+// paddle does: one set of stop columns for all its routes, rows in time
+// order, the route at the start of each row. The pieces sit in one line of
+// the frame's heading.
+function renderTight() {
+  const { run, dayType, district, depotKey, pieces } = model;
+  const sh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
+  const tm = min => sh(clk(min));
+  // Consecutive pieces on the same block.
+  const groups = [];
+  for (const pc of pieces) {
+    const g = groups[groups.length - 1];
+    if (g && g[0].p.block === pc.p.block) g.push(pc); else groups.push([pc]);
+  }
+  const blocks = groups.map(g => {
+    const rows = g.flatMap(pc => pc.rows.map(r => ({ ...r, pi: pc.p.index })));
+    // Each route's columns (both directions merged); routes then share one
+    // grid while it stays narrow enough for the page (at most MAXC stop
+    // columns), else they start another grid in the same frame.
+    const MAXC = 20;
+    const keysOf = c => new Set(c.names.map(keyStop));
+    const eq = (x, y) => [...keysOf(y)].some(k => keysOf(x).has(k));
+    const merge = (cols, rc) => {
+      if (!cols.length) return rc;
+      const fwd = mergeStops(cols, rc, eq), back = mergeStops(cols, [...rc].reverse(), eq);
+      return (back.length < fwd.length ? back : fwd).map(e => ({ names: [...(e.a ? e.a.names : []), ...(e.b ? e.b.names : [])] }));
+    };
+    const grids = [];
+    for (const route of [...new Set(rows.map(r => r.route))]) {
+      const rs = rows.filter(r => r.route === route);
+      const dirA = rs[0].dirId;
+      const lineOf = d => rs.filter(r => r.dirId === d && r.tps.length)
+        .map(r => r.tps.map(x => x.name))
+        .reduce((acc, l) => mergeStops(acc, l, (x, y) => keyStop(x) === keyStop(y)).map(e => e.a || e.b), []);
+      const other = rs.find(r => r.dirId !== dirA);
+      const rc = mergeStops(lineOf(dirA), other ? lineOf(other.dirId).reverse() : [], sameStop)
+        .map(e => ({ names: [e.a, e.b].filter(Boolean) }));
+      let put = false;
+      for (const gr of grids) {
+        const m = merge(gr.cols, rc);
+        if (m.length <= MAXC) { gr.cols = m; gr.routes.push(route); put = true; break; }
+      }
+      if (!put) grids.push({ routes: [route], cols: rc });
+    }
+    const tables = grids.map(gr => {
+      const cols = gr.cols;
+      cols.forEach(c => {
+        const a = c.names[0], b = c.names.find(n => keyStop(n) !== keyStop(a)) || null;
+        c.keys = keysOf(c); c.lines = colLines(a, b);
+      });
+      const colOf = name => cols.findIndex(c => c.keys.has(keyStop(name)));
+      const grows = rows.filter(r => gr.routes.includes(r.route));
+      const multi = new Set(rows.map(r => r.route)).size > 1;
+      const head = `<tr>${multi ? '<th></th>' : ''}<th></th>${cols.map(c => `<th><span class="v">${c.lines.join('<br>')}</span></th>`).join('')}<th></th><th class="lf" colspan="2">Leader</th><th class="lf" colspan="2">Follower</th></tr>`;
+      let prevL = null, prevF = null, prevPi = null;
+      const body = grows.map(r => {
+        const at = new Map();
+        r.tps.forEach(x => { const i = colOf(x.name); if (i >= 0 && !at.has(i)) at.set(i, x.min); });
+        const idx = [...at.keys()];
+        const fwd = idx.length < 2 || idx[0] < idx[idx.length - 1];
+        const cells = cols.map((c, i) => `<td class="t">${at.has(i) ? esc(tm(at.get(i))) : ''}</td>`).join('');
+        const lb = (x, prev) => x
+          ? `<td class="x b">${x.block !== prev ? esc(x.block) : ''}</td><td class="x t">${esc(sh(x.time))}</td>`
+          : '<td class="x b">—</td><td></td>';
+        const L = prevL, F = prevF;
+        prevL = r.ldr ? r.ldr.block : null; prevF = r.fol ? r.fol.block : null;
+        const np = prevPi != null && r.pi !== prevPi; prevPi = r.pi;
+        const ly = r.lay != null ? `<span class="ly">${r.lay}m</span>` : '';
+        return `<tr${np ? ' class="np"' : ''}>${multi ? `<td class="rn">${esc(r.route)}</td>` : ''}<td class="ar">${fwd ? '→' : ly}</td>${cells}<td class="ar">${fwd ? ly : '←'}</td>${lb(r.ldr, L)}${lb(r.fol, F)}</tr>`;
+      }).join('');
+      return `<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+    }).join('');
+    // Heading: block, then each piece as route + how it starts, then how the last one ends.
+    const ps = g.map(pc => pc.p);
+    const seq = ps.map(p => `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}`).join(' · ');
+    const last = ps[ps.length - 1];
+    const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+    return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(sh(cleanTime(last.endClock)))}</span></div>` +
+      (rows.length ? tables : '') + '</div>';
+  });
+  const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
+  sheet.innerHTML = `<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
+    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
+      ${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}</div>
     <div class="cp">${blocks.join('')}</div>
     <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
 }
