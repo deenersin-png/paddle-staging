@@ -702,7 +702,10 @@ export async function pieceTrips(piece, dayType) {
   const out = [], seen = new Set();
   for (const t of trips) {
     // -1440: a 24:05 trip on the GTFS clock is a night liner's 12:05 AM.
-    const d = [0, 1440, 2880, -1440].find(d => t.s + d >= piece.startMin - SLACK && t.s + d <= piece.endMin + SLACK);
+    // A trip is the piece's when it leaves before the piece ends: one leaving
+    // at (or after) a relief, route change or pull-in is the next piece's or
+    // the next operator's (checked against SEPTA's paddles, Dec 26).
+    const d = [0, 1440, 2880, -1440].find(d => t.s + d >= piece.startMin - SLACK && t.s + d < piece.endMin);
     if (d == null) continue;
     const key = (t.s + d) + '|' + t.route + '|' + t.dir;
     if (d === -1440 && seen.has(key)) continue;            // the same trip filed as 00:05 too

@@ -714,7 +714,14 @@ function renderTight() {
     }).join('');
     // Heading: block, then each piece as route + how it starts, then how the last one ends.
     const ps = g.map(pc => pc.p);
-    const seq = ps.map(p => `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}`).join(' · ');
+    // A piece's end is written too when the next piece doesn't start right
+    // there (a lunch "L", a gap), so no time is lost.
+    const seq = ps.map((p, i) => {
+      const nx = ps[i + 1];
+      const end = nx && (String(p.endType).toUpperCase() !== String(nx.startType).toUpperCase() || cleanTime(p.endClock) !== cleanTime(nx.startClock))
+        ? ` → ${esc(cpType(p.endType))} ${esc(sh(cleanTime(p.endClock)))}` : '';
+      return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}${end}`;
+    }).join(' · ');
     const last = ps[ps.length - 1];
     const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
     return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(sh(cleanTime(last.endClock)))}</span></div>` +
