@@ -1,0 +1,35 @@
+{
+ "date": "2026-12-27",
+ "status": "new",
+ "problems": [],
+ "new": [
+  {
+   "where": "My Run",
+   "run": "callowhill-rail weekday run 865",
+   "what": "extra [1334, 1407]"
+  },
+  {
+   "where": "My Run",
+   "run": "callowhill-rail weekday run 866",
+   "what": "extra [1377, 1465]"
+  },
+  {
+   "where": "My Run",
+   "run": "callowhill-rail weekday run 867",
+   "what": "extra [1354, 1436, 1497]"
+  }
+ ],
+ "fixed": [],
+ "pick": "Fall 2026-2027",
+ "runs": 3686,
+ "paddle": {
+  "match": 3660,
+  "differ": 26,
+  "runs with several SEPTA versions": 192
+ },
+ "myrun": {
+  "match": 3580,
+  "septa-added trips": 639,
+  "differ": 13
+ }
+}
