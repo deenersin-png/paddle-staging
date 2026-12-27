@@ -169,6 +169,16 @@
 .pkg-routes{gap:6px;margin-bottom:10px}
 .pkg-routes .route-tag{font-size:15px;padding:4px 12px}
 .pkg-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:16px;font-weight:700;color:#17213a}
+.pkg-name{display:inline-flex;align-items:center;gap:4px}
+/* Info icon: 24px circle, 40px to tap. */
+.pkg-info{position:relative;width:40px;height:40px;margin:-8px 0;padding:0;border:0;background:none;cursor:pointer;color:#0b4ea2;font:italic 700 16px/1 Georgia,serif}
+.pkg-info::before{content:"";position:absolute;inset:8px;border:2px solid currentColor;border-radius:50%}
+.pkg-info:hover,.pkg-info[aria-expanded="true"]{color:#f37321}
+.info-pop{position:absolute;z-index:50;box-sizing:border-box;max-width:min(300px,calc(100vw - 16px));padding:12px 14px;background:#fff;border:2px solid #0b4ea2;border-radius:10px;box-shadow:0 8px 24px rgba(10,30,70,.22);color:#17213a}
+.info-h{font-size:13px;font-weight:700;color:#56627a;margin-bottom:6px}
+.info-pop .pkg-alt+.info-h{margin-top:12px}
+.info-txt{font-size:15px;font-weight:600;line-height:1.35;white-space:pre-line;overflow-wrap:anywhere}
+.pkg-alt{display:inline-flex;gap:6px;flex-wrap:wrap}
 .pkg-alt .pa-run{padding:3px 9px}.pkg-alt .pa-run .pa-run-n{font-size:15px}
 </style>
 <script src="assets/pa-menu.js" defer></script>
@@ -261,7 +271,10 @@ function csvUrls(d){
 // Vac/Sick runs — live Google Sheet (Callowhill). A2 (online) = master switch.
 const SHEET_ID  = "1XY9tVEzQGxCO010RNkCFARXEt_5nqxUm_etTlh7cjZA";
 const SHEET_GID = "176321248";
-const SHEET_CSV = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq?tqx=out:csv&gid="+SHEET_GID;
+const SHEET_CSV = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/export?format=csv&gid="+SHEET_GID;
+// Fallback only: gviz blanks any cell that is not its column's main type, so a
+// column M cell like "301/104" would arrive empty.
+const SHEET_CSV_GVIZ = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq?tqx=out:csv&gid="+SHEET_GID;
 
 const ROUTE_COLORS = {
   "21-42":"#e63946","43":"#457b9d","52":"#2a9d8f","65":"#e9c46a",
@@ -309,7 +322,8 @@ let loadToken = 0, loadFailed = false;
 // Vac/Sick state
 let vacSick       = [];        // parsed packages from the sheet
 let vacSickOnline = false;     // A2 master switch
-let vacSickPick   = "";        // K2 -- which pick page these runs belong to
+let vacSickPick   = "";        // L2 -- which pick page these runs belong to
+let vacSickUntil  = "";        // B2 (PickDateBy) -- last day they show, "YYYY-MM-DD"
 let viewMode      = lsGet("vacSickViewMode") || "reliefs"; // "reliefs" | "add" | "vsonly"
 
 // pdfLinks[dayType][runno] = moblink URL
@@ -423,14 +437,61 @@ function parseHoldownerCSV(text){
 }
 
 // ── Vac/Sick sheet parser (position-based) ────────────────────
-// Cols: 0 online | 1 type | 2 Weekday(fills Mon-Fri) | 3-9 Mon..Sun | 10 pick
+// Cols: A online | B PickDateBy | C type | D Weekday(fills Mon-Fri) |
+//       E-K Mon..Sun | L pick | M alternate run(s) | N additional info
 // Layout is POSITIONAL on purpose: the sheet's Thu column was once headed
 // "The " (typo) and later "Thu", so header text is not a stable contract.
-// Col 1 is a TYPE label (V-1, V-2, Sick, IOD, W/O) and repeats across rows --
-// it is not a unique id, so cards are numbered sequentially and the label is
-// shown as the badge instead.
-const VS_COL_PICK = 10;   // K -- filename of the pick these runs belong to
-const VS_COL_ALT  = 11;   // L -- the Callowhill ALTERNATE run for this row
+// The one header read is B's: a sheet without the PickDateBy column (as it was
+// before Dec 27 2026) has everything after A one column to the left.
+// The type label (V-1, V-2, Sick, IOD, W/O) repeats across rows -- it is not a
+// unique id, so cards are numbered sequentially.
+
+// Whole-file CSV: quoted cells may hold commas, "" and line breaks (the
+// additional info is free text).
+function parseSheetRows(text){
+  const rows=[]; let row=[], c="", q=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){
+      if(ch!=='"') c+=ch;
+      else if(text[i+1]==='"'){ c+='"'; i++; }
+      else q=false;
+    }
+    else if(ch==='"') q=true;
+    else if(ch===','){ row.push(cleanStr(c)); c=""; }
+    else if(ch==='\n'){ row.push(cleanStr(c)); rows.push(row); row=[]; c=""; }
+    else c+=ch;
+  }
+  if(c||row.length){ row.push(cleanStr(c)); rows.push(row); }
+  return rows.filter(r=>r.some(x=>x));
+}
+
+// B2 as "YYYY-MM-DD". The sheet writes day/month/year (30/12/2026); month first
+// is taken only when the date can't be read the other way (12/30/2026).
+// Blank = "" (no last day). Unreadable = "0000": hidden, with a warning.
+function readPickDate(raw){
+  const v=String(raw||"").trim(); if(!v) return "";
+  let y,m,d, x;
+  if((x=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) [y,m,d]=[+x[1],+x[2],+x[3]];
+  else if((x=v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))){
+    [d,m,y]=[+x[1],+x[2],+x[3]];
+    if(m>12) [d,m]=[m,d];
+    if(y<100) y+=2000;
+  }
+  if(!y || m<1 || m>12 || d<1 || d>new Date(y,m,0).getDate()){
+    console.warn("PickDateBy B2 is "+JSON.stringify(raw)+" — not a day/month/year date. Vac/Sick runs hidden.");
+    return "0000";
+  }
+  return y+"-"+String(m).padStart(2,"0")+"-"+String(d).padStart(2,"0");
+}
+// Today in Philadelphia, "YYYY-MM-DD".
+function phillyToday(){
+  const p={}; new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"})
+    .formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
+  return p.year+"-"+p.month+"-"+p.day;
+}
+// They show through the pick date itself and are gone the next day, whatever A2 says.
+function pickDatePassed(){ return !!vacSickUntil && phillyToday()>vacSickUntil; }
 
 // A2 master switch. Keep identical to tools/ingest.py's VS_ON/VS_OFF — the app
 // and this picker read the same cell, and must never disagree about it.
@@ -449,36 +510,36 @@ function readVacSickSwitch(raw){
 }
 
 function parseVacSickCSV(text){
-  const lines=text.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split('\n').filter(l=>l.trim());
-  if(lines.length<2) return {online:false, pick:"", pkgs:[]};
-  let online=false, pick=""; const pkgs=[];
+  const rows=parseSheetRows(text);
+  if(rows.length<2) return {online:false, until:"", pick:"", pkgs:[]};
+  const o = /^pick\s*date/i.test(rows[0][1]||"") ? 1 : 0;   // PickDateBy column there?
+  const online = readVacSickSwitch(rows[1][0]);              // A2 master switch
+  const until  = o ? readPickDate(rows[1][1]) : "";          // B2 last day to show
+  const pick   = rows[1][10+o]||"";                          // L2 target pick page
+  const pkgs=[];
   const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-  for(let i=1;i<lines.length;i++){
-    const v=parseCSVRow(lines[i]).map(s=>cleanStr(s));
-    if(i===1){                                  // row 2 carries both switches
-      online = readVacSickSwitch(v[0]);         // A2 master switch
-      pick   = v[VS_COL_PICK]||"";              // K2 target pick page
-    }
-    const wk=v[2]||"";
-    const perDay=[v[3],v[4],v[5],v[6],v[7],v[8],v[9]];           // Mon..Sun overrides
+  for(const v of rows.slice(1)){
+    const wk=v[2+o]||"";
+    const perDay=DAYS.map((d,i)=>v[3+o+i]||"");              // Mon..Sun overrides
     // A row counts only if it actually carries a run. Keying off the type
     // label would drop rows whose label cell is blank.
     if(!wk && !perDay.some(x=>x)) continue;
     const days={Mon:"OFF",Tue:"OFF",Wed:"OFF",Thu:"OFF",Fri:"OFF",Sat:"OFF",Sun:"OFF"};
     if(wk){ days.Mon=days.Tue=days.Wed=days.Thu=days.Fri=wk; }   // weekday-only shortcut
     DAYS.forEach((d,idx)=>{ if(perDay[idx]) days[d]=perDay[idx]; });
-    // Card name = column B (V-1, W/O, Sick...). B repeats, so the card's
-    // internal key stays unique (vs1, vs2...).
-    pkgs.push({key:"vs"+(pkgs.length+1), reliefRun:v[1]||"", days, isVacSick:true,
-               altRun:v[VS_COL_ALT]||""});
+    // Card name = the type label (V-1, W/O, Sick...). It repeats, so the
+    // card's internal key stays unique (vs1, vs2...).
+    pkgs.push({key:"vs"+(pkgs.length+1), reliefRun:v[1+o]||"", days, isVacSick:true,
+               altRuns:(v[11+o]||"").split(/[\s,;\/&]+/).filter(Boolean),
+               info:o ? (v[13]||"") : ""});
   }
-  return {online, pick, pkgs};
+  return {online, until, pick, pkgs};
 }
 
 // Safe DOM id from a relief label (handles the space/slash in "Vac/Sick 1")
 function safeId(s){ return String(s).replace(/[^a-zA-Z0-9]+/g,"-"); }
 
-// Compare a K2 value against this page's filename. Tolerates a full URL, a
+// Compare an L2 value against this page's filename. Tolerates a full URL, a
 // missing/served-without .html extension, case, and query/hash.
 function normPage(s){
   return String(s||"").trim().toLowerCase()
@@ -502,14 +563,14 @@ async function fetchCSV(url){
 async function loadData(){
   const token=++loadToken, d=district, urls=csvUrls(d);
   // reset everything that belongs to the previous district
-  runsByDay={Weekday:{},Saturday:{},Sunday:{}}; holdowner=[]; vacSick=[]; vacSickOnline=false; vacSickPick="";
+  runsByDay={Weekday:{},Saturday:{},Sunday:{}}; holdowner=[]; vacSick=[]; vacSickOnline=false; vacSickPick=""; vacSickUntil="";
   pdfLinks={Weekday:{},Saturday:{},Sunday:{}}; excludedRoutes=new Set(); openRelief=null; loadFailed=false;
   applyDistrictUI();
   document.getElementById("listPanel").innerHTML='<div class="loading" id="loadingMsg"><div class="loading-spinner"></div>Loading '+dName()+' schedule data...</div>';
   const [wdText,satText,sunText,hoText,pdfText,vsText,altText] = await Promise.all([
     fetchCSV(urls.weekday), fetchCSV(urls.saturday),
     fetchCSV(urls.sunday),  fetchCSV(urls.holdowner),
-    fetchCSV(urls.pdfs),    DISTRICTS[d].vacSick ? fetchCSV(SHEET_CSV) : Promise.resolve(null),
+    fetchCSV(urls.pdfs),    DISTRICTS[d].vacSick ? fetchCSV(SHEET_CSV).then(t=>t||fetchCSV(SHEET_CSV_GVIZ)) : Promise.resolve(null),
     DISTRICTS[d].vacSick ? fetchCSV(ALT_PDFS)  : Promise.resolve(null),
   ]);
   if(token!==loadToken) return;   // user switched district meanwhile
@@ -519,7 +580,7 @@ async function loadData(){
   if(hoText)  holdowner=parseHoldownerCSV(hoText);
   if(pdfText) parsePdfsCSV(pdfText);
   altLinks={}; if(altText) parseAltPdfs(altText);
-  if(vsText){ const vs=parseVacSickCSV(vsText); vacSickOnline=vs.online; vacSickPick=vs.pick; vacSick=vs.pkgs; }
+  if(vsText){ const vs=parseVacSickCSV(vsText); vacSickOnline=vs.online; vacSickPick=vs.pick; vacSickUntil=vs.until; vacSick=vs.pkgs; }
   loadFailed = !hoText || holdowner.length===0;
 
   const rs=new Set();
@@ -583,19 +644,19 @@ document.getElementById("distNoticeClose").addEventListener("click",()=>{
   lsSet("reliefNoticeDismissed",newestNewTab()); applyDistrictUI();
 });
 
-// Show/hide the two buttons based on the A2 master switch AND the K2 pick
-// target; force reliefs-only when unavailable. The vac/sick runs belong to one
+// Show/hide the two buttons based on the A2 master switch, the B2 last
+// day AND the L2 pick target; force reliefs-only when unavailable. The vac/sick runs belong to one
 // pick's run data, so showing them on another pick's page would resolve run
-// numbers against the wrong schedule. A blank K2 targets nothing (fails closed).
+// numbers against the wrong schedule. A blank L2 targets nothing (fails closed).
 function applyVacSickUI(){
   const box=document.getElementById("vsButtons");
   const thisPage = normPage(location.pathname);
   const pageMatch = !!vacSickPick && normPage(vacSickPick)===thisPage;
   if(vacSickOnline && vacSick.length>0 && !pageMatch){
-    console.info("Vac/Sick runs are on, but K2 targets "+JSON.stringify(vacSickPick)+
+    console.info("Vac/Sick runs are on, but L2 targets "+JSON.stringify(vacSickPick)+
                  " and this page is "+JSON.stringify(thisPage)+" — hidden here.");
   }
-  const available = DISTRICTS[district].vacSick && vacSickOnline && pageMatch && vacSick.length>0;
+  const available = DISTRICTS[district].vacSick && vacSickOnline && !pickDatePassed() && pageMatch && vacSick.length>0;
   if(available){
     box.style.display="flex";
   }else{
@@ -722,8 +783,54 @@ function buildDetailHTML(pkg){
   }).join('');
 }
 
+// ── Info window (vac/sick cards) ──────────────────────────────
+// Column M (alternate runs) and N (additional info) of the card's sheet row.
+// Mouse: opens on hover. Touch / keyboard: tap or Enter opens and closes it.
+function altTags(p){
+  return p.altRuns&&p.altRuns.length ? '<span class="pkg-alt">'+p.altRuns.map(r=>PaTags.runTag(r,"Alternate",altLinks[r]||null)).join('')+'</span>' : '';
+}
+const infoPop=document.createElement("div");
+infoPop.className="info-pop"; infoPop.id="infoPop"; infoPop.hidden=true;
+document.body.appendChild(infoPop);
+let infoFor=null, infoTimer=0;
+function closeInfo(){
+  clearTimeout(infoTimer); infoPop.hidden=true;
+  if(infoFor) infoFor.setAttribute("aria-expanded","false");
+  infoFor=null;
+}
+function openInfo(btn){
+  clearTimeout(infoTimer);
+  if(infoFor===btn) return;
+  closeInfo();
+  const p=vacSick.find(x=>x.key===btn.dataset.info); if(!p) return;
+  infoPop.innerHTML=(p.altRuns.length?'<div class="info-h">Alternate run'+(p.altRuns.length>1?'s':'')+'</div>'+altTags(p):'')+
+    (p.info?'<div class="info-h">Additional info</div><div class="info-txt"></div>':'');
+  if(p.info) infoPop.querySelector(".info-txt").textContent=p.info;
+  infoFor=btn; btn.setAttribute("aria-expanded","true"); infoPop.hidden=false;
+  // Under the icon, kept inside the screen; above it when there is no room below.
+  const b=btn.getBoundingClientRect(), w=infoPop.offsetWidth, h=infoPop.offsetHeight, vw=document.documentElement.clientWidth;
+  const top=(b.bottom+6+h>innerHeight && b.top-6-h>0) ? b.top-6-h : b.bottom+6;
+  infoPop.style.left=(Math.max(8,Math.min(b.left-12,vw-w-8))+scrollX)+"px";
+  infoPop.style.top=(top+scrollY)+"px";
+}
+function wireInfo(btn){
+  btn.addEventListener("click",e=>{ e.stopPropagation(); if(infoFor===btn && !btn.dataset.hover) closeInfo(); else openInfo(btn); });
+  btn.addEventListener("pointerenter",e=>{ if(e.pointerType==="mouse"){ btn.dataset.hover="1"; openInfo(btn); } });
+  btn.addEventListener("pointerleave",e=>{ if(e.pointerType==="mouse"){ delete btn.dataset.hover; infoTimer=setTimeout(closeInfo,250); } });
+}
+// The mouse may move into the window (its run tags open the paddles).
+infoPop.addEventListener("pointerenter",()=>clearTimeout(infoTimer));
+infoPop.addEventListener("pointerleave",e=>{ if(e.pointerType==="mouse") infoTimer=setTimeout(closeInfo,250); });
+document.addEventListener("click",e=>{ if(infoFor && !infoPop.contains(e.target)) closeInfo(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeInfo(); });
+// A page left open past the pick date drops the vac/sick runs when looked at again.
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && vacSickOnline && pickDatePassed()){ vacSickOnline=false; applyVacSickUI(); render(); }
+});
+
 // ── Main render ───────────────────────────────────────────────
 function render(){
+  closeInfo();
   const sortBy = document.getElementById("sortBy").value;
   const minHrs = parseFloat(document.getElementById("minHrs").value)||40;
 
@@ -763,12 +870,13 @@ function render(){
     const key=p.key||p.reliefRun;
     const isOpen=openRelief===key;
     const sid=safeId(key);
-    // Column L: the Callowhill alternate run, opens its alternate paddle page.
-    const altBtn=p.altRun?'<span class="pkg-alt">'+PaTags.runTag(p.altRun,"Alternate",altLinks[p.altRun]||null)+'</span>':'';
+    // Column M: the Callowhill alternate run(s), each opens its alternate paddle page.
+    const altBtn=altTags(p);
+    const infoBtn=(altBtn||p.info)?'<button type="button" class="pkg-info" data-info="'+key+'" aria-label="Alternate run and additional info" aria-expanded="false">i</button>':'';
     return '<div class="pkg-wrap" id="wrap-'+sid+'">'+
       '<div class="pkg-card'+(isOpen?' open':'')+'" data-relief="'+key+'">'+
         '<div class="pkg-header">'+
-          '<span class="pkg-name">'+(p.isVacSick?p.reliefRun:'RR: '+p.reliefRun)+'</span>'+
+          '<span class="pkg-name">'+(p.isVacSick?p.reliefRun:'RR: '+p.reliefRun)+infoBtn+'</span>'+
           '<div class="pkg-right">'+
             '<span class="pkg-pay">'+p.totalPay.toFixed(1)+' hrs/wk</span>'+
             '<span class="pkg-chevron'+(isOpen?' open':'')+'">&#9660;</span>'+
@@ -784,6 +892,7 @@ function render(){
   }).join('');
 
   PaTags.resolveBlockTags(list);
+  list.querySelectorAll('.pkg-info').forEach(wireInfo);
   // The alternate run button opens its paddle, not the card.
   list.querySelectorAll('.pkg-alt').forEach(a=>a.addEventListener('click',e=>e.stopPropagation()));
   list.querySelectorAll('.pkg-card').forEach(card=>{
