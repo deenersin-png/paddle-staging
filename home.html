@@ -986,9 +986,11 @@ function leadTagsHtml(l) {
   const blk = l ? (window.PaTags ? PaTags.blockTag(l.route, l.blk) : '<span class="at-blk">' + esc(l.blk) + '</span>') : '';
   return bus + blk + '<span class="at-lead-tag">LEADER</span>';
 }
-function paintLead(l, none) {
+// unknown: the route isn't in SEPTA's public data (its trips come from the
+// paddle), so whether a bus is ahead can't be told - never "No bus ahead".
+function paintLead(l, none, unknown) {
   ctx.curLeadKey = myTripsKey(ctx.current);
-  ctx.curLeadHtml = none ? '<span class="at-lead-tag">LEADER</span><span class="prc-cur-none">No bus ahead</span>' : leadTagsHtml(l);
+  ctx.curLeadHtml = none ? '<span class="at-lead-tag">LEADER</span><span class="prc-cur-none">' + (unknown ? 'Leader not known on this route' : 'No bus ahead') + '</span>' : leadTagsHtml(l);
   const box = $('cur-lead');
   if (box) box.innerHTML = ctx.curLeadHtml;
 }
@@ -1307,10 +1309,12 @@ async function refreshLeader() {
     const table = await allBlockPaddles(c).catch(() => null);
     const pullIns = S.pullInMap(table), pullOuts = S.pullOutMap(table);
     const found = new Map();      // block -> { piece, all, nowMin, active, late:Set(tripId) }
+    const unknown = new Set();    // pieces on a route SEPTA's public data lacks
     for (const p of pieces) {
       const mine = (byBlock.get(p.block) || []).filter(t => p.startMin == null || (t.s >= p.startMin - 5 && t.s <= p.endMin + 5));
       if (!mine.length) continue;
       const { all, nowMin } = await S.leaderTrips(p, c.run.dayType, c.nowMin);
+      if (!all.length) { unknown.add(p); continue; }
       for (const t of mine) {
         // My trip back on the GTFS clock, where the candidates are.
         const ldr = C.leaderForTrip(all, p.block, { ...t, s: t.s - (t.dayShift || 0) }, pullIns);
@@ -1322,7 +1326,8 @@ async function refreshLeader() {
         else f.late.add(String(ldr.tripId));           // over by schedule: kept only if still on it
       }
     }
-    if (!found.size) { paintLead(null, true); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
+    const unk = unknown.has(pieces[0]);
+    if (!found.size) { paintLead(null, true, unk); show(lineHtml(unknown.size ? 'The leader isn’t known on ' + [...unknown].map(p => p.routeLabel).filter((x, i, a) => a.indexOf(x) === i).join(', ') + ': SEPTA’s public schedule doesn’t carry it.' : 'No bus is scheduled ahead of you for the rest of the run.')); return; }
 
     const busesFor = new Map(), namesFor = new Map();
     const routesKey = p => p.routes.join(',');
@@ -1343,7 +1348,7 @@ async function refreshLeader() {
       f.buses = buses; f.names = names; f.liveBus = liveBus || null;
       leaders.push({ f, model });
     }
-    if (!leaders.length) { paintLead(null, true); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
+    if (!leaders.length) { paintLead(null, true, unk); show(lineHtml('No bus is scheduled ahead of you for the rest of the run.')); return; }
     // The leader line under each of my trips still to come (or that its bus
     // is still out on, running late).
     const map = new Map();
@@ -1361,7 +1366,7 @@ async function refreshLeader() {
       }
     }
     if (token !== ctx.leaderToken || !$('my-trips')) return;
-    if (curLead) paintLead(curLead); else paintLead(null, true);
+    if (curLead) paintLead(curLead); else paintLead(null, true, unk);
     ctx.leaders = map;
     renderStopCards();
   } catch (_) { if (!navigator.onLine) show(); }   // a failed lookup keeps the lines from before
