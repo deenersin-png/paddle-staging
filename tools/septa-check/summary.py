@@ -33,6 +33,17 @@ except Exception as e:
     out['problems'].append('check did not finish: %s' % e)
 if out['problems']: out['status'] = 'failed'
 elif out['new']: out['status'] = 'new'
+if not out['problems']:
+    # Keep My Run's "doesn't match SEPTA's paddle" note (data/my-run-differs.json) in step.
+    try:
+        suf = '-' + season['manifest'][len('manifest-'):-len('.json')]
+        dp = os.path.join(REPO, 'data', 'my-run-differs.json')
+        d = json.load(open(dp)) if os.path.exists(dp) else {'note': "Runs whose My Run trips differ from SEPTA's paddle PDF. Key: <depot folder in data/>|<weekday, saturday or sunday>|<run>. home.html shows these runs a stronger note."}
+        d['checked'] = out['date']
+        d['runs'] = sorted('%s%s|%s|%s' % (a, suf, b, c) for a, b, c, msg in mb if msg)
+        json.dump(d, open(dp, 'w'), indent=2); open(dp, 'a').write('\n')
+    except Exception as e:
+        print('my-run-differs not updated:', e)
 os.makedirs(os.path.join(REPO, 'checks'), exist_ok=True)
 json.dump(out, open(os.path.join(REPO, 'checks', 'septa-check.json'), 'w'), indent=1)
 L = ['# Weekly check against SEPTA\'s paddles: %s' % out['date'], '', 'Status: **%s**' % out['status']]
