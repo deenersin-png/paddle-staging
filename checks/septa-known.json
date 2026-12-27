@@ -1,0 +1,42 @@
+{
+ "note": "Differences already known (Dec 27). The weekly check only reports runs not listed here. Take a run off once it is fixed.",
+ "paddle": [
+  "callowhillb saturday run 415",
+  "callowhillb weekday run 659",
+  "comly saturday run 502",
+  "comly weekday run 405",
+  "elmwood weekday run 309",
+  "frankfordb sunday run 954",
+  "frankfordb weekday run 262",
+  "frontier saturday run 251",
+  "frontier saturday run 77",
+  "midvale saturday run 203",
+  "midvale saturday run 63",
+  "midvale sunday run 203",
+  "midvale weekday run 106",
+  "midvale weekday run 310",
+  "midvale weekday run 655",
+  "southern weekday run 804",
+  "southern weekday run 807",
+  "victory saturday run 534",
+  "victory sunday run 179",
+  "victory sunday run 204",
+  "victory sunday run 30",
+  "victory weekday run 256",
+  "victory weekday run 3",
+  "victory weekday run 506",
+  "victory weekday run 77"
+ ],
+ "myrun": [
+  "callowhill-rail sunday run 858",
+  "callowhill-rail sunday run 859",
+  "callowhill-rail sunday run 860",
+  "callowhill-rail weekday run 851",
+  "callowhill-rail weekday run 852",
+  "callowhillb weekday run 561",
+  "frontier saturday run 278",
+  "frontier weekday run 181",
+  "frontier weekday run 277",
+  "frontier weekday run 278"
+ ]
+}

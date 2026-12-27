@@ -1,0 +1,56 @@
+# Weekly check: the LIVE app (deenersin-png/septa-scheduler, served at
+# paddleapp.github.io) against SEPTA's own paddle PDFs - the printed paddle and
+# My Run's trips, every run of the current pick (the new pick in its first
+# week). Plain scripts, no Claude: tools/septa-check/run.sh. The result is
+# committed to checks/septa-check.json and .md (status ok / new / failed);
+# a Claude check reads it and posts one line in the project chat.
+
+name: SEPTA check
+
+on:
+  schedule:
+    - cron: '0 10 * * 1'        # Mondays 10:00 UTC (5 AM Philadelphia in winter)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: septa-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The live app
+        uses: actions/checkout@v4
+        with:
+          repository: deenersin-png/septa-scheduler
+          path: live
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Browser and pdftotext
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+          cd tools/septa-check && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium
+
+      - name: Compare
+        run: |
+          rm -rf live/.github
+          tools/septa-check/run.sh live . || echo "run.sh failed"
+          test -f checks/septa-check.json || echo '{"status":"failed","problems":["the check did not write a result"]}' > checks/septa-check.json
+
+      - name: Save the result
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add checks/septa-check.json checks/septa-check.md 2>/dev/null || git add checks/septa-check.json
+          git commit -m "checks: weekly SEPTA paddle check" || echo "No change."
+          git pull --rebase --autostash && git push
