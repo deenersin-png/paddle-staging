@@ -235,7 +235,7 @@ const BASE   = "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH + "/da
 // Districts on this page = data/relief.json: every current-pick district with
 // a holdowner.csv, written by tools/relief-tabs.py whenever a holdowner.csv is
 // uploaded. Same CSV names / parsing for each; only the folder changes.
-// Callowhill still reads raw GitHub main; Vac/Sick runs are Callowhill-only.
+// Callowhill still reads raw GitHub main; Vac/Sick runs show for the districts in VS_SHEETS.
 const RELIEF_LIST = "data/relief.json";
 const FALLBACK_TABS = [
   {key:"callowhill", name:"Callowhill", folder:"callowhillb-fall-2026", added:"2026-08-14"},
@@ -249,7 +249,7 @@ function setDistricts(tabs){
     if(!t || !t.key || !t.folder || DISTRICTS[t.key]) return;
     const callowhill = t.key==="callowhill";
     DISTRICTS[t.key] = {name:t.name||t.key, base: callowhill ? BASE : "data/"+t.folder+"/",
-                        vacSick:callowhill, added:t.added||""};
+                        vacSick:VS_SHEETS[t.key]||null, added:t.added||""};
     TAB_ORDER.push(t.key);
   });
 }
@@ -268,13 +268,20 @@ function csvUrls(d){
           holdowner:b+"holdowner.csv", pdfs:b+"pdfs.csv"};
 }
 
-// Vac/Sick runs — live Google Sheet (Callowhill). A2 (online) = master switch.
-const SHEET_ID  = "1XY9tVEzQGxCO010RNkCFARXEt_5nqxUm_etTlh7cjZA";
-const SHEET_GID = "176321248";
-const SHEET_CSV = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/export?format=csv&gid="+SHEET_GID;
+// Vac/Sick runs — one live Google Sheet tab per district, all with the same
+// columns. A2 (online) = master switch, B2 = last day, each for its own sheet.
+// alt = the district's alternate paddle links (column M), if it has any.
+const VS_SHEETS = {
+  "callowhill":      {id:"1XY9tVEzQGxCO010RNkCFARXEt_5nqxUm_etTlh7cjZA", gid:"176321248",
+                      alt:"data/callowhillb-alt-fall-2026/pdfs.csv"},
+  "callowhill-rail": {id:"1OW0PVeOVsItiD5WjP1K1D4iThbHln-DXUGWTKe03vK8", gid:"0", alt:""},
+};
 // Fallback only: gviz blanks any cell that is not its column's main type, so a
 // column M cell like "301/104" would arrive empty.
-const SHEET_CSV_GVIZ = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq?tqx=out:csv&gid="+SHEET_GID;
+async function fetchVacSick(s){
+  const u="https://docs.google.com/spreadsheets/d/"+s.id;
+  return await fetchCSV(u+"/export?format=csv&gid="+s.gid) || await fetchCSV(u+"/gviz/tq?tqx=out:csv&gid="+s.gid);
+}
 
 const ROUTE_COLORS = {
   "21-42":"#e63946","43":"#457b9d","52":"#2a9d8f","65":"#e9c46a",
@@ -329,8 +336,7 @@ let viewMode      = lsGet("vacSickViewMode") || "reliefs"; // "reliefs" | "add" 
 // pdfLinks[dayType][runno] = moblink URL
 // e.g. pdfLinks["Weekday"]["51"] = "https://...#page=1"
 let pdfLinks = {Weekday:{}, Saturday:{}, Sunday:{}};
-// Callowhill alternate paddle pages: altLinks[runno] = moblink
-const ALT_PDFS = "data/callowhillb-alt-fall-2026/pdfs.csv";
+// Alternate paddle pages (VS_SHEETS alt): altLinks[runno] = moblink
 let altLinks = {};
 function parseAltPdfs(text){
   const lines=text.split(/\r?\n|\r/).filter(l=>l.trim());
@@ -570,8 +576,8 @@ async function loadData(){
   const [wdText,satText,sunText,hoText,pdfText,vsText,altText] = await Promise.all([
     fetchCSV(urls.weekday), fetchCSV(urls.saturday),
     fetchCSV(urls.sunday),  fetchCSV(urls.holdowner),
-    fetchCSV(urls.pdfs),    DISTRICTS[d].vacSick ? fetchCSV(SHEET_CSV).then(t=>t||fetchCSV(SHEET_CSV_GVIZ)) : Promise.resolve(null),
-    DISTRICTS[d].vacSick ? fetchCSV(ALT_PDFS)  : Promise.resolve(null),
+    fetchCSV(urls.pdfs),    DISTRICTS[d].vacSick ? fetchVacSick(DISTRICTS[d].vacSick) : Promise.resolve(null),
+    DISTRICTS[d].vacSick?.alt ? fetchCSV(DISTRICTS[d].vacSick.alt) : Promise.resolve(null),
   ]);
   if(token!==loadToken) return;   // user switched district meanwhile
   if(wdText){  parseScheduleCSV(wdText).forEach(r=>{runsByDay.Weekday[r.runno]=r;}); }
