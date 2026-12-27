@@ -793,6 +793,7 @@ function buildDetailHTML(pkg){
 
 // ── Info window (vac/sick cards) ──────────────────────────────
 // Column M (alternate runs) and N (additional info) of the card's sheet row.
+// The icon is on a card only when N has text; M is always on the card itself.
 // Mouse: opens on hover. Touch / keyboard: tap or Enter opens and closes it.
 function altTags(p){
   return p.altRuns&&p.altRuns.length ? '<span class="pkg-alt">'+p.altRuns.map(r=>PaTags.runTag(r,"Alternate",altLinks[r]||null)).join('')+'</span>' : '';
@@ -880,7 +881,7 @@ function render(){
     const sid=safeId(key);
     // Column M: the Callowhill alternate run(s), each opens its alternate paddle page.
     const altBtn=altTags(p);
-    const infoBtn=(altBtn||p.info)?'<button type="button" class="pkg-info" data-info="'+key+'" aria-label="Alternate run and additional info" aria-expanded="false">i</button>':'';
+    const infoBtn=p.info?'<button type="button" class="pkg-info" data-info="'+key+'" aria-label="Additional info" aria-expanded="false">i</button>':'';
     return '<div class="pkg-wrap" id="wrap-'+sid+'">'+
       '<div class="pkg-card'+(isOpen?' open':'')+'" data-relief="'+key+'">'+
         '<div class="pkg-header">'+
