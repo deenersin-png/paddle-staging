@@ -183,6 +183,9 @@ h2.k{margin-bottom:10px}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
 .prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
 .prc-cur-note[hidden]{display:none}
+/* "May differ from your paddle" under the scorecard; amber for a run known to differ. */
+.differ-note{font-family:var(--sans);font-size:12px;line-height:1.45;color:var(--mid);margin:8px 2px 20px}
+.differ-note.known{color:#4a3000;border:1px solid #e6b450;border-left:4px solid #d98200;background:#fff4dc;border-radius:4px;padding:8px 10px;margin:8px 0 22px}
 .at-bus.stale{opacity:.75}
 </style>
 <style>
@@ -1101,6 +1104,10 @@ function renderToday() {
   }
   if (r.runNo && run && !run.synthetic) attachPrintLink(cardEl, r, c.date, run.dayType);
   body.appendChild(RC.stack(top, cardEl, dayType));
+  if (run && !run.synthetic) {
+    body.appendChild(el('div', 'differ-note')).id = 'differ-note';
+    paintDiffer();
+  }
   // The day's additional short run, named under the regular run's card. The
   // countdown and alerts above follow the regular run only.
   if (r.shortRun) {
@@ -1142,6 +1149,27 @@ function renderToday() {
   PaTripStops.keepScroll(body)();
   if (Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, keepY);
   tick();
+}
+
+// Runs whose My Run trips are known to differ from SEPTA's paddle:
+// "<depot folder>|<day type>|<run>" in data/my-run-differs.json. The folder
+// names the pick, so an old pick's list never marks a new pick's run.
+let differRuns = new Set();
+fetch('data/my-run-differs.json').then(r => (r.ok ? r.json() : null)).then(j => {
+  differRuns = new Set((j && j.runs) || []);
+  paintDiffer();
+}).catch(() => {});   // without the list every run keeps the general line
+
+// The countdown and the departure alerts count the same trips as the cards,
+// so the note names all three.
+function paintDiffer() {
+  const n = $('differ-note'), c = ctx.current;
+  if (!n || !c || !c.run) return;
+  const known = differRuns.has([c.run.slug, String(c.run.dayType).toLowerCase(), c.r.runNo].join('|'));
+  n.classList.toggle('known', known);
+  n.textContent = known
+    ? 'Some trips on this run don’t match SEPTA’s paddle, so the countdown and alerts can be wrong. Go by your official paddle.'
+    : 'Trips, countdown and alerts may differ from your SEPTA paddle. Always go by the official paddle and dispatcher.';
 }
 
 // The countdown header's one line: where the operator stands, and what the
