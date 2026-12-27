@@ -108,6 +108,7 @@
   table.cg th{font-size:8px;line-height:1.1;font-weight:500;letter-spacing:0;text-transform:none;color:#333;text-align:center;vertical-align:bottom;padding:2px 3px;border-bottom:1px solid var(--ink)}
   table.cg td{padding:1px 3px;border-bottom:1px solid #ddd;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:400;font-size:11.5px}
   table.cg th b{font-weight:800;color:var(--ink)}
+  table.cg td.t .mk{font-size:8px;margin-left:1px}
   table.cg td.t{text-align:right}
   table.cg td.b{padding-right:1px}
   table.cg .ly{font-weight:400;font-size:9px;color:var(--accent)}
@@ -161,6 +162,7 @@
     .septa-page{break-after:page}
     .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
     body.no-ours #sheet{display:none} body.no-ours .septa-page{break-after:auto}
+    body.hide-ours .septa-page{break-after:auto}
     body.no-septa #septa{display:none}
     thead{display:table-header-group}
   }
@@ -178,6 +180,7 @@
 <!-- SEPTA's own paddle first (the run's first page), then ours (deen, Dec 25). -->
 <div class="sheet septa-page" id="septa" hidden></div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
+<style>body.hide-ours #sheet, body.hide-ours #pick2{display:none!important}</style>
 
 <script src="assets/pa-trip-num.js"></script>
 <script type="module">
@@ -324,6 +327,10 @@ function followerForTrip(all, block, trip, pullIns) {
   return sameStop || best;
 }
 
+// From the check of every run against SEPTA's PDFs (Dec 27, 3,660 of 3,686
+// match). Take a run off once its paddle matches.
+const NOT_VERIFIED = new Set(["callowhillb|saturday|415", "callowhillb|weekday|659", "comly|saturday|502", "comly|weekday|405", "elmwood|weekday|309", "frankfordb|sunday|954", "frankfordb|weekday|262", "frontier|saturday|251", "frontier|saturday|77", "midvale|saturday|203", "midvale|saturday|63", "midvale|sunday|203", "midvale|weekday|106", "midvale|weekday|310", "midvale|weekday|655", "southern|weekday|804", "southern|weekday|807", "victory|saturday|534", "victory|sunday|179", "victory|sunday|204", "victory|sunday|30", "victory|weekday|256", "victory|weekday|3", "victory|weekday|506", "victory|weekday|77"]);
+
 async function main() {
   const depotKey = q.get('depot'), runNo = (q.get('run') || '').trim();
   if (!depotKey || !runNo) return showForm();
@@ -340,6 +347,9 @@ async function main() {
     }
   }
   const dayType = wantDay || S.dayTypeFor(iso, overrides);
+  // Runs whose paddle didn't match SEPTA's own in the last full check (deen,
+  // Dec 27): only SEPTA's page shows and prints for them.
+  if (NOT_VERIFIED.has(depotKey + '|' + dayType + '|' + runNo)) { window.HIDE_OURS = true; document.body.classList.add('hide-ours'); }
   const { season, slug, district } = await S.slugFor(depotKey, iso);
   if (!slug) return showForm('No paddle for that depot on ' + S.fmtDate(iso) + '.');
   const run = await S.getRun(slug, dayType, runNo, iso);
@@ -381,16 +391,76 @@ async function main() {
       // are Leaves / Arrives).
       const mid = tps.length > 2 ? tps.slice(1, -1) : [];
       rows.push({ ord: ordinal(n) + ' ' + ds, first: shortStop(t.first), last: shortStop(t.last), route: t.route,
-        s: clk(t.s), e: clk(t.e), lay, mid, ldr: at(ldr), fol: at(fol), dirId: t.dir, ds, tps });
+        s: clk(t.s), e: clk(t.e), sMin: t.s, lay, mid, ldr: at(ldr), fol: at(fol), dirId: t.dir, ds, tps });
     }
     pieces.push({ p, rows });
   }
+  // SEPTA's own trips and stop columns (data/paddle-pdfs/*-trips.json, read
+  // from SEPTA's PDF by tools/paddle-trips.py), so the paddle matches the
+  // official one; the public schedule still gives leader and follower.
+  // ?cols=gtfs keeps the public schedule's main stops instead.
+  if (q.get('cols') !== 'gtfs') {
+    const sep = await septaTrips(slug, dayType, run).catch(e => { console.warn(e); return null; });
+    if (sep) for (const pc of pieces) {
+      const rs = sep(pc.p);
+      if (!rs || !rs.length) continue;
+      for (const r of rs) {
+        const g = pc.rows.find(x => Math.abs(x.sMin - r.sMin) <= 3 && !x.used) || null;
+        if (g) g.used = true;
+        r.ldr = g ? g.ldr : null; r.fol = g ? g.fol : null;
+        r.route = g ? g.route : (S.routesOfLabel(pc.p.routeLabel)[0] || pc.p.routeLabel);
+      }
+      rs.forEach((r, i) => { const nx = rs[i + 1]; r.lay = nx && nx.sMin - r.eMin > 0 ? nx.sMin - r.eMin : null; });
+      pc.rows = rs; pc.septa = true;
+    }
+  }
   model = { run, iso, dayType, season, district, depotKey, tripCount, nPieces: run.pieces.length, pieces };
+  // Runs with many route changes (3 or more CG) get the tight layout, one grid
+  // per bus (deen, Dec 26); ?layout= still picks one.
+  if (!q.get('layout') && run.pieces.filter(x => String(x.startType).toUpperCase() === 'CG').length >= 3) opts.layout = 'tight';
   showSepta(slug, dayType, run.runNo);
   render();
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
+}
+
+// SEPTA's trips for this run: a function piece -> rows, or null when there
+// is no copy. Times on SEPTA's paddle are on a 12-hour clock; they are put on
+// the run's day along each grid, from the first piece on that block.
+const titleWord = w => /^\d/.test(w) ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase();
+const sepName = n => String(n || '').split(/\s+/).filter(Boolean).map(w => /[a-z]/.test(w) ? w : titleWord(w)).join(' ');
+async function septaTrips(slug, dayType, run) {
+  const link = await S.paddleLinkFor(slug, dayType, run.runNo).catch(() => '');
+  const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
+  if (!m) return null;
+  const r = await fetch('data/paddle-pdfs/' + m[1] + '-trips.json');
+  if (!r.ok) return null;
+  const vers = (await r.json())[m[2]];
+  if (!vers || !vers.length) return null;
+  // The version whose piece table is this run's (a run can be printed twice).
+  const want = run.pieces.map(p => ((p.startMin % 720) + 720) % 720);
+  const ver = vers.find(v => v.pieces.length === want.length && v.pieces.every((x, i) => x[2] === want[i])) || vers[0];
+  const firstOn = b => Math.min(...run.pieces.filter(p => String(p.block) === String(b) && p.startMin != null).map(p => p.startMin));
+  const all = [];
+  ver.secs.forEach((sec, si) => {
+    const base = firstOn(sec.b);
+    if (!isFinite(base)) return;
+    let prev = base - 90;
+    const up = v => { let u = v; while (u < prev) u += 720; return u; };
+    for (const row of sec.rows) {
+      const seq = row.d ? [...row.t].reverse() : row.t;       // in time order
+      const tps = [];
+      for (const [c, v, mk] of seq) { const u = up(v); prev = u; tps.push({ c, min: u, mk, name: sepName(sec.cols[c]) }); }
+      if (!tps.length) continue;
+      all.push({ si, sec, b: String(sec.b), other: !!row.o, dirId: row.d, tps, sMin: tps[0].min, eMin: tps[tps.length - 1].min });
+    }
+  });
+  return p => all.filter(x => x.b === String(p.block) && !x.other && x.sMin >= p.startMin - 5 && x.sMin < p.endMin).map(x => ({
+    sep: true, si: x.si, cols: x.sec.cols.map(sepName), dirId: x.dirId, tps: x.tps,
+    first: x.tps[0].name, last: x.tps[x.tps.length - 1].name, s: clk(x.sMin), e: clk(x.eMin), sMin: x.sMin, eMin: x.eMin,
+    mid: x.tps.slice(1, -1), ord: x.dirId ? '←' : '→', ds: x.dirId ? '←' : '→'
+  }));
 }
 
 // SEPTA's own paddle, first page of this run: cut from our copy of SEPTA's
@@ -400,7 +470,15 @@ async function showSepta(slug, dayType, runNo) {
   const box = $('septa');
   const link = await S.paddleLinkFor(slug, dayType, runNo).catch(() => '');
   const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
-  if (!m) return;
+  if (!m) {
+    if (window.HIDE_OURS) {
+      box.hidden = false;
+      box.innerHTML = link
+        ? '<div class="msg"><a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s paddle (PDF)</a></div>'
+        : '<div class="msg">SEPTA’s paddle for this run isn’t available here.</div>';
+    }
+    return;
+  }
   box.hidden = false;
   box.innerHTML = '<div class="msg">Loading SEPTA’s paddle…</div>';
   try {
@@ -438,6 +516,7 @@ async function showSepta(slug, dayType, runNo) {
   }
 }
 const syncPick = () => {
+  if (window.HIDE_OURS) $('pOurs').checked = false;
   document.body.classList.toggle('no-ours', !$('pOurs').checked);
   document.body.classList.toggle('no-septa', !$('pSepta').checked || $('septa').hidden);
   $('print').disabled = !$('pOurs').checked && !$('pSepta').checked;
@@ -583,6 +662,38 @@ function packLines(toks) {
   return (best ? best.lines : [g.flat()]).map(l => l.map(k => k.bd ? '<b>' + esc(k.t) + '</b>' : esc(k.t)).join(' '));
 }
 
+// One grid as SEPTA prints it: its stop columns (those the rows use), the
+// times under them, the arrow on the side the trip leaves from, the layover
+// where it arrives, then leader and follower (block only when it changes).
+function sepGrid(rows, { rn = false } = {}) {
+  const sh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
+  const tm = min => sh(clk(min));
+  const used = [...new Set(rows.flatMap(r => r.tps.map(x => x.c)))].sort((a, b) => a - b);
+  const names = rows[0].cols;
+  const lines = c => packLines(String(names[c] || '').split(/\s+/).filter(Boolean).map(t => ({ t, bd: false })));
+  const head = `<tr>${rn ? '<th></th>' : ''}<th></th>${used.map(c => `<th><span class="v">${lines(c).join('<br>')}</span></th>`).join('')}<th></th>${opts.ldr ? '<th class="lf" colspan="2">Leader</th>' : ''}${opts.fol ? '<th class="lf" colspan="2">Follower</th>' : ''}</tr>`;
+  let prevL = null, prevF = null, prevPi = null;
+  const body = rows.map(r => {
+    const at = new Map(r.tps.map(x => [x.c, x]));
+    const cells = used.map(c => { const x = at.get(c); return `<td class="t">${x ? esc(tm(x.min)) + (x.mk === 'L' ? '<span class="mk">L</span>' : '') : ''}</td>`; }).join('');
+    const lb = (x, prev) => x
+      ? `<td class="x b">${x.block !== prev ? esc(x.block) : ''}</td><td class="x t">${esc(sh(x.time))}</td>`
+      : '<td class="x b">—</td><td></td>';
+    const L = prevL, F = prevF;
+    prevL = r.ldr ? r.ldr.block : null; prevF = r.fol ? r.fol.block : null;
+    const np = prevPi != null && r.pi != null && r.pi !== prevPi; prevPi = r.pi;
+    const ly = opts.lay && r.lay != null ? `<span class="ly">${r.lay}m</span>` : '';
+    const fwd = !r.dirId;
+    return `<tr${np ? ' class="np"' : ''}>${rn ? `<td class="rn">${esc(r.route)}</td>` : ''}<td class="ar">${fwd ? '→' : ly}</td>${cells}<td class="ar">${fwd ? ly : '←'}</td>${opts.ldr ? lb(r.ldr, L) : ''}${opts.fol ? lb(r.fol, F) : ''}</tr>`;
+  }).join('');
+  return `<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+// Rows of SEPTA's grids, one table per grid in the order SEPTA prints them.
+function sepGrids(rows, o) {
+  const ids = [...new Set(rows.map(r => r.si))];
+  return ids.map(si => sepGrid(rows.filter(r => r.si === si), o)).join('');
+}
+
 // Compact headings call a route change by its paddle code, CG (deen).
 const cpType = c => String(c || '').toUpperCase() === 'CG' ? 'CG' : typeText(c);
 function renderCompact() {
@@ -590,7 +701,11 @@ function renderCompact() {
   const sh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
   const tm = min => sh(clk(min));
   const blocks = [];
-  for (const { p, rows } of pieces) {
+  for (const { p, rows, septa } of pieces) {
+    if (septa) {
+      blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
+      continue;
+    }
     // One grid per route of the piece (a 21-42 piece can drive both).
     const routes = [...new Set(rows.map(r => r.route))];
     const grids = routes.map(route => {
@@ -656,6 +771,20 @@ function renderTight() {
   }
   const blocks = groups.map(g => {
     const rows = g.flatMap(pc => pc.rows.map(r => ({ ...r, pi: pc.p.index })));
+    if (g.every(pc => pc.septa)) {
+      const ps = g.map(pc => pc.p), last = ps[ps.length - 1];
+      const shh = t => t ? String(t).replace(/ ([AP])M$/, (m, a) => a.toLowerCase()) : '';
+      const seq = ps.map((p, i) => {
+        const nx = ps[i + 1];
+        const end = nx && (String(p.endType).toUpperCase() !== String(nx.startType).toUpperCase() || cleanTime(p.endClock) !== cleanTime(nx.startClock))
+          ? ` → ${esc(cpType(p.endType))} ${esc(shh(cleanTime(p.endClock)))}` : '';
+        return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(shh(cleanTime(p.startClock)))}${end}`;
+      }).join(' · ');
+      const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+      const multi = new Set(rows.map(r => r.route)).size > 1;
+      return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(shh(cleanTime(last.endClock)))}</span></div>` +
+        (rows.length ? sepGrids(rows, { rn: multi }) : '') + '</div>';
+    }
     // Each route's columns (both directions merged); routes then share one
     // grid while it stays narrow enough for the page (at most MAXC stop
     // columns), else they start another grid in the same frame.

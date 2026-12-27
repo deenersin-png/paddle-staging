@@ -14,6 +14,7 @@ on:
       - 'data/*/pdfs.csv'
       - 'data/manifest-*.json'
       - 'tools/paddle-pdfs.py'
+      - 'tools/paddle-trips.py'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,9 @@ jobs:
 
       - name: Copy the PDFs
         run: python3 -I tools/paddle-pdfs.py .
+
+      - name: Read each run's trips out of the PDFs (print-paddle.html)
+        run: python3 -I tools/paddle-trips.py .
 
       - name: Commit if changed
         run: |
