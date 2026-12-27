@@ -465,21 +465,25 @@ async function septaRows(src) {
     // The version whose piece table is this run's (a run can be printed twice).
     const want = src.starts.map(x => ((x % 720) + 720) % 720);
     const ver = vers.find(v => v.pieces.length === want.length && v.pieces.every((x, i) => x[2] === want[i])) || vers[0];
-    const out = [];
+    const out = [], last = new Map();
     for (const sec of ver.secs) {
       // SEPTA prints a 12-hour clock: unwrap along the grid from 90 minutes
-      // before the run's first piece on that block.
+      // before the run's first piece on that block, and never earlier than the
+      // block's previous grid (an afternoon grid's 3:45 is 3:45 PM; a grid
+      // printed again after a break starts with the same trip).
       const firsts = src.blocks.map((b, i) => b === String(sec.b) ? src.starts[i] : null).filter(x => x != null);
       if (!firsts.length) continue;
-      let prev = Math.min(...firsts) - 90;
+      let prev = Math.max(Math.min(...firsts) - 90, last.has(String(sec.b)) ? last.get(String(sec.b)) - 30 : -Infinity), first = null;
       for (const row of sec.rows) {
         const seq = row.d ? [...row.t].reverse() : row.t;     // in time order
         const tm = [];
         for (const [c, v] of seq) { let u = v; while (u < prev) u += 720; prev = u; tm.push({ c, u }); }
+        if (first == null && tm.length) first = tm[0].u;
         if (!tm.length || row.o) continue;
         out.push({ block: String(sec.b), d: row.d, s: tm[0].u, e: tm[tm.length - 1].u,
           first: titleCase(sec.cols[tm[0].c]), last: titleCase(sec.cols[tm[tm.length - 1].c]) });
       }
+      if (first != null) last.set(String(sec.b), first);
     }
     return out;
   })().catch(() => []);
@@ -786,8 +790,13 @@ export async function pieceTrips(piece, dayType) {
     const dirOf = new Map();                  // SEPTA's >> / << -> the schedule's direction
     for (const r of rows) { const t = near(r); if (t && !dirOf.has(r.d)) dirOf.set(r.d, t); }
     const label = routesOfLabel(piece.routeLabel);
+    // Same direction within 10 minutes: the public schedule's version of the
+    // trip (a newer timetable, e.g. the T1 night trains turning at 40th St),
+    // not a second trip - don't show both.
+    const sameDir = r => { const t = dirOf.get(r.d); if (t) return String(t.dir); const o = dirOf.get(1 - r.d); return o ? String(1 - Number(o.dir)) : null; };
+    const closeBy = r => { const dir = sameDir(r); return dir != null && out.some(t => !t.septa && String(t.dir) === dir && Math.abs(t.s - r.s) <= 10); };
     for (const r of rows) {
-      if (near(r)) continue;
+      if (near(r) || closeBy(r)) continue;
       const like = dirOf.get(r.d) || out.find(t => !t.septa);
       out.push({ tripId: 'septa:' + r.block + ':' + r.s, block: r.block, route: like ? like.route : (label[0] || piece.routeLabel),
         dir: dirOf.has(r.d) ? dirOf.get(r.d).dir : dirOf.has(1 - r.d) ? 1 - Number(dirOf.get(1 - r.d).dir) : r.d, headsign: '', s: r.s, e: r.e, first: r.first, last: r.last, septa: true });
