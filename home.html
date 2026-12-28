@@ -179,7 +179,7 @@ h2.k{margin-bottom:10px}
 .prc-cur b{color:var(--bright);font-weight:700;font-size:13px}
 #cur-lead{display:flex;align-items:center;gap:6px}
 #cur-lead .prc-cur-none{font-family:var(--sans);font-size:12px;color:var(--dim)}
-@media (max-width:380px){#cur-lead{gap:4px}#cur-lead > span{padding-left:4px;padding-right:4px}#cur-lead .at-lead-tag{letter-spacing:0;font-size:10px}#cur-lead .bus-ico,#cur-lead .cur-w{display:none}}
+@media (max-width:380px){#cur-lead{gap:4px}#cur-lead > span{padding-left:4px;padding-right:4px}#cur-lead .at-lead-tag{letter-spacing:0;font-size:10px}#cur-lead .bus-ico{display:none}}
 .prc-cur-k{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .prc-cur-sep{margin:0 6px;color:var(--dim)}
 .prc-cur-note{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin:2px 0 0;line-height:1.3}
@@ -910,7 +910,7 @@ function currentPiece(c) {
 // On a layover SEPTA's feed usually drops the bus ("not tracking"), and a
 // lost signal drops everything. The bus seen on this run is therefore kept
 // on the phone (per run day, run and block) and stays on screen, with a note
-// that it is the last bus seen, not live. "Bus# pending" only when no bus was
+// that it is the last bus seen, not live. "Bus #: n/a" only when no bus was
 // ever seen on this run (deen, Dec 20).
 const LS_RUN_BUS = 'pa_run_bus';
 function runBusKey(c, p) { return c && p ? [c.date, c.r && c.r.runNo, p.block].join('|') : ''; }
@@ -974,10 +974,6 @@ async function curBus(p) {
   if (kept && same()) paintBus(kept.vid, false);
 }
 
-// The line under the countdown: only the bus, as the trip sheet cards show it
-// ("Bus# pending" until it is known); no route / block (deen, Dec 19). A bus
-// seen earlier on this run shows straight away, marked as not live until the
-// feed confirms it.
 const BUS_TAG_ICO = '<img class="bus-ico" src="assets/icon-192.png" alt="" width="14" height="14">';
 // The line under the countdown shows the LEADER of the trip under way, or of
 // the next one between trips: LEADER, route/block, bus number (deen). Same
@@ -988,7 +984,7 @@ function curLabel(p) {
   return lab;
 }
 function leadTagsHtml(l) {
-  const bus = l && l.vid ? '<span class="at-bus">' + BUS_TAG_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_TAG_ICO + ' <span class="cur-w">Bus#</span> pending</span>';
+  const bus = l && l.vid ? '<span class="at-bus">' + BUS_TAG_ICO + ' ' + esc(l.vid) + '</span>' : '<span class="at-bus unknown">' + BUS_TAG_ICO + ' Bus #: n/a</span>';
   const blk = l ? (window.PaTags ? PaTags.blockTag(l.route, l.block) : '<span class="at-blk">' + esc(l.block) + '</span>') : '';
   return '<span class="at-lead-tag">LEADER</span>' + blk + bus;
 }
@@ -1064,11 +1060,11 @@ function renderToday() {
   // The trip in progress keeps its own line (departure, pull-out, arrival)
   // until it has finished; the countdown above already counts to the next one.
   if (c.mode === 'live' && c.st && c.st.phase === 'in_service' && c.st.trip) {
-    const t = c.st.trip, pc = c.st.piece, nx = c.st.next;
+    const t = c.st.trip, nx = c.st.next;
     const rows = [];
-    if (run && run.reportMin != null) rows.push(['Report', S.fmtClock(run.reportMin)]);
-    if (pc && pc.startMin != null) rows.push([pc.startType === 'O' ? 'Pull-out' : 'Relief', S.fmtClock(pc.startMin)]);
-    rows.push(['Departed', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
+    // Report and pull-out are over by now: not shown. "Departure", not
+    // "Departed": the bus may still be at the stop after its time (deen).
+    rows.push(['Departure', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
     rows.push(['Arrives', S.fmtClock(t.e) + (t.last ? ' · ' + t.last : '')]);
     if (nx) rows.push(['Next departure', S.fmtClock(nx.s) + (nx.first ? ' · ' + nx.first : '')]);
     const box = el('div', 'prc-cd-trip');
