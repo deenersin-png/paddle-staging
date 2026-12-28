@@ -55,6 +55,17 @@ Someone who does not open the app for a week stops getting departure alerts,
 and after two weeks report alerts, until they open it again; the ALERTS screen
 says so.
 
+A budget alert only emails. What limits the bill:
+
+- `maxInstances` in `index.js`: no function runs on more than 2 servers.
+- A spend cap on Cloud Functions (Firebase console → Usage and billing →
+  Details & settings → Service-level spend caps). At the cap Google pauses the
+  functions, so phone alerts stop until the cap is lifted or the month ends.
+- App Check (`assets/pa-firebase.js`), once Firestore enforces it. Firestore
+  has no spend cap. Enforce only when the LIVE app sends App Check tokens too:
+  live and staging share this Firebase project. Keep the token's time to live
+  at 7 days; past 10,000 reCAPTCHA checks a month Google charges a flat $8.
+
 ---
 
 ## Switching it on, once

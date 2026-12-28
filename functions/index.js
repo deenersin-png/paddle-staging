@@ -16,6 +16,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentUpdated, onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { logger } from 'firebase-functions';
+import { setGlobalOptions } from 'firebase-functions/v2';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
@@ -26,6 +27,10 @@ const ZONE = 'America/New_York';
 const REGION = 'us-east1';                 // the database's region; Firestore triggers require it
 const SITE = 'https://deenersin-png.github.io/septa-scheduler/';
 const SWAP_URL = SITE + 'home.html?view=swap';
+
+// A ceiling on the bill: however many swap documents change at once, no
+// function runs on more than this many servers; the rest wait their turn.
+setGlobalOptions({ maxInstances: 2 });
 
 initializeApp();
 const db = getFirestore();

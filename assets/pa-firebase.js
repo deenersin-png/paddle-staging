@@ -15,6 +15,8 @@ import { getAuth, setPersistence, browserLocalPersistence }
   from 'https://www.gstatic.com/firebasejs/12.17.0/firebase-auth.js';
 import { initializeFirestore, getFirestore, memoryLocalCache }
   from 'https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider }
+  from 'https://www.gstatic.com/firebasejs/12.17.0/firebase-app-check.js';
 
 // ==========================================================================
 // >>> PASTE YOUR CONFIG HERE <<<
@@ -41,6 +43,47 @@ export const isConfigured = !Object.values(firebaseConfig).some(
   v => typeof v === 'string' && v.includes('REPLACE_ME')
 );
 
+// App Check: proves to Firebase that a request comes from this site, so a
+// script using the public config above cannot run up the bill once Firestore
+// enforces it. PUBLIC reCAPTCHA Enterprise site key (Google Cloud console ->
+// Fraud Defense), registered for this web app in Firebase console -> App
+// Check. Empty = App Check is off and nothing changes.
+//
+// Each new token counts against 10,000 free reCAPTCHA checks a month, so keep
+// the token's time to live in the Firebase console at 7 days, not 1 hour.
+const APP_CHECK_SITE_KEY = '';
+
+// How long Firebase calls may wait for reCAPTCHA. Its script never reports
+// that it was blocked (ad blocker, bad signal), and Firestore waits for the
+// token, so without a limit the app would sit there with no schedule.
+const APP_CHECK_WAIT_MS = 8000;
+
+class PatientProvider extends ReCaptchaEnterpriseProvider {
+  getToken(...args) {
+    // One attempt at a time. After it has run past the limit, later calls go
+    // ahead without a token at once; if it does finish, they pick it up.
+    if (!this._attempt) {
+      this._late = false;
+      this._attempt = super.getToken(...args).finally(() => { this._attempt = null; });
+      this._attempt.catch(() => {});
+    }
+    const tooSlow = () => { this._late = true; return new Error('App Check: reCAPTCHA did not answer'); };
+    if (this._late) return Promise.reject(tooSlow());
+    let timer;
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(tooSlow()), APP_CHECK_WAIT_MS); });
+    return Promise.race([this._attempt, limit]).finally(() => clearTimeout(timer));
+  }
+}
+
+function startAppCheck(app) {
+  if (!APP_CHECK_SITE_KEY || !location.hostname.endsWith('.github.io')) return;
+  try {
+    initializeAppCheck(app, { provider: new PatientProvider(APP_CHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
+  } catch (e) {
+    console.warn('[pa] app check', e.code || e.message);
+  }
+}
+
 let _app = null, _auth = null, _db = null;
 
 /**
@@ -53,6 +96,7 @@ export function initFirebase() {
   if (_app) return { app: _app, auth: _auth, db: _db };
 
   _app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+  startAppCheck(_app);                      // before Auth and Firestore are used
   _auth = getAuth(_app);
 
   // Survive a tab close. This is the default, but state it — operators check
