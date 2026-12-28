@@ -6,7 +6,7 @@
 // their live buses, and each bus says if the passenger will likely catch it.
 // Data and the catch / miss estimate: pa-ride-data.js.
 // ==========================================================================
-import { buildView, fetchFeed, loadStops, blockTrips, loadCalendar, nowET, clock, lookUp, STALE_MIN } from './pa-ride-data.js';
+import { buildView, fetchFeed, loadStops, blockTrips, loadCalendar, nowET, clock, lookUp, STALE_MIN } from './pa-ride-data.js?v=2';
 
 const EVERY_MS = 30000;          // SEPTA's feed changes about this often
 const EDGE_MIN = 20;             // a bus this many minutes away sits at the edge
@@ -102,7 +102,7 @@ function topHtml(v) {
     '<div class="tags">' + tag + '</div>' + off;
 }
 function chipsHtml(rows) {
-  const all = [...new Set(rows.flatMap(r => r.routes.map(x => x.route)))];
+  const all = [...new Set(rows.flatMap(r => r.routes.concat(r.feet).map(x => x.route)))];
   all.sort((a, b) => (parseInt(a) || 1e4) - (parseInt(b) || 1e4) || a.localeCompare(b));
   if (only && !all.includes(only)) all.push(only);
   if (all.length < 2 && !only) return '';
@@ -130,16 +130,27 @@ function crossHtml(x) {
     if (!d) return '<div class="xd ' + cls + ' none"></div>';
     return '<div class="xd ' + cls + '"><div class="xd-h">' + (d.right ? esc(x.route + ' ' + d.dir) + ' →' : '← ' + esc(x.route + ' ' + d.dir)) + '</div><div class="xd-to">to ' + esc(d.to) + '</div>' +
       d.buses.map(b => '<div class="xt ' + b.verdict + '"><b>' + clock(b.g) + '</b><span>' + WORDS[b.verdict][0] + ' ' + WORDS[b.verdict][1] + '</span><small>' +
-        (b.verdict === 'miss' ? '' : b.wait ? 'wait ' + b.wait + ' min · ' : '') + (b.live ? 'live' : 'timetable') + '</small></div>').join('') + '</div>';
+        (b.verdict === 'miss' ? '' : b.wait ? 'wait ' + b.wait + ' min · ' : '') + (b.live ? 'live' : 'timetable') + '</small></div>').join('') +
+      (d.foot ? '<div class="xt-foot"><b>Sooner on foot</b> Get off at ' + esc(d.foot.name) + ' and walk ' + d.foot.walk + ' min: about ' + saved(d.foot.save) + ' sooner.</div>' : '') + '</div>';
   };
   return '<div class="x"><div class="lane' + (L ? ' toR' : '') + (R ? ' toL' : '') + '"><span class="x-no">' + esc(x.route) + '</span>' + buses + '</div>' +
     '<div class="xds">' + side(L, 'l') + side(R, 'r') + '</div></div>';
 }
+const saved = m => (m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + m % 60 + ' min' : ''));
+// Getting off here and walking to another street catches an earlier bus than
+// riding on to where the route is met.
+function footHtml(f) {
+  const map = 'https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=' + f.from.lat + ',' + f.from.lng + '&destination=' + f.at.lat + ',' + f.at.lng;
+  return '<div class="ft"><div class="ft-in"><div class="ft-h"><span class="ft-no">' + esc(f.route) + '</span><b>Get off here, walk about ' + f.walk + ' min</b></div>' +
+    '<p>' + esc(f.route + ' ' + f.dir) + ' to ' + esc(f.to) + ' leaves <b>' + esc(f.at.name) + '</b> at <b>' + clock(f.g) + '</b> <small>(' + (f.live ? 'live' : 'timetable') + ')</small></p>' +
+    '<p class="ft-s">About ' + saved(f.save) + ' sooner than staying on to ' + esc(f.stay) + '</p>' +
+    '<a href="' + esc(map) + '" target="_blank" rel="noopener">Show the walk</a></div></div>';
+}
 // A stop and everything that crosses there. Its name stays pinned on top of
 // the screen while its connections scroll by, however many there are.
-function sectionHtml(s, eta, cls, routes) {
+function sectionHtml(s, eta, cls, routes, feet) {
   const key = String(s.seq), all = opened.has(key) || routes.length <= FIRST + 1, rest = all ? [] : routes.slice(FIRST);
-  return '<section class="sec' + (routes.length ? ' has' : '') + '" data-stop="' + key + '">' + stopHtml(s, eta, cls, routes.length) +
+  return '<section class="sec' + (routes.length || feet.length ? ' has' : '') + '" data-stop="' + key + '">' + stopHtml(s, eta, cls, routes.length) + feet.map(footHtml).join('') +
     (all ? routes : routes.slice(0, FIRST)).map(crossHtml).join('') +
     (rest.length ? '<div class="x-more"><button type="button" data-open="' + key + '" aria-expanded="false">+' + rest.length + ' more routes here<small>' + esc(rest.map(x => x.route).join(', ')) + '</small></button></div>'
       : opened.has(key) && routes.length > FIRST + 1 ? '<div class="x-more"><button type="button" data-open="' + key + '" aria-expanded="true">Show fewer</button></div>' : '') + '</section>';
@@ -162,15 +173,16 @@ function draw() {
   // Stops worth a line: the terminal, SEPTA's main stops and every crossing.
   const shown = [];
   for (let i = Math.max(v.next, 1); i <= last; i++) {
-    const row = rows.find(r => r.i === i), routes = row ? row.routes.filter(x => !only || x.route === only) : [];
-    if (routes.length || i === last || v.stops[i].tp) shown.push({ i, routes });
+    const row = rows.find(r => r.i === i), mine = x => !only || x.route === only;
+    const routes = row ? row.routes.filter(mine) : [], feet = row ? row.feet.filter(mine) : [];
+    if (routes.length || feet.length || i === last || v.stops[i].tp) shown.push({ i, routes, feet });
   }
   let h = '';
   // The stretch the bus is on: from the last stop to the next one listed.
   const prev = v.next > 0 ? v.next - 1 : 0, to = shown[0] ? shown[0].i : last;
   h += stopHtml(v.stops[prev], v.stops[prev].g + (v.next > 0 ? 0 : v.delay), 'past').replace(/<i>.*?<\/i>/, v.next > 0 ? '<i>passed</i>' : '$&');
   h += '<div class="run" id="run"><div class="me' + (v.state === 'waiting' ? ' off' : '') + '" id="me" data-a="' + v.stops[prev].g + '" data-z="' + v.stops[to].g + '" data-n="' + v.stops[v.next].g + '">' + BUS + '<span>Your bus</span></div></div>';
-  for (const { i, routes } of shown) h += sectionHtml(v.stops[i], v.stops[i].g + v.delay, i === last ? 'end' : routes.length ? '' : 'plain', routes);
+  for (const { i, routes, feet } of shown) h += sectionHtml(v.stops[i], v.stops[i].g + v.delay, i === last ? 'end' : routes.length || feet.length ? '' : 'plain', routes, feet);
   if (only && !rows.some(r => r.routes.some(x => x.route === only))) h = '<p class="note">No ' + esc(only) + ' connection left on this trip.</p>' + h;
   const pending = v.need.filter(r => !files.has(r)).length;
   if (pending) h += '<p class="note">Loading more connections…</p>';
@@ -252,6 +264,6 @@ async function start() {
   setInterval(() => { if (!document.hidden) moveMe(); }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 }
-const createDemoFor = () => import('./pa-ride-demo.js').then(m => m.createDemo(block));
+const createDemoFor = () => import('./pa-ride-demo.js?v=2').then(m => m.createDemo(block));
 start();
 window.addEventListener('resize', foldChips);

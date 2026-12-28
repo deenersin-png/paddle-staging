@@ -11,6 +11,8 @@
 //                             pa-trip-stops.js for the format)
 //   data/<route>.json         which trips a block runs
 //   data/calendar-days.json   services per date
+// and data/ride-walks.json here: pairs of stops whose walk by the street map is
+// much longer than the straight line says (a river, a railway, a highway).
 //
 // Nothing about the operator is read here: no run number, no paddle, no
 // account, no Firebase.
@@ -30,6 +32,11 @@ const SURE_MIN = 2;         // spare minutes (after the walk) to call it likely
 const TIGHT_MIN = -1;       // from here up to SURE_MIN: tight; below: missed
 const MISS_MIN = 6;         // a bus gone longer than this before us isn't shown
 const WAIT_MAX = 90;        // nor one we would wait longer than this for
+const MOVE_SAVE = 2;        // change at an earlier stop on our own street if that saves this
+const FOOT_MAX = 10;        // longest walk to another street's bus, minutes
+const FOOT_SAVE = 5;        // and it must get the passenger away this much sooner
+const FOOT_SPARE = 3;       // spare minutes to ask for after such a walk
+const BLOCKS = 1.3;         // walking round the blocks, against a straight line
 const STALE_MIN = 5;        // our bus's last report older than this: say so
 
 // ---- small helpers ---------------------------------------------------------
@@ -72,6 +79,9 @@ const fileName = route => encodeURIComponent(String(route).replace(/_/g, ' '));
 export const loadStops = route => getJson('data/stops/' + fileName(route) + '.json');
 export const loadRoute = route => getJson('data/' + fileName(route) + '.json');
 export const loadCalendar = () => getJson('data/calendar-days.json').catch(() => ({}));
+
+let walksP = null;
+const loadWalks = () => walksP || (walksP = fetch(new URL('../data/ride-walks.json', import.meta.url)).then(r => (r.ok ? r.json() : {})).catch(() => { walksP = null; return {}; }));
 
 export function runsOn(cal, iso, service, flags) {
   const day = cal && cal[iso];
@@ -214,17 +224,72 @@ const crossesToRight = (us, them) => them[1] * us[0] - them[0] * us[1] > 0;
 
 export function verdict(spare) { return spare >= SURE_MIN ? 'likely' : spare >= TIGHT_MIN ? 'tight' : 'miss'; }
 
+// When a trip is expected at stop k of its pattern: { g, live }, or null when
+// the bus is already past it (or, timetable only, was due before now).
+function expected(t, k, ctx) {
+  const pat = t.q.p[t.pi], v = t.q.t[t.id], o = t.q.o[v[1]], bus = ctx.feed && ctx.feed.byTrip.get(t.id);
+  let g = v[2] + o[k] + t.off * DAY;
+  const live = !!bus && Math.abs(g - ctx.now) < DAY / 2;
+  if (live) {
+    const n = pat.findIndex(r => r[0] >= bus.seq);
+    if (bus.seq && (n < 0 || n > k)) return null;
+    const nx = Math.max(0, n);
+    g += delayOf(bus.late, v[2] + o[nx] + t.off * DAY, ctx.now, nx);
+  }
+  return g < ctx.now - 0.5 ? null : { g, live };
+}
+const placeOf = (q, sid) => { const s = q.s[sid] || []; return { name: String(s[0] || '').replace(/\s+-\s+.*$/, ''), lat: s[1], lng: s[2] }; };
+const metresBetween = (a, b) => Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180)) * 111320;
+// Minutes a passenger gets away sooner on trip a than on trip b of the same
+// route and direction: both timed at one stop they share, b's boarding stop
+// (sidB) or else a's (sidA). null when they share neither.
+function sooner(a, sidA, b, sidB, ctx) {
+  for (const sid of [sidB, sidA]) {
+    const ka = a.q.p[a.pi].findIndex(r => r[1] === sid), kb = b.q.p[b.pi].findIndex(r => r[1] === sid);
+    if (ka < 0 || kb < 0) continue;
+    const x = expected(a, ka, ctx), y = expected(b, kb, ctx);
+    if (x && y) return y.g - x.g;
+  }
+  return null;
+}
+
 /**
  * Other routes at the stops from `from` on. Each route and direction is listed
- * once, at the stop where the walk is shortest (the earliest of equals).
+ * once: at the stop where the walk is shortest (the earliest of equals), or at
+ * an earlier stop on our way when that catches an earlier bus.
+ * When getting off sooner and walking up to FOOT_MAX minutes to another street
+ * gets the passenger on a bus at least FOOT_SAVE minutes earlier, that is
+ * listed too, at the stop to get off (feet).
  *   ctx: { files: Map route -> stops file, cal, iso, now, feed, delay }
- * -> [{ i, eta, routes: [{ route, dirs: [{ dir, to, right, walk, buses:
- *      [{ g, live, wait, verdict, away }] }] }] }]
- * away = minutes until that bus is at the crossing.
+ * -> [{ i, eta, routes: [{ route, dirs: [{ dir, to, right, foot, buses:
+ *      [{ g, live, wait, verdict, away }] }] }],
+ *      feet: [{ route, dir, to, walk, from, at, g, live, save, stay }] }]
+ * away = minutes until that bus is at the crossing. foot = the walk that beats
+ * this connection; stay = the stop it saves riding to.
  */
 export function connections(own, file, stops, from, ctx) {
-  const best = new Map(), last = stops.length - 1;
+  const cand = new Map(), last = stops.length - 1, etaAt = i => stops[i].g + ctx.delay;
+  // Minutes on foot between two stops: the street map's where it is known to be
+  // a detour, else `plain`.
+  const walks = ctx.walks || {}, onStreet = (a, b, plain) => (walks[a] && walks[a][b]) || (walks[b] && walks[b][a]) || plain;
   const at = i => new Set(((file.x && file.x[(stops[i] || {}).id]) || []).map(e => e[0]));
+  // The trips of a pattern that run today, about now.
+  const tripMem = new Map();
+  const tripsOf = (route, q, pi) => {
+    const key = route + '|' + pi;
+    if (!tripMem.has(key)) {
+      const out = [];
+      for (const id of q._trips[pi]) {
+        const v = q.t[id], sv = q.sv[v[3]] || [], o = q.o[v[1]];
+        for (const off of [-1, 0, 1]) {
+          if (v[2] + o[o.length - 1] + off * DAY < ctx.now - 120 || v[2] + off * DAY > etaAt(last) + WAIT_MAX + 60) continue;
+          if (runsOn(ctx.cal, addDays(ctx.iso, off), sv[0], sv[1])) out.push({ q, id, pi, off, dir: v[4] });
+        }
+      }
+      tripMem.set(key, out);
+    }
+    return tripMem.get(key);
+  };
   for (let i = Math.max(1, from); i <= last; i++) {
     const ent = (file.x && file.x[stops[i].id]) || [];
     // A route at the stops before and after too runs along with us.
@@ -235,60 +300,86 @@ export function connections(own, file, stops, from, ctx) {
       index(q);
       for (const [pi, k] of q._at.get(sid) || []) {
         if (k === q.p[pi].length - 1) continue;                 // it ends here: nothing to board
-        for (const id of q._trips[pi]) {
-          const v = q.t[id], key = route + '|' + v[4];
-          const had = best.get(key);
-          if (had && had.metres <= metres && had.i !== i) continue;
-          const sv = q.sv[v[3]] || [];
-          for (const off of [-1, 0, 1]) {
-            const g = v[2] + q.o[v[1]][k] + off * DAY;
-            if (g < ctx.now - 120 || g > stops[i].g + ctx.delay + WAIT_MAX + 60) continue;
-            if (!runsOn(ctx.cal, addDays(ctx.iso, off), sv[0], sv[1])) continue;
-            let grp = best.get(key);
-            if (!grp || (grp.metres > metres)) best.set(key, grp = { route, dir: v[4], i, metres, trips: new Map() });
-            if (!grp.trips.has(id + '|' + off)) grp.trips.set(id + '|' + off, { q, id, pi, k, g, off });
-          }
+        for (const t of tripsOf(route, q, pi)) {
+          const key = route + '|' + t.dir;
+          if (!cand.has(key)) cand.set(key, new Map());
+          const byStop = cand.get(key);
+          if (!byStop.has(i)) byStop.set(i, { route, dir: t.dir, i, metres, trips: new Map() });
+          const grp = byStop.get(i), id = t.id + '|' + t.off;
+          grp.metres = Math.min(grp.metres, metres);
+          if (!grp.trips.has(id)) grp.trips.set(id, { ...t, k, sid, walk: onStreet(stops[i].id, sid, metres / WALK_M_MIN) });
         }
       }
     }
   }
-  const rows = new Map();
-  for (const grp of best.values()) {
-    const eta = stops[grp.i].g + ctx.delay, walk = grp.metres / WALK_M_MIN, us = heading(stops, grp.i);
-    let list = [], right = null, to = '';
+  // The buses worth telling about at one stop.
+  const busesAt = grp => {
+    const eta = etaAt(grp.i);
+    let list = [];
     for (const t of grp.trips.values()) {
-      const pat = t.q.p[t.pi], v = t.q.t[t.id], bus = ctx.feed && ctx.feed.byTrip.get(t.id);
-      const mine = bus && Math.abs(t.g - ctx.now) < DAY / 2;
-      let g = t.g;
-      if (mine) {
-        const n = pat.findIndex(r => r[0] >= bus.seq);
-        if (bus.seq && (n < 0 || n > t.k)) continue;                       // already past this stop
-        const nx = Math.max(0, n);
-        g += delayOf(bus.late, v[2] + t.q.o[v[1]][nx] + t.off * DAY, ctx.now, nx);
-      }
-      if (g < ctx.now - 0.5) continue;                           // timetable only, and due before now
-      const spare = g - eta - walk;
-      list.push({ g, live: !!mine, wait: Math.max(0, Math.round(g - eta)), verdict: verdict(spare), away: g - ctx.now, gap: g - eta });
-      if (right == null) {
-        const st = pat.map(r => { const s = t.q.s[r[1]] || []; return { lat: s[1], lng: s[2] }; });
-        right = crossesToRight(us, heading(st, t.k));
-        to = String((t.q.s[pat[pat.length - 1][1]] || [])[0] || '').replace(/\s+-\s+.*$/, '');
-      }
+      const x = expected(t, t.k, ctx);
+      if (!x) continue;
+      list.push({ t, g: x.g, live: x.live, wait: Math.max(0, Math.round(x.g - eta)), verdict: verdict(x.g - eta - t.walk), away: x.g - ctx.now, gap: x.g - eta });
     }
     list.sort((a, b) => a.g - b.g);
     const miss = list.filter(b => b.verdict === 'miss' && b.gap > -MISS_MIN).slice(-1);
-    list = miss.concat(list.filter(b => b.verdict !== 'miss' && b.gap <= WAIT_MAX).slice(0, 2));
-    if (!list.length) continue;
-    const name = (ctx.files.get(grp.route).d || {})[grp.dir] || '';
-    if (!rows.has(grp.i)) rows.set(grp.i, new Map());
-    const byRoute = rows.get(grp.i);
+    return miss.concat(list.filter(b => b.verdict !== 'miss' && b.gap <= WAIT_MAX).slice(0, 2));
+  };
+  const firstOf = list => list.find(b => b.verdict !== 'miss');
+  // Getting off before stop `grp.i` and walking to another stop of the route.
+  const onFoot = (grp, base) => {
+    const q = ctx.files.get(grp.route), far = FOOT_MAX * WALK_M_MIN / BLOCKS;
+    let best = null;
+    for (let i = Math.max(1, from); i < grp.i; i++) for (const sid of q._at.keys()) {
+      const place = q.s[sid];
+      if (!place || Math.abs(place[1] - stops[i].lat) * 111320 > far) continue;
+      const m = metresBetween(stops[i], { lat: place[1], lng: place[2] });
+      if (m > far) continue;
+      const walk = onStreet(stops[i].id, sid, Math.max(1, m * BLOCKS / WALK_M_MIN));
+      if (walk > FOOT_MAX) continue;
+      const ready = etaAt(i) + walk + FOOT_SPARE;
+      for (const [pi, k] of q._at.get(sid)) {
+        if (k === q.p[pi].length - 1) continue;
+        for (const t of tripsOf(grp.route, q, pi)) {
+          if (t.dir !== grp.dir || (t.id === base.t.id && t.off === base.t.off)) continue;
+          const x = expected(t, k, ctx);
+          if (!x || x.g < ready || x.g > base.g + FOOT_MAX) continue;
+          const save = sooner(t, sid, base.t, base.t.sid, ctx);
+          // A longer walk has to earn its keep.
+          if (save == null || save < Math.max(FOOT_SAVE, walk) || (best && save - walk / 2 <= best.score + 0.01)) continue;
+          best = { score: save - walk / 2, i, walk: Math.ceil(walk), save: Math.round(save), g: x.g, live: x.live, sid };
+        }
+      }
+    }
+    return best;
+  };
+  const rows = new Map(), row = i => { if (!rows.has(i)) rows.set(i, { byRoute: new Map(), feet: [] }); return rows.get(i); };
+  for (const byStop of cand.values()) {
+    const all = [...byStop.values()].map(grp => ({ grp, list: busesAt(grp) })).filter(x => x.list.length);
+    if (!all.length) continue;
+    let pick = all.reduce((a, b) => (b.grp.metres < a.grp.metres ? b : a));
+    // The nearest corner can be far down the line: an earlier stop on our way
+    // where the route is met too wins when it catches an earlier bus.
+    for (const x of all) {
+      const a = firstOf(x.list), b = firstOf(pick.list);
+      if (x.grp.i >= pick.grp.i || !a || a.verdict !== 'likely') continue;
+      const save = b ? sooner(a.t, a.t.sid, b.t, b.t.sid, ctx) : Infinity;
+      if (save != null && save >= MOVE_SAVE) pick = x;
+    }
+    const { grp, list } = pick, q = ctx.files.get(grp.route), name = (q.d || {})[grp.dir] || '', dir = DIRS[name] || name;
+    const t0 = list[0].t, pat = q.p[t0.pi], to = placeOf(q, pat[pat.length - 1][1]).name;
+    const right = crossesToRight(heading(stops, grp.i), heading(pat.map(r => placeOf(q, r[1])), t0.k));
+    const base = firstOf(list), foot = base && onFoot(grp, base);
+    const byRoute = row(grp.i).byRoute;
     if (!byRoute.has(grp.route)) byRoute.set(grp.route, []);
-    byRoute.get(grp.route).push({ dir: DIRS[name] || name, to, right, walk: Math.round(walk), buses: list });
+    byRoute.get(grp.route).push({ dir, to, right, buses: list, foot: foot && { name: stops[foot.i].name, walk: foot.walk, save: foot.save } });
+    if (foot) row(foot.i).feet.push({ route: grp.route, dir, to, walk: foot.walk, save: foot.save, g: foot.g, live: foot.live,
+      from: stops[foot.i], at: placeOf(q, foot.sid), stay: stops[grp.i].name });
   }
   const order = r => { const m = /^\d+/.exec(r); return m ? +m[0] : 1e4; };
-  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([i, byRoute]) => ({
-    i, eta: stops[i].g + ctx.delay,
-    routes: [...byRoute.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])).map(([route, dirs]) => {
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([i, r]) => ({
+    i, eta: etaAt(i), feet: r.feet.sort((a, b) => b.save - a.save),
+    routes: [...r.byRoute.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])).map(([route, dirs]) => {
       // Two directions never share a side.
       if (dirs.length === 2 && dirs[0].right === dirs[1].right) dirs[1].right = !dirs[0].right;
       return { route, dirs };
@@ -307,7 +398,7 @@ export function connections(own, file, stops, from, ctx) {
  * view.need = the connecting routes; view.connect(files) with what has loaded.
  */
 export async function buildView(block, { feed, feedOk, clockNow = nowET(), trips }) {
-  const cal = await loadCalendar();
+  const [cal, walks] = await Promise.all([loadCalendar(), loadWalks()]);
   const base = { block, feedOk, clockNow };
   // SEPTA sometimes lists a bus twice, on its real trip and on the next one:
   // the earlier trip is where it is.
@@ -359,7 +450,7 @@ export async function buildView(block, { feed, feedOk, clockNow = nowET(), trips
     dir: DIRS[(file.d || {})[file.t[id][4]]] || '',
     to: stops[stops.length - 1].name, late: bus ? bus.late : null,
     staleMin: bus && bus.at > 1e9 ? Math.floor((Date.now() / 1000 - bus.at) / 60) : 0,
-    connect(files) { return connections(route, file, stops, next, { files, cal, iso: clockNow.iso, now, feed, delay }); },
+    connect(files) { return connections(route, file, stops, next, { files, cal, iso: clockNow.iso, now, feed, delay, walks }); },
   };
 }
 export { STALE_MIN };

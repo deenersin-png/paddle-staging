@@ -2,7 +2,7 @@
 // feed, so the page can be looked at while the buses are parked. Today's real
 // timetable at a made-up time of day, every bus a few minutes early or late.
 // The page says DEMO all along. Never used without &demo in the address.
-import { nowET, loadCalendar, blockTrips, runsOn, tripStops, loadStops, readFeed } from './pa-ride-data.js';
+import { nowET, loadCalendar, blockTrips, runsOn, tripStops, loadStops, readFeed } from './pa-ride-data.js?v=2';
 
 const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const lateOf = id => [-1, 0, 0, 1, 2, 3, 5, 8][hash(id) % 8];

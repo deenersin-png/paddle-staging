@@ -85,6 +85,15 @@ body { background:var(--bg); color:var(--ink); font:16px/1.35 'IBM Plex Sans Con
 .xt b { font-size:17px; display:block; color:var(--ink); } .xt span { font-weight:700; display:block; } .xt small { color:var(--soft); font-size:13px; }
 .xt.miss b { text-decoration:line-through; color:var(--soft); }
 
+.xt-foot { border-top:1px solid #e3e9f3; margin-top:4px; padding-top:6px; font-size:14px; line-height:1.25; color:var(--soft); } .xt-foot b { display:block; color:var(--blue); }
+
+/* Get off here and walk: an earlier bus on another street. */
+.ft { padding:8px 10px 12px; background:linear-gradient(var(--blue),var(--blue)) center/6px 100% no-repeat; }
+.ft-in { background:#fff; border:2px dashed var(--blue); border-radius:10px; padding:10px 12px; overflow-wrap:anywhere; }
+.ft-h { display:flex; gap:10px; align-items:center; font-size:17px; line-height:1.2; } .ft-no { flex:none; background:var(--ink); color:#fff; font-weight:800; padding:4px 10px; border-radius:8px; }
+.ft p { margin-top:6px; } .ft small { color:var(--soft); font-size:14px; } .ft-s { font-weight:700; color:var(--likely); }
+.ft a { display:inline-flex; align-items:center; min-height:44px; color:var(--blue); font-weight:700; } .ft a:focus-visible { outline:3px solid #ffd100; outline-offset:2px; }
+
 .nolive { margin-top:10px; padding:10px 12px; border-radius:10px; background:#fff0cc; color:#4d3200; } .notice { margin-bottom:10px; font-weight:600; }
 .which { display:grid; gap:10px; margin-top:14px; } .which a { display:block; padding:12px 14px; border:1.5px solid var(--blue); border-radius:10px; color:var(--blue); font-size:18px; font-weight:700; text-decoration:none; } .which small { font-weight:400; color:var(--soft); }
 .stop b, .rt-to, .rt-at, .xd-h, .xd-to { overflow-wrap:anywhere; }
