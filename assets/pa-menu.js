@@ -250,4 +250,15 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
+
+  // Old-site-only banner ("Paddle App is moving"), in its own file
+  // assets/pa-move.js. The mirror replaces that file with an empty one, so
+  // paddleapp.github.io never gets the banner.
+  (function () {
+    var me = document.currentScript && document.currentScript.src;
+    var s = document.createElement('script');
+    s.src = me ? me.replace(/pa-menu\.js(\?.*)?$/, 'pa-move.js') : 'assets/pa-move.js';
+    s.defer = true;
+    document.head.appendChild(s);
+  })();
 })();

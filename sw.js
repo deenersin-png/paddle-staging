@@ -63,8 +63,16 @@ self.addEventListener('fetch', e => {
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url)
-           || new URL('home.html', self.registration.scope).href;
+  let url = (e.notification.data && e.notification.data.url)
+         || new URL('home.html', self.registration.scope).href;
+  // The server writes every alert's link with the old address. Open that page
+  // on the site this alert was turned on from, not on the old one.
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'deenersin-png.github.io') {
+      url = new URL(u.pathname.split('/').pop() + u.search + u.hash, self.registration.scope).href;
+    }
+  } catch (_) {}
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) {
       if (c.url.indexOf('home.html') === -1 || !('focus' in c)) continue;
