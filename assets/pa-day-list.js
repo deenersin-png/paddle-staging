@@ -1,9 +1,11 @@
 // ==========================================================================
 // My Run > Today: the day as one list, in the order it is driven. Each row is
 // a departure: its time, the stop it leaves from, and the leader's block with
-// the leader's departure time. A tap opens the trip's stops (the Stops |
-// Connections panel of assets/pa-trip-stops.js). After the last trip before a
+// the leader's departure time. A tap opens the trip's stops
+// (the Stops panel of assets/pa-trip-stops.js). After the last trip before a
 // break, and at the end of the day, a row says where and when it arrives.
+//
+// Below it, the detours on the run's routes in the same rows.
 //
 // Pure: card models in (pa-my-trips myTripCards + tripLeaders), HTML out.
 // ==========================================================================
@@ -15,12 +17,15 @@ const stop = n => esc(String(n || '—').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.
 const row = (t, body, tail) => '<span class="dl-t">' + fmtClock(t) + '</span><span class="dl-dot"></span><span class="dl-body">' + body + '</span>' + (tail || '');
 
 // lead: undefined = still loading, null = no bus ahead, { unknown } or the leader.
-function leaderHtml(lead) {
+// same: the row above names this block already; its spot stays empty, so the
+// departure times stay in line (deen).
+function leaderHtml(lead, same) {
   if (lead === undefined) return 'Leader …';
   if (!lead) return 'No bus ahead';
   if (lead.unknown) return 'Leader not known';
   const T = globalThis.PaTags;
-  return 'Leader ' + (T ? T.blockTag(lead.route, lead.block) : '<b>' + esc(lead.block) + '</b>') + ' <b>' + fmtClock(lead.s) + '</b>' +
+  const tag = T ? T.blockTag(lead.route, lead.block) : '<b>' + esc(lead.block) + '</b>';
+  return 'Leader ' + (same ? '<span class="dl-same">' + tag + '</span>' : tag) + ' <b>' + fmtClock(lead.s) + '</b>' +
     (lead.from ? '<span class="dl-from"> from ' + stop(lead.from) + '</span>' : '');   // it starts at another stop
 }
 
@@ -31,14 +36,14 @@ function lateHtml(lv) {
   return '<span class="dl-live"><span class="dl-live-n">➜ ' + esc(lv.next_stop_name) + '</span><span class="late-tag ' + cls + '">' + txt + '</span></span>';
 }
 
-function tripHtml(c, lead, manyRoutes) {
+function tripHtml(c, lead, same, manyRoutes) {
   const TS = globalThis.PaTripStops;
-  const open = TS.open.has(c.key) || TS.openCx.has(c.key);
-  const body = '<span class="dl-loc">' + stop(c.first) + '</span><span class="dl-lead">' + leaderHtml(lead) + '</span>' + (c.done ? '' : lateHtml(c.live));
+  const open = TS.open.has(c.key);
+  const body = '<span class="dl-loc">' + stop(c.first) + '</span><span class="dl-lead">' + leaderHtml(lead, same) + '</span>' + (c.done ? '' : lateHtml(c.live));
   const tail = '<span class="dl-dir">' + esc((manyRoutes ? c.route + ' ' : '') + (c.dirShort === '—' ? '' : c.dirShort || '')) + '</span><span class="st-chev">▾</span>';
   return '<div class="dl-row' + (c.inService ? ' dl-now' : '') + (c.done ? ' dl-done' : '') + TS.openCls(c.key) + '" data-stops="' + esc(c.key) + '">' +
     '<button type="button" class="dl-main" data-k="main" data-exp="loc" aria-expanded="' + open + '">' + row(c.s, body, tail) + '</button>' +
-    TS.panelsHtml(c.key, c.item) + '</div>';
+    TS.stopsHtml(c.key, c.item) + '</div>';
 }
 
 // Where the trip that ends a stretch of work arrives, and what comes then.
@@ -53,9 +58,12 @@ function arriveHtml(c, endPiece) {
 export function dayListHtml(cards, leaders, showDone) {
   const manyRoutes = new Set(cards.map(c => c.route)).size > 1;
   const done = [], rest = [];
+  let above = null;                       // the leader's block on the row above
   cards.forEach((c, i) => {
     const out = c.done ? done : rest, nx = cards[i + 1];
-    out.push(tripHtml(c, leaders ? leaders.get(c.key) : undefined, manyRoutes));
+    const lead = leaders ? leaders.get(c.key) : undefined, block = (lead && lead.block) || null;
+    out.push(tripHtml(c, lead, !!block && block === above, manyRoutes));
+    above = c.done && !showDone ? null : block;      // folded rows can't be read
     // A route change (CG) keeps the same bus: no break in the list.
     const breaks = !nx || nx.runNo !== c.runNo || (nx.piece !== c.piece && c.piece.endType !== 'CG');
     if (!breaks) return;
@@ -69,3 +77,22 @@ export function dayListHtml(cards, leaders, showDone) {
   return (n ? '<button type="button" class="ts-done-bar" data-k="donebar" data-done-toggle aria-expanded="' + !!showDone + '">Finished trips (' + n + ')<span class="st-chev">▾</span></button>' : '') +
     '<div class="dl" data-k="list">' + (showDone ? done.join('') : '') + rest.join('') + '</div>';
 }
+
+// ---- detours on the run's routes (cards of pa-live fetchDetours) -----------
+// SEPTA's "12/18/2026  12:30 PM" -> "Dec 18, 12:30 PM"; anything else as it is.
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function when(t) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/\d{4}\s*(.*)$/.exec(t || '');
+  return m && MON[m[1] - 1] ? MON[m[1] - 1] + ' ' + Number(m[2]) + (m[3] ? ', ' + m[3].trim() : '') : String(t || '');
+}
+const detourRow = d => {
+  const place = [d.startLocation && 'From ' + d.startLocation, d.endLocation && 'to ' + d.endLocation].filter(Boolean).join(' ');
+  const dates = [d.startDate && 'From ' + when(d.startDate), d.endDate && 'until ' + when(d.endDate)].filter(Boolean).join(' ');
+  return '<div class="dl-row dl-detour"><div class="dl-main"><span class="dl-t">' + esc(d.routeId + ' ' + d.direction) + '</span><span class="dl-dot"></span><span class="dl-body">' +
+    '<span class="dl-loc">' + esc(d.reason || 'Detour') + '</span>' +
+    (place ? '<span class="dl-lead">' + esc(place.charAt(0).toUpperCase() + place.slice(1)) + '</span>' : '') +
+    (d.message ? '<span class="dl-msg">' + esc(d.message.replace(/\s+/g, ' ')) + '</span>' : '') +
+    (dates ? '<span class="dl-lead">' + esc(dates.charAt(0).toUpperCase() + dates.slice(1)) + '</span>' : '') + '</span></div></div>';
+};
+export const detoursHtml = cards => cards.map(detourRow).join('');
+export const detourNoteHtml = (text, bad) => '<div class="dl-row dl-note' + (bad ? ' dl-bad' : '') + '">' + esc(text) + '</div>';

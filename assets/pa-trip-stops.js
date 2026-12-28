@@ -328,12 +328,13 @@
   function expandHtml(key, item, loc) {
     const line = '<button type="button" class="at-loc st-loc" data-k="loc" data-exp="loc" aria-expanded="' + isOpen(key) + '">' +
       (loc || '<span class="at-loc-txt st-loc-idle">Stops · Connections</span>') + '<span class="st-chev">▾</span></button>';
-    return line + panelsHtml(key, item);
-  }
-  // The two panels alone (My Run's day list has its own opener).
-  function panelsHtml(key, item) {
     const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? swHtml(w) + PANELS[w].html(item) : '') + '</div></div>';
-    return wrap('stops') + wrap('cx');
+    return line + wrap('stops') + wrap('cx');
+  }
+  // My Run's day list: the Stops panel alone, no Connections (deen); the row
+  // itself is the opener.
+  function stopsHtml(key, item) {
+    return '<div class="st-wrap stw"><div class="st-in">' + (api.open.has(key) && item ? listHtml(item) : '') + '</div></div>';
   }
 
   // ---- card (My Run) -------------------------------------------------------
@@ -462,7 +463,7 @@
     }
     P.set().add(key);
     const it = itemFor(key);
-    if (it) inner.innerHTML = swHtml(which) + P.html(it);
+    if (it) inner.innerHTML = (card.querySelector('.cxw') ? swHtml(which) : '') + P.html(it);
     if (btn) btn.setAttribute('aria-expanded', 'true');
     locAria();
     revealKey = key + P.y;
@@ -559,6 +560,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, panelsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, stopsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();

@@ -1,12 +1,12 @@
 // ==========================================================================
-// Paddle App — the live tracker's bus scorecard and the Detours page's
-// detour cards, for use on the home screen.
+// Paddle App — the live tracker's bus scorecard, for use on the home
+// screen.
 //
 // Markup and wording are copied from block-tracker.html (buildNode,
 // depArrLineHtml, paddleRowHtml, runChipsHtml, leaderTimelineHtml,
-// annotateLeaderTimeline) and detours.html (renderDetours), so an operator
+// annotateLeaderTimeline), so an operator
 // sees the same card in both places. Styles live in pa-live-cards.css under
-// the .bt and .dt wrappers. The tracker's list-only extras - the sequence
+// the .bt wrapper. The tracker's list-only extras - the sequence
 // number and overtake flags - need every bus on the route ranked in order,
 // so they are not part of a single card.
 //
@@ -448,50 +448,3 @@ export function scorecardHtml({ model, block, allTrips, buses, nowMin, dirNamesB
   if (note) h += '<div class="at-note">' + esc(note) + '</div>';
   return h + '</div>';
 }
-
-// ---- detour cards (detours.html renderDetours) --------------------------------
-
-export function detourCardsHtml(cards) {
-  return cards.map(detour => `
-      <div class="detour-card">
-        <div class="detour-header">
-          ${detour.direction ? `<div class="detour-direction">${esc(detour.direction)}</div>` : ''}
-          <div class="route-badge">Route ${esc(detour.routeId)}</div>
-          <div class="detour-title">${esc(detour.reason || 'Bus Route Detour')}</div>
-        </div>
-        <div class="detour-body">
-          ${detour.startLocation || detour.endLocation ? `
-            <div class="detour-section">
-              <div class="section-label">Location</div>
-              <div class="section-content">
-                ${detour.startLocation ? `From: ${esc(detour.startLocation)}<br>` : ''}
-                ${detour.endLocation ? `To: ${esc(detour.endLocation)}` : ''}
-              </div>
-            </div>
-          ` : ''}
-          ${detour.message ? `
-            <div class="detour-section">
-              <div class="section-label">Details</div>
-              <div class="section-content">${esc(detour.message)}</div>
-            </div>
-          ` : ''}
-          ${detour.startDate || detour.endDate ? `
-            <div class="detour-section">
-              <div class="section-label">Timeline</div>
-              <div class="section-content">
-                ${detour.startDate ? `Start: ${esc(detour.startDate)}<br>` : ''}
-                ${detour.endDate ? `End: ${esc(detour.endDate)}` : ''}
-              </div>
-            </div>
-          ` : ''}
-        </div>
-      </div>`).join('');
-}
-
-export const detoursLoadingHtml = () => '<div class="loading"><div class="spinner"></div>Loading detours...</div>';
-export const detoursErrorHtml = msg => '<div class="error-banner">Error: ' + esc(msg) + '</div>';
-export const detoursEmptyHtml = routeLabel => `
-      <div class="empty-state">
-        <p>No detours found${routeLabel ? ` for Route ${esc(routeLabel)}` : ''}</p>
-        <p style="font-size: 14px; color: var(--dim);">Check back later for updates</p>
-      </div>`;

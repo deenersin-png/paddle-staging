@@ -1,8 +1,7 @@
 /* ==========================================================================
-   Paddle App — the live tracker's bus scorecard (.bt) and the Detours page's
-   detour cards (.dt), for the home screen.
+   Paddle App — the live tracker's bus scorecard (.bt), for the home screen.
 
-   Rules are copied from block-tracker.html and detours.html. Each set is
+   Rules are copied from block-tracker.html. They are
    scoped under its wrapper, and the colour variables are declared ON the
    wrapper, so the tracker's GitHub-dark palette and Inter font apply inside
    the card without touching the home page's own --text / --green / --red.
@@ -86,45 +85,3 @@
 .bt .tl-blk{font-weight:700;color:var(--text)}
 .bt .tl-bus{color:var(--text-dim)}
 .bt .tl-status{margin-left:auto;font-weight:600;color:var(--text-dim)}
-
-/* ---- detours.html cards ------------------------------------------------------ */
-
-.dt {
-  --ink:#0a0b0d; --ink2:#13151a; --ink3:#1d2028;
-  --line:rgba(255,255,255,0.07); --line2:rgba(255,255,255,0.13); --line3:rgba(255,255,255,0.22);
-  --dim:#4a4f5e; --mid:#8a909f; --text:#c8cdd8; --bright:#e8ecf4;
-  --amber:#f5a623; --amber-dim:rgba(245,166,35,0.12);
-  --green:#3dd68c; --green-dim:rgba(61,214,140,0.1);
-  --red:#ff6b6b; --red-dim:rgba(255,107,107,0.1);
-  --sans:'IBM Plex Sans Condensed', sans-serif;
-  --mono:'IBM Plex Mono', monospace;
-  font-family:var(--sans);
-  color:var(--text);
-}
-.dt .detour-card{background:var(--ink2);border:1px solid var(--line2);border-radius:6px;padding:16px;margin-bottom:12px;transition:border-color .2s, transform .15s}
-.dt .detour-card:hover{border-color:var(--line3);transform:translateY(-1px)}
-.dt .detour-header{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line);flex-wrap:nowrap;min-width:0}
-.dt .route-badge{white-space:nowrap;background:var(--amber-dim);border:1px solid var(--amber);color:var(--amber);padding:6px 10px;border-radius:4px;font-family:var(--mono);font-size:15px;font-weight:600;flex-shrink:0}
-.dt .detour-title{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--bright);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dt .detour-direction{font-family:var(--mono);font-size:13px;color:var(--green);background:var(--green-dim);border:1px solid var(--green);padding:4px 8px;border-radius:3px;flex-shrink:0;font-weight:600;white-space:nowrap}
-.dt .detour-body{display:grid;gap:12px}
-.dt .detour-section{display:grid;gap:6px}
-.dt .section-label{font-family:var(--mono);font-size:13px;font-weight:600;text-transform:uppercase;color:var(--dim);letter-spacing:.08em}
-.dt .section-content{font-family:var(--mono);font-size:15px;color:var(--text);line-height:1.6;word-break:break-word}
-/* The Detours page centres its empty message in a 300px block; on the home
-   screen that space belongs to the schedule, so the message is compact. */
-.dt .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;color:var(--dim);text-align:center;border:1px solid var(--line);border-radius:6px}
-.dt .empty-state p{font-size:15px;max-width:400px;margin:0}
-.dt .error-banner{background:var(--red-dim);border:1px solid var(--red);color:var(--red);padding:16px;border-radius:4px;margin-bottom:16px;font-family:var(--mono);font-size:15px}
-.dt .loading{display:flex;align-items:center;justify-content:center;gap:8px;padding:20px;color:var(--dim);font-family:var(--mono);font-size:15px}
-.dt .spinner{width:16px;height:16px;border:2px solid var(--line2);border-top-color:var(--amber);border-radius:50%;animation:dt-spin .6s linear infinite}
-@keyframes dt-spin{to{transform:rotate(360deg)}}
-
-@media (max-width: 768px) {
-  .dt .detour-card{padding:12px}
-}
-@media (max-width: 480px) {
-  .dt .detour-card{padding:10px;margin-bottom:8px}
-  .dt .section-content{font-size:14px}
-  .dt .detour-direction{font-size:12px;padding:3px 6px}
-}
