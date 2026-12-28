@@ -57,9 +57,12 @@ body { background:var(--bg); color:var(--ink); font:16px/1.35 'IBM Plex Sans Con
 .stop.plain > span { border-width:1px; border-color:var(--line); padding:3px 10px; } .stop.plain b { font-size:15px; font-weight:600; } .stop.plain i { font-size:15px; }
 .stop.past > span { border-color:var(--line); background:var(--bg); } .stop.past b, .stop.past i { color:var(--soft); font-size:14px; font-weight:600; }
 .stop.end { background-size:6px 50%; background-position:center top; } .stop.end:not(:last-child) { background-size:6px 100%; } .stop.end > span { background:var(--blue); } .stop.end b, .stop.end i { color:#fff; }
-.run { height:116px; position:relative; }
+.run { height:132px; position:relative; }
 .me { position:absolute; left:50%; transform:translateX(-17px); transition:top 2s linear; display:flex; align-items:center; gap:8px; font-weight:800; color:var(--red); }
 .me svg { width:34px; height:34px; background:var(--bg); border-radius:8px; } .me.off { color:var(--soft); }
+.me.new { animation:me-in .6s ease-out; } @keyframes me-in { from { opacity:0; } }
+.me.here svg { animation:pull-up 1.4s ease-in-out infinite; } @keyframes pull-up { 50% { transform:translateY(4px); } }
+.run:has(.me.here) + .sec .stop > span { box-shadow:0 0 0 4px rgba(200,16,46,.28); border-color:var(--red); }
 .me span { background:var(--red); color:#fff; font-size:14px; padding:3px 9px; border-radius:99px; } .me.off span { background:var(--soft); }
 
 /* A stop with connections stays pinned until its last connection is past. */
@@ -101,4 +104,4 @@ body { background:var(--bg); color:var(--ink); font:16px/1.35 'IBM Plex Sans Con
 .note { text-align:center; color:var(--soft); padding:10px 16px; }
 .msg { background:#fff; margin:20px 16px; padding:22px 18px; border:1px solid var(--line); border-radius:12px; } .msg h2 { font-size:21px; margin-bottom:6px; } .msg p { color:var(--soft); }
 footer { color:var(--soft); font-size:14px; padding:14px 16px; text-align:center; }
-@media (prefers-reduced-motion:reduce) { .me, .xb, #menu, .scrim { transition:none; } .tag.live i { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .me, .xb, #menu, .scrim { transition:none; } .me.new, .me.here svg { animation:none; } .tag.live i { animation:none; } }

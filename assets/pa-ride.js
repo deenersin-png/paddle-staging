@@ -189,20 +189,30 @@ function draw() {
   if ($('main')._h !== h) {
     // Keep the stop being read where it is on the screen.
     const at = [...document.querySelectorAll('.sec')].find(x => x.getBoundingClientRect().bottom > 60), y = at && at.getBoundingClientRect().top;
+    const was = $('me'), old = was && { a: was.dataset.a, z: was.dataset.z, top: was.style.top };
     $('main').innerHTML = $('main')._h = h;
+    // The same stretch: drive on from where it was. A new one: fade in at its top.
+    const me = $('me');
+    if (old && old.a === me.dataset.a && old.z === me.dataset.z) { me.style.top = old.top; me.getBoundingClientRect(); }
+    else if (old) me.classList.add('new');
     const same = at && window.scrollY > 0 && document.querySelector('.sec[data-stop="' + at.dataset.stop + '"]');
     if (same) window.scrollBy(0, same.getBoundingClientRect().top - y);
   }
   moveMe();
 }
 // Between two reports the bus moves on by the timetable, never past the stop
-// SEPTA says it is heading to.
+// SEPTA says it is heading to. It pulls up above the next label, never behind
+// it, and waits there as "Arriving" until SEPTA says it has passed.
 function moveMe() {
   const me = $('me');
   if (!me || !view) return;
   const a = +me.dataset.a, z = +me.dataset.z, n = +me.dataset.n;
   const at = view.next === 0 ? a : Math.min(n, Math.max(a, clockNow().min - view.delay));
-  me.style.top = (8 + 76 * (z > a ? Math.min(1, Math.max(0, (at - a) / (z - a))) : 0)) + '%';
+  const f = z > a ? Math.min(1, Math.max(0, (at - a) / (z - a))) : 0;
+  me.style.top = 'calc(8px + (100% - 54px) * ' + f.toFixed(3) + ')';        // 34 px bus, 12 px short of the label
+  const here = view.next > 0 && !!view.bus && view.state === 'live' && n === z && z - at <= 0.75;
+  me.classList.toggle('here', here);
+  me.lastChild.textContent = here ? 'Arriving' : 'Your bus';
 }
 
 // ---- start --------------------------------------------------------------------------
