@@ -51,7 +51,7 @@ export const isConfigured = !Object.values(firebaseConfig).some(
 //
 // Each new token counts against 10,000 free reCAPTCHA checks a month, so keep
 // the token's time to live in the Firebase console at 7 days, not 1 hour.
-const APP_CHECK_SITE_KEY = '';
+const APP_CHECK_SITE_KEY = '6Lct_1IuAAAAAHvmb8GgEPkbEhOo71f1f38fKRgU';
 
 // How long Firebase calls may wait for reCAPTCHA. Its script never reports
 // that it was blocked (ad blocker, bad signal), and Firestore waits for the
