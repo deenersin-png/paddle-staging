@@ -1,6 +1,8 @@
 // The OLD address (deenersin-png.github.io/septa-scheduler) is closed: every
 // page still opens, but shows only a full-screen "Paddle App has moved" notice
-// with a button to the same page on paddleapp.github.io. No way past it.
+// with a button to the Paddles page on paddleapp.github.io (deen: not to the
+// page they were on). Only a shared swap offer's link still opens that offer.
+// No way past the notice.
 // Loaded first in the <head> of every page, so the old page never shows. The
 // mirror workflow (.github/workflows/mirror.yml) replaces this file with an
 // empty one on paddleapp.github.io, so the new site never runs it. Data files
@@ -31,8 +33,8 @@
   if (!staging && get(OFF)) drop(DEVICE);
 
   function target() {
-    var u = new URL((m[2] || '') + location.search + location.hash, NEW);
-    u.searchParams.delete('move');
+    var same = passenger || /[?&]offer=/.test(location.search);
+    var u = new URL(same ? m[2] + location.search + location.hash : '', NEW);
     u.searchParams.set('utm_source', 'dk');
     return u.href;
   }
