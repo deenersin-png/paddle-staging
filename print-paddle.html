@@ -215,6 +215,18 @@ function fitSheet() {
   sheet.style.zoom = w < full + 10 ? String(w / full) : '';
 }
 addEventListener('resize', fitSheet);
+// deen: a piece is a block - a run on one block is a one-piece run, on two
+// blocks a two-piece run. Route changes (CG) on the same bus stay in the
+// same piece. (A trip is a round trip EB + WB; one way is a half trip.)
+function pieceNo(p) {
+  let n = 0, prev = null;
+  for (const x of model.run.pieces) { if (String(x.block) !== prev) { n++; prev = String(x.block); } if (x === p) return n; }
+  return n;
+}
+function pieceLabel(p) {
+  const total = pieceNo(model.run.pieces[model.run.pieces.length - 1]);
+  return total > 1 ? 'Piece ' + pieceNo(p) + ' · ' : '';
+}
 // Passenger QR codes, one per block of the run: each opens the passenger
 // page (ride.html) for that block on the site the paddle was printed from.
 function qrBox() {
@@ -586,7 +598,7 @@ function render() {
         ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
       </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
     }).join('');
-    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
+    const head = `<div class="ph"><span class="t">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
         <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
 `;
     // The piece's heading rides in the table head: printed again on top of
@@ -740,7 +752,7 @@ function renderCompact() {
   const blocks = [];
   for (const { p, rows, septa } of pieces) {
     if (septa) {
-      blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
+      blocks.push(`<div class="cp-piece"><div class="cp-h">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
       continue;
     }
     // One grid per route of the piece (a 21-42 piece can drive both).
@@ -779,7 +791,7 @@ function renderCompact() {
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
-    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
+    blocks.push(`<div class="cp-piece"><div class="cp-h">${pieceLabel(p)}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
   }
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
   // Title, then the day / times line under it, a rule across the page, and
@@ -818,7 +830,7 @@ function renderTight() {
           ? ` → ${esc(cpType(p.endType))} ${esc(shh(cleanTime(p.endClock)))}` : '';
         return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(shh(cleanTime(p.startClock)))}${end}`;
       }).join(' · ');
-      const label = run.pieces.length > 1 ? (ps.length > 1 ? `Trips ${ps[0].index}–${last.index}` : `Trip ${ps[0].index}`) + ' · ' : '';
+      const label = pieceLabel(ps[0]);
       const multi = new Set(rows.map(r => r.route)).size > 1;
       return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(shh(cleanTime(last.endClock)))}</span></div>` +
         (rows.length ? sepGrids(rows, { rn: multi }) : '') + '</div>';
@@ -890,7 +902,7 @@ function renderTight() {
       return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}${end}`;
     }).join(' · ');
     const last = ps[ps.length - 1];
-    const label = run.pieces.length > 1 ? (ps.length > 1 ? `Trips ${ps[0].index}–${last.index}` : `Trip ${ps[0].index}`) + ' · ' : '';
+    const label = pieceLabel(ps[0]);
     return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(sh(cleanTime(last.endClock)))}</span></div>` +
       (rows.length ? tables : '') + '</div>';
   });
