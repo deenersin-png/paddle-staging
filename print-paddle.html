@@ -19,6 +19,9 @@
   :root{--ink:#111;--soft:#555;--line:#bbb;--band:#eef1f5;--accent:#1d4ed8}
   *{box-sizing:border-box}
   html,body{margin:0;background:#d9dde3;color:var(--ink);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  /* iPhone Safari enlarges wide text blocks on a zoomed-out page (it blew up the
+     piece heading, deen Dec 28): keep every text at the size it is set to. */
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#0f172a;color:#fff}
   .bar a,.bar button,.bar select{font:600 14px Inter,sans-serif;border-radius:8px;padding:9px 14px;text-decoration:none;cursor:pointer;border:0}
   .bar .back{color:#cbd5e1;background:transparent;padding-left:0}
