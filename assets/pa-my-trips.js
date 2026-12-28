@@ -171,6 +171,7 @@ export async function tripLeaders(cards, date, pullIns) {
 
 // Today's bus on each leader's block (sets `vid`), by the same rules as the
 // line under the countdown: never yesterday's bus, '' while it isn't known.
+const seenVid = new Map();
 export async function addLeaderBuses(leaders, cards, nowMin, pullIns, pullOuts) {
   const vids = new Map();
   for (const c of cards) {
@@ -185,20 +186,12 @@ export async function addLeaderBuses(leaders, cards, nowMin, pullIns, pullOuts) 
         const m = C.buildBusModel({ block: l.block, allTrips: all, buses, nowMin: nowMin - c.dayShift, pullIns, pullOuts, knownBus: L.knownBus });
         vid = String(m.VehicleID || m.label || '');
       } catch (_) {}
+      // Pulled in since: the bus it had today.
+      const mk = c.piece.iso + '|' + l.block;
+      if (vid) seenVid.set(mk, vid); else vid = seenVid.get(mk) || '';
       vids.set(l.block, vid);
     }
     l.vid = vids.get(l.block);
   }
   return leaders;
-}
-
-// The leader under the countdown: its trip ahead of mine, with its bus.
-//   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
-export function leaderLine({ trip, all, vid = '', names = {}, pos = null }) {
-  const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
-  const dir = (names[trip.route] || {})[trip.dir] || '';
-  return {
-    blk: trip.block, route: trip.route, left: starts.size || 1, pos, dirShort: C.dirShort(dir), vid,
-    s: trip.s, e: trip.e, first: trip.first || '', last: trip.last || '',
-  };
 }
