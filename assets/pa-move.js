@@ -1,16 +1,16 @@
 // The OLD address (deenersin-png.github.io/septa-scheduler) is closed: every
-// page goes straight to the same page on paddleapp.github.io. Loaded first in
-// the <head> of every page, so nothing of the old page shows. The mirror
-// workflow (.github/workflows/mirror.yml) replaces this file with an empty one
-// on paddleapp.github.io, so the new site never runs it. Data files stay up.
+// page still opens, but shows only a full-screen "Paddle App has moved" notice
+// with a button to the same page on paddleapp.github.io. No way past it.
+// Loaded first in the <head> of every page, so the old page never shows. The
+// mirror workflow (.github/workflows/mirror.yml) replaces this file with an
+// empty one on paddleapp.github.io, so the new site never runs it. Data files
+// stay up.
 //
-// Two cases get a full-screen notice instead, because going straight over
-// would leave them half moved:
-//  - opened from the old home-screen icon (the icon must be replaced by hand);
-//  - this phone still gets alerts from the old address (they keep coming until
-//    turned off here, and would double with the new ones).
+// The passenger page (ride.html, from the QR codes) goes straight over: its
+// readers are not drivers and have nothing to move.
 //
-// Preview on staging: ?move=1 goes over, ?move=icon shows the notice.
+// Preview on staging: ?move=1 as in a browser, ?move=icon as from the old
+// home-screen icon on a phone that gets alerts.
 (function () {
   'use strict';
   var NEW = 'https://paddleapp.github.io/';
@@ -42,7 +42,7 @@
   var icon = navigator.standalone === true || has('standalone') || has('minimal-ui') || has('fullscreen');
   var alerts = !!get(DEVICE);
   if (staging) { icon = alerts = preview === 'icon'; }
-  if (passenger || (!icon && !alerts)) { location.replace(target()); return; }
+  if (passenger) { location.replace(target()); return; }
 
   var ua = navigator.userAgent;
   var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -56,13 +56,12 @@
       s.push('Open the new icon. Have an account? Sign in the same way as before. Your schedule will be there.');
     } else {
       s.push('Tap the button above. Have an account? Sign in the same way as before. Your schedule will be there.');
-      if (icon) {
-        s.push(android ? 'Tap the browser menu <b>⋮</b>, then <b>Add to Home screen</b>.'
-          : 'Install the new app from your browser, or bookmark it.');
-      }
+      s.push(ios ? 'Save it: tap <b>Share</b>, then <b>Add to Home Screen</b>.'
+        : android ? 'Save it: tap the browser menu <b>⋮</b>, then <b>Add to Home screen</b>.'
+        : 'Bookmark the new page.');
     }
     if (alerts) s.push('Turn on phone alerts in the new app. Then come back here and tap <b>Turn off the old alerts</b>.');
-    if (icon) s.push('Delete this old icon.');
+    s.push(icon ? 'Delete this old icon.' : 'Delete your old bookmark.');
     return s;
   }
 
@@ -84,7 +83,7 @@
       'font-family:inherit;font-size:17px;font-weight:700;padding:10px 14px;cursor:pointer}' +
     '.pamv-off:disabled{border-color:transparent;cursor:default}' +
     '.pamv a:focus-visible,.pamv button:focus-visible{outline:3px solid #ffd84d;outline-offset:3px}' +
-    'html.pamv-lock,html.pamv-lock body{overflow:hidden!important}';
+    'html.pamv-lock{overflow:hidden!important}html.pamv-lock>body{display:none!important}';
 
   // Ends the old address's push subscription on this phone. The server drops
   // the phone by itself the next time a send to it fails.
@@ -111,7 +110,7 @@
     o.innerHTML =
       '<div class="pamv-in">' +
         '<h1 id="pamv-h">Paddle App has moved</h1>' +
-        '<p>This old address is closed.</p>' +
+        '<p>This old address is closed. Please use the new one.</p>' +
         '<a class="pamv-go">Open the new Paddle App<span>paddleapp.github.io</span></a>' +
         '<ol><li>' + steps().join('</li><li>') + '</li></ol>' +
         (alerts ? '<button type="button" class="pamv-off">Turn off the old alerts</button>' : '') +
@@ -131,10 +130,10 @@
       e.preventDefault();
       (document.activeElement === go && off && !off.disabled ? off : go).focus();
     });
-    document.body.appendChild(o);
+    // On <html>, not <body>: the body does not exist yet, and stays hidden.
+    document.documentElement.appendChild(o);
     document.documentElement.classList.add('pamv-lock');
     go.focus({ preventScroll: true });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
-  else show();
+  show();
 })();
