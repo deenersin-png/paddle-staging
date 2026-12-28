@@ -328,8 +328,12 @@
   function expandHtml(key, item, loc) {
     const line = '<button type="button" class="at-loc st-loc" data-k="loc" data-exp="loc" aria-expanded="' + isOpen(key) + '">' +
       (loc || '<span class="at-loc-txt st-loc-idle">Stops · Connections</span>') + '<span class="st-chev">▾</span></button>';
+    return line + panelsHtml(key, item);
+  }
+  // The two panels alone (My Run's day list has its own opener).
+  function panelsHtml(key, item) {
     const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? swHtml(w) + PANELS[w].html(item) : '') + '</div></div>';
-    return line + wrap('stops') + wrap('cx');
+    return wrap('stops') + wrap('cx');
   }
 
   // ---- card (My Run) -------------------------------------------------------
@@ -423,7 +427,7 @@
   // open panel. Returns true when it handled the tap.
   //   itemFor(key) -> the card's item (see tripView)
   function onTap(e, itemFor) {
-    const card = e.target.closest && e.target.closest('.prc[data-stops]');
+    const card = e.target.closest && e.target.closest('[data-stops]');
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
     if (!b || !card.contains(b)) return false;   // only the location line and the switch
@@ -503,7 +507,7 @@
   function keepScroll(el) {
     return () => {
       if (!api.open.size && !api.openCx.size) return;
-      el.querySelectorAll('.prc[data-stops]').forEach(c => {
+      el.querySelectorAll('[data-stops]').forEach(c => {
         for (const w of Object.keys(PANELS)) {
           const P = PANELS[w];
           if (!c.classList.contains(P.cls)) continue;
@@ -555,6 +559,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, panelsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();

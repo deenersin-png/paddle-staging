@@ -128,7 +128,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
       else if (inService) stateCls = b ? 'green-' + step : 'gray';
     }
     return {
-      key, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
+      key, piece: t.piece, dayType: t.dayType, dir: t.dir, dayShift: t.dayShift || 0, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
       num: nums[i].num, pos: nums[i].pos, runOrd: runOrd[i], runRoutes: runRoutes.get(t.runNo) || [],
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
@@ -138,8 +138,26 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   });
 }
 
-// The leader lines under one of my trips: the leader's trip ahead of it
-// ("2 EB · bus · block LEADER") and its From / To.
+// The scheduled leader of every trip in the list: card key ->
+//   { block, route, s, from } its departure ahead of mine (from: only when it
+//   starts at another stop), null = no bus ahead, { unknown: true } = SEPTA's
+//   public schedule doesn't carry the route.
+export async function tripLeaders(cards, date, pullIns) {
+  const out = new Map();
+  await Promise.all(cards.map(async c => {
+    let all = [];
+    try { all = await S.routeTrips(S.gtfsRoutesOfLabel(c.piece.routeLabel), c.dayType, c.piece.iso || date); } catch (_) {}
+    if (!all.length) { out.set(c.key, { unknown: true }); return; }
+    const l = C.leaderForTrip(all, c.blk, { route: c.route, dir: c.dir, first: c.first, s: c.s - c.dayShift }, pullIns);
+    // In the first hours the bus ahead can be on the service day before, which
+    // isn't in this list: not known, never "no bus ahead".
+    out.set(c.key, l ? { block: l.block, route: l.route, s: l.s + c.dayShift, from: l.first && c.first && l.first !== c.first ? l.first : '' }
+      : c.dayShift || c.s < S.SERVICE_DAY_START_HR * 60 ? { unknown: true } : null);
+  }));
+  return out;
+}
+
+// The leader under the countdown: its trip ahead of mine, with its bus.
 //   { trip: the leader's trip (GTFS clock), all: the route's trips, vid, names }
 export function leaderLine({ trip, all, vid = '', names = {}, pos = null }) {
   const starts = new Set(all.filter(x => x.block === trip.block && x.route === trip.route && x.dir === trip.dir && x.s >= trip.s).map(x => x.s));
