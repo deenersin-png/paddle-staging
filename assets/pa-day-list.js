@@ -1,7 +1,7 @@
 // ==========================================================================
 // My Run > Today: the day as one list, in the order it is driven. Each row is
-// a departure: its time, the stop it leaves from, and the leader's block with
-// the leader's departure time. A tap opens the trip's stops
+// a departure: its time, the stop it leaves from, and the leader's bus with the
+// leader's departure time. A tap opens the trip's stops
 // (the Stops panel of assets/pa-trip-stops.js). After the last trip before a
 // break, and at the end of the day, a row says where and when it arrives.
 //
@@ -24,8 +24,9 @@ function leaderHtml(lead, same) {
   if (!lead) return 'No bus ahead';
   if (lead.unknown) return 'Leader not known';
   const T = globalThis.PaTags;
-  const tag = T ? T.blockTag(lead.route, lead.block) : '<b>' + esc(lead.block) + '</b>';
-  return 'Leader ' + (same ? '<span class="dl-same">' + tag + '</span>' : tag) + ' <b>' + fmtClock(lead.s) + '</b>' +
+  // Its bus number (deen); route/block until the bus is known.
+  const tag = T && lead.vid ? T.busTag(lead.vid) : T ? T.blockTag(lead.route, lead.block) : '<b>' + esc(lead.block) + '</b>';
+  return 'Leader ' + '<span class="dl-tag' + (same ? ' dl-same' : '') + '">' + tag + '</span>' + ' <b>' + fmtClock(lead.s) + '</b>' +
     (lead.from ? '<span class="dl-from"> from ' + stop(lead.from) + '</span>' : '');   // it starts at another stop
 }
 
@@ -53,29 +54,29 @@ function arriveHtml(c, endPiece) {
     row(c.e, '<span class="dl-loc">' + stop(c.last) + '</span><span class="dl-lead">Arrive' + then + '</span>') + '</div></div>';
 }
 
-//   cards    the day's trips in order
+//   cards    the day's trips in order; finished ones stay, grayed out
 //   leaders  Map card key -> leader (see leaderHtml), null while loading
-export function dayListHtml(cards, leaders, showDone) {
+export function dayListHtml(cards, leaders) {
   const manyRoutes = new Set(cards.map(c => c.route)).size > 1;
-  const done = [], rest = [];
-  let above = null;                       // the leader's block on the row above
+  let above = null, h = '';               // above: the leader's block on the row above
   cards.forEach((c, i) => {
-    const out = c.done ? done : rest, nx = cards[i + 1];
+    const nx = cards[i + 1];
     const lead = leaders ? leaders.get(c.key) : undefined, block = (lead && lead.block) || null;
-    out.push(tripHtml(c, lead, !!block && block === above, manyRoutes));
-    above = c.done && !showDone ? null : block;      // folded rows can't be read
+    // The first trip not finished names its leader again: the grayed rows are not
+    // where the operator looks for it.
+    if (!c.done && i && cards[i - 1].done) above = null;
+    h += tripHtml(c, lead, !!block && block === above, manyRoutes);
+    above = block;
     // A route change (CG) keeps the same bus: no break in the list.
     const breaks = !nx || nx.runNo !== c.runNo || (nx.piece !== c.piece && c.piece.endType !== 'CG');
     if (!breaks) return;
-    out.push(arriveHtml(c, c.piece));
+    h += arriveHtml(c, c.piece);
     if (!nx) return;
     const gap = nx.piece.startMin != null && c.piece.endMin != null ? nx.piece.startMin - c.piece.endMin : 0;
-    out.push('<div class="dl-gap" data-k="gap' + esc(c.key) + '">' + (nx.runNo !== c.runNo ? 'Run ' + esc(nx.runNo) + ' · ' : gap > 0 ? 'Swing ' + esc(fmtDur(gap)) + ' · ' : '') +
-      (nx.piece.startType === 'O' ? 'Pull out ' : 'Relief ') + (nx.piece.startMin != null ? fmtClock(nx.piece.startMin) : '') + '</div>');
+    h += '<div class="dl-gap" data-k="gap' + esc(c.key) + '">' + (nx.runNo !== c.runNo ? 'Run ' + esc(nx.runNo) + ' · ' : gap > 0 ? 'Swing ' + esc(fmtDur(gap)) + ' · ' : '') +
+      (nx.piece.startType === 'O' ? 'Pull out ' : 'Relief ') + (nx.piece.startMin != null ? fmtClock(nx.piece.startMin) : '') + '</div>';
   });
-  const n = cards.filter(c => c.done).length;
-  return (n ? '<button type="button" class="ts-done-bar" data-k="donebar" data-done-toggle aria-expanded="' + !!showDone + '">Finished trips (' + n + ')<span class="st-chev">▾</span></button>' : '') +
-    '<div class="dl" data-k="list">' + (showDone ? done.join('') : '') + rest.join('') + '</div>';
+  return '<div class="dl" data-k="list">' + h + '</div>';
 }
 
 // ---- detours on the run's routes (cards of pa-live fetchDetours) -----------

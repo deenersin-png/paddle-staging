@@ -65,6 +65,18 @@ export async function tripNumbers(route, iso, dayType, pullIns, ownDay, block, g
 // 1 -> "1st", 2 -> "2nd", 11 -> "11th".
 const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
 
+// TransitView for some routes, once per refresh (the cards and the leaders'
+// buses ask for the same ones).
+const busMem = new Map();
+function liveBuses(routes) {
+  const k = [...new Set(routes)].sort().join(','), hit = busMem.get(k);
+  if (hit && Date.now() - hit.at < 15000) return hit.p;
+  const p = L.fetchRoutes(routes);
+  p.catch(() => busMem.delete(k));
+  busMem.set(k, { at: Date.now(), p });
+  return p;
+}
+
 // The run's trips as card models.
 //   { run, runNo, date, mode ('live' | 'next'), nowMin, runLink }
 export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = '', pullIns = null }) {
@@ -89,7 +101,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   }
   const live = mode === 'live';
   let buses = [];
-  if (live) { try { buses = await L.fetchRoutes([...new Set(pieces.flatMap(x => x.p.routes || []))]); } catch (_) {} }
+  if (live) { try { buses = await liveBuses(pieces.flatMap(x => x.p.routes || [])); } catch (_) {} }
   const names = Object.fromEntries(await Promise.all([...new Set(trips.map(t => t.route))].map(async r => [r, await dirNames(r)])));
   const nums = await Promise.all(trips.map(t => tripNumbers(t.route, tripDate(date, t), t.dayType, pullIns, !t.dayShift, t.block, t.s - (t.dayShift || 0))));
 
@@ -155,6 +167,29 @@ export async function tripLeaders(cards, date, pullIns) {
       : c.dayShift || c.s < S.SERVICE_DAY_START_HR * 60 ? { unknown: true } : null);
   }));
   return out;
+}
+
+// Today's bus on each leader's block (sets `vid`), by the same rules as the
+// line under the countdown: never yesterday's bus, '' while it isn't known.
+export async function addLeaderBuses(leaders, cards, nowMin, pullIns, pullOuts) {
+  const vids = new Map();
+  for (const c of cards) {
+    const l = leaders.get(c.key);
+    if (!l || !l.block) continue;
+    if (!vids.has(l.block)) {
+      let vid = '';
+      try {
+        const routes = c.piece.routes, buses = await liveBuses(routes);
+        await L.learnPairs(routes, buses, l.block);
+        const all = await S.routeTrips(S.gtfsRoutesOfLabel(c.piece.routeLabel), c.dayType, c.piece.iso);
+        const m = C.buildBusModel({ block: l.block, allTrips: all, buses, nowMin: nowMin - c.dayShift, pullIns, pullOuts, knownBus: L.knownBus });
+        vid = String(m.VehicleID || m.label || '');
+      } catch (_) {}
+      vids.set(l.block, vid);
+    }
+    l.vid = vids.get(l.block);
+  }
+  return leaders;
 }
 
 // The leader under the countdown: its trip ahead of mine, with its bus.

@@ -225,10 +225,13 @@ button.dl-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .dl-live .late-tag{flex-shrink:0;white-space:nowrap}
 .dl-now{background:var(--green-dim)}
 .dl-now .dl-dot::after{background:var(--green);border-color:var(--green)}
-.dl-done .dl-main{opacity:.5}
+.dl-done .dl-main{opacity:.45;filter:grayscale(1)}
+.dl-done{background:var(--ink)}
 .dl-gap{padding:6px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--ink3);font-size:12.5px;font-weight:600;color:var(--mid);text-align:center}
 /* A leader's block the row above already names: its spot stays, empty. */
 .dl-same{visibility:hidden}
+/* Bus number or route/block: one width, so the times line up. */
+.dl-tag{display:inline-block;min-width:78px}
 /* Detours on the run's routes, in the same rows (no line: not a sequence). */
 .dl-detour .dl-dot::before{display:none}
 .dl-detour .dl-t{white-space:normal}

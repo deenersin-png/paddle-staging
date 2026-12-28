@@ -1231,7 +1231,7 @@ const lineHtml = text => '<div class="leader-line">' + esc(text) + '</div>';
 // ---- trip sheet cards (My trip sheets + leaders) --------------------------
 // assets/pa-my-trips.js builds the models, assets/pa-trip-stops.js draws them
 // and opens their stop lists (stops, the live bus, connecting buses).
-const myCardsHtml = () => dayListHtml(ctx.myCards || [], ctx.myLeads, ctx.showDone);
+const myCardsHtml = () => dayListHtml(ctx.myCards || [], ctx.myLeads);
 function myTripsKey(c) { return c ? c.mode + '|' + c.date + '|' + ((c.r && c.r.runNo) || '') : ''; }
 ctx.stopItems = new Map();
 function renderStopCards() {
@@ -1258,15 +1258,20 @@ async function refreshMyTrips() {
     link = (slug && await S.paddleLinkFor(slug, c.run.dayType, c.r.runNo)) || '';
   } catch (_) {}
   // Pull-ins: trips after them never run and get no trip number (Trip Sheets' rule).
-  let pullIns = null;
-  try { pullIns = S.pullInMap(await allBlockPaddles(c)); } catch (_) {}
+  let pullIns = null, pullOuts = null;
+  try { const table = await allBlockPaddles(c); pullIns = S.pullInMap(table); pullOuts = S.pullOutMap(table); } catch (_) {}
   let cards = [];
   try { cards = await MT.myTripCards({ run: c.run, runNo: c.r.runNo, date: c.date, mode: c.mode, nowMin: c.nowMin, runLink: link, pullIns }); } catch (_) {}
   if (token !== ctx.myTripsToken || ctx.current !== c) return;
   if (ctx.myTripsKey !== myTripsKey(c)) ctx.myLeads = null;
   ctx.myCards = cards; ctx.myTripsKey = myTripsKey(c);
   renderStopCards();
-  MT.tripLeaders(cards, c.date, pullIns).then(m => { if (token === ctx.myTripsToken) { ctx.myLeads = m; renderStopCards(); } }).catch(() => {});
+  const show = m => { if (token === ctx.myTripsToken) { ctx.myLeads = m; renderStopCards(); } };
+  MT.tripLeaders(cards, c.date, pullIns).then(async m => {
+    if (c.mode !== 'live') { show(m); return; }        // a coming day: its buses aren't known yet
+    if (!ctx.myLeads) show(m);
+    show(await MT.addLeaderBuses(m, cards, c.nowMin, pullIns, pullOuts));
+  }).catch(() => {});
   // On a run under way: the live positions again in 30 s.
   clearTimeout(ctx.myTripsTimer);
   if (c.mode === 'live') ctx.myTripsTimer = setTimeout(() => { if (document.visibilityState === 'visible') refreshMyTrips(); else ctx.myTripsTimer = setTimeout(refreshMyTrips, 30000); }, 30000);
@@ -1274,8 +1279,6 @@ async function refreshMyTrips() {
 // Tap a trip sheet card: open / close its stops.
 document.addEventListener('click', e => {
   if (!e.target.closest || !e.target.closest('#my-trips')) return;
-  // Finished trips bar: show / hide them.
-  if (e.target.closest('[data-done-toggle]')) { ctx.showDone = !ctx.showDone; renderStopCards(); return; }
   PaTripStops.onTap(e, key => ctx.stopItems.get(key));
 });
 
