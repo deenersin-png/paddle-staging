@@ -586,7 +586,7 @@ function render() {
         ${opts.fol ? `<td>${who(r.fol)}</td>` : ''}
       </tr>${tp ? `<tr><td class="tp" colspan="${cols.length - 1}">${tp}</td></tr>` : ''}</tbody>`;
     }).join('');
-    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
+    const head = `<div class="ph"><span class="t">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)}</span>
         <span class="m"><b>${esc(typeText(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(typeText(p.endType))}</b> ${esc(cleanTime(p.endClock))}${p.durLabel ? ' · ' + esc(p.durLabel) + ' h' : ''}</span></div>
 `;
     // The piece's heading rides in the table head: printed again on top of
@@ -615,7 +615,7 @@ function render() {
       ${fact('Trips', String(tripCount))}
     </div>` : ''}
     ${pieceHtml.join('')}
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div>`;
   fitPaddle();
 }
 // ---- Compact layout (deen): the whole run on about half a landscape page --
@@ -740,7 +740,7 @@ function renderCompact() {
   const blocks = [];
   for (const { p, rows, septa } of pieces) {
     if (septa) {
-      blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
+      blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${sepGrids(rows)}</div>`);
       continue;
     }
     // One grid per route of the piece (a 21-42 piece can drive both).
@@ -779,7 +779,7 @@ function renderCompact() {
       }).join('');
       return `${routes.length > 1 ? `<div class="cg-rt">Route ${esc(route)}</div>` : ''}<table class="cg"><thead>${head}</thead><tbody>${body}</tbody></table>`;
     }).join('');
-    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Piece ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
+    blocks.push(`<div class="cp-piece"><div class="cp-h">${run.pieces.length > 1 ? 'Trip ' + p.index + ' · ' : ''}Route ${esc(p.routeLabel)} · Block ${esc(p.block)} · <b>${esc(cpType(p.startType))}</b> ${esc(cleanTime(p.startClock))} → <b>${esc(cpType(p.endType))}</b> ${esc(cleanTime(p.endClock))}</div>${grids}</div>`);
   }
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
   // Title, then the day / times line under it, a rule across the page, and
@@ -788,7 +788,7 @@ function renderCompact() {
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     <div class="cp">${blocks.join('')}</div>
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div></div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;
   fitPaddle();
 }
 
@@ -818,7 +818,7 @@ function renderTight() {
           ? ` → ${esc(cpType(p.endType))} ${esc(shh(cleanTime(p.endClock)))}` : '';
         return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(shh(cleanTime(p.startClock)))}${end}`;
       }).join(' · ');
-      const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+      const label = run.pieces.length > 1 ? (ps.length > 1 ? `Trips ${ps[0].index}–${last.index}` : `Trip ${ps[0].index}`) + ' · ' : '';
       const multi = new Set(rows.map(r => r.route)).size > 1;
       return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(shh(cleanTime(last.endClock)))}</span></div>` +
         (rows.length ? sepGrids(rows, { rn: multi }) : '') + '</div>';
@@ -890,7 +890,7 @@ function renderTight() {
       return `<b>${esc(p.routeLabel)}</b> ${esc(cpType(p.startType))} ${esc(sh(cleanTime(p.startClock)))}${end}`;
     }).join(' · ');
     const last = ps[ps.length - 1];
-    const label = run.pieces.length > 1 ? (ps.length > 1 ? `Pieces ${ps[0].index}–${last.index}` : `Piece ${ps[0].index}`) + ' · ' : '';
+    const label = run.pieces.length > 1 ? (ps.length > 1 ? `Trips ${ps[0].index}–${last.index}` : `Trip ${ps[0].index}`) + ' · ' : '';
     return `<div class="cp-piece"><div class="cp-h">${label}Block ${esc(ps[0].block)} · <span class="seq">${seq} → ${esc(cpType(last.endType))} ${esc(sh(cleanTime(last.endClock)))}</span></div>` +
       (rows.length ? tables : '') + '</div>';
   });
@@ -899,7 +899,7 @@ function renderTight() {
     <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
       ${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}</div>
     <div class="cp">${blocks.join('')}</div>
-    <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div></div>`;
+    <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;
   fitPaddle();
 }
 
