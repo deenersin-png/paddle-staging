@@ -1,6 +1,6 @@
 {
   "note": "Runs whose My Run trips differ from SEPTA's paddle PDF. Key: <depot folder in data/>|<weekday, saturday or sunday>|<run>. home.html shows these runs a stronger note.",
-  "checked": "2026-12-27",
+  "checked": "2026-12-28",
   "runs": [
     "callowhill-rail-fall-2026|sunday|858",
     "callowhill-rail-fall-2026|sunday|859",
