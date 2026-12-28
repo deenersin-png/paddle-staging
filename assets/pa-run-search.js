@@ -388,5 +388,5 @@
     };
   }
 
-  window.PaRunSearch = { create, numberBox, runRoutes, runNoOf };
+  window.PaRunSearch = { create, numberBox, runRoutes, runNoOf, routesIn, RANGES };
 })();

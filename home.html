@@ -164,7 +164,8 @@ h2.k{margin-bottom:10px}
 .net-missed ul{margin:0 0 10px;padding-left:18px;line-height:1.7}
 
 @media (max-width:640px){
-  .tab{padding:9px 10px;flex:1 1 auto}
+  .tab{padding:9px 5px;flex:1 1 auto;letter-spacing:0;white-space:nowrap}
+  .tabs{gap:4px}
   .stats{grid-template-columns:repeat(2,1fr)}
   .row{grid-template-columns:64px 1fr;grid-template-areas:"d run" "d t";row-gap:2px}
   .row .d{grid-area:d}.row .run{grid-area:run}.row .t{grid-area:t;white-space:normal}
@@ -205,8 +206,12 @@ h2.k{margin-bottom:10px}
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
 <link rel="stylesheet" href="assets/pa-ot-banner.css">
+<link rel="stylesheet" href="assets/pa-run-search.css">
+<link rel="stylesheet" href="assets/pa-prefs.css">
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
+<script src="assets/pa-run-search.js?v=2"></script>
+<script src="assets/pa-prefs.js"></script>
 <script src="assets/pa-trip-num.js"></script>
 <script src="assets/pa-trip-stops.js"></script>
 <script src="assets/pa-fit.js"></script>
@@ -231,6 +236,7 @@ h2.k{margin-bottom:10px}
   <button class="tab on" data-view="today" type="button">TODAY</button>
   <button class="tab" data-view="schedule" type="button">SCHEDULE</button>
   <button class="tab" data-view="alerts" type="button">ALERTS</button>
+  <button class="tab" data-view="prefs" type="button">PREFERENCES</button>
   <button class="tab" data-view="swap" type="button">SWAP<span class="tab-n" id="swap-n" hidden></span></button>
 </nav>
 
@@ -286,6 +292,12 @@ h2.k{margin-bottom:10px}
     <div class="card sect" id="alerts-body"></div>
   </section>
 
+  <!-- PREFERENCES: runs, routes and hours they like. assets/pa-prefs-tab.js
+       owns everything inside it. -->
+  <section id="view-prefs" hidden>
+    <div id="prefs-body"></div>
+  </section>
+
   <!-- SWAP: board, my offers, interested, new offer. assets/pa-swap-tab.js
        owns everything inside it. -->
   <section id="view-swap" hidden>
@@ -325,6 +337,7 @@ import * as E from './assets/pa-edit-sheet.js';
 import * as SU from './assets/pa-setup.js';
 import * as HV from './assets/pa-hours-view.js';
 import * as SW from './assets/pa-swap-tab.js';
+import * as PT from './assets/pa-prefs-tab.js';
 import * as SE from './assets/pa-sched-edit.js';
 import * as P from './assets/pa-push.js';
 import * as RA from './assets/pa-run-alerts.js';
@@ -372,8 +385,8 @@ function findNext(fromIso, days) {
 // ---- boot / auth ----------------------------------------------------------
 
 function showOnly(id) {
-  ['gate-out', 'gate-retry', 'gate-setup', 'view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-swap'].forEach(x => { $(x).hidden = x !== id; });
-  $('tabs').hidden = !['view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-swap'].includes(id);
+  ['gate-out', 'gate-retry', 'gate-setup', 'view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-prefs', 'view-swap'].forEach(x => { $(x).hidden = x !== id; });
+  $('tabs').hidden = !['view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-prefs', 'view-swap'].includes(id);
   $('pa-ot').hidden = $('tabs').hidden;            // signed in with a depot: the overtime button
 }
 // Holiday overtime open for the operator's depot (Paddles' gold button).
@@ -383,10 +396,11 @@ function setView(v, params) {
   ctx.view = v;
   const tab = v === 'bulk' ? 'schedule' : v;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === tab));
-  showOnly(v === 'today' ? 'view-today' : v === 'alerts' ? 'view-alerts' : v === 'bulk' ? 'view-bulk' : v === 'swap' ? 'view-swap' : 'view-schedule');
+  showOnly(v === 'today' ? 'view-today' : v === 'alerts' ? 'view-alerts' : v === 'bulk' ? 'view-bulk' : v === 'prefs' ? 'view-prefs' : v === 'swap' ? 'view-swap' : 'view-schedule');
   if (v === 'schedule') week.render();
   if (v === 'bulk') renderSchedule();
   if (v === 'alerts') renderAlerts();
+  if (v === 'prefs') prefsTab.show();
   if (v === 'swap') swap.show(params || {});
   drawSwapNews();
 }
@@ -503,6 +517,9 @@ $('sch-week').addEventListener('click', e => {
   if (idx < 0 || idx > 6 || !week.state.weekStart) return;
   openEdit(A.resolve(S.addDays(week.state.weekStart, idx), ctx.overrides));
 });
+
+// PREFERENCES tab.
+const prefsTab = PT.mount($('prefs-body'), { getUser: () => ctx.user, getProfile: () => ctx.profile });
 
 // SWAP tab. Opens to the operator's own district.
 const swap = SW.mount($('swap-body'), {
@@ -643,6 +660,7 @@ async function boot() {
   syncPhoneAlerts();
   if (offlineSince()) recover(true);     // the app was shut while offline: catch up now
   if (toSwap && !ctx.runsGate) { setView('swap', { offer: urlParams.offer, new: urlParams.new }); urlParams.view = urlParams.offer = null; urlParams.new = false; }
+  if (urlParams.view === 'prefs' && !ctx.runsGate) { setView('prefs'); urlParams.view = null; }
   swap.watch();
 }
 

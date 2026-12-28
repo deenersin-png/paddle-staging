@@ -1,0 +1,206 @@
+// ==========================================================================
+// An account holder's paddle preferences (deen, Dec 28 2026): favorite runs,
+// routes they like / don't like, and the hours, pay and swing they want.
+// Set on My Run's PREFERENCES tab (pa-prefs-tab.js); the Paddles page colors
+// and ranks every run by them. Nothing here hides a run.
+// A classic script (global PaPrefs). Needs pa-tags.js and pa-run-search.js.
+//
+//   PaPrefs.empty()                      nothing set
+//   PaPrefs.isSet(prefs)
+//   PaPrefs.score(run, prefs, slug)      { pct, color, fav, why, held } or null
+//   PaPrefs.rank(runs, prefs, slug)      Map(run -> { n, ...score })
+//   PaPrefs.explain(run, fit, total)     the pop-up that says why
+//   PaPrefs.quick()                      this phone's copy, before sign-in is known
+//   PaPrefs.local(uid)                   this phone's copy
+//   PaPrefs.load(uid)                    newest of phone and account (a promise)
+//   PaPrefs.save(uid, prefs)             phone now, account a moment later
+//
+// prefs: { routes: { '21-42': 1, '52': -1 }, runs: { '<depot folder>': ['Weekday|104'] },
+//          ranges: { start: [min, max], finish, pay, swing }, updatedAtMs }
+// ==========================================================================
+(function () {
+  'use strict';
+  if (window.PaPrefs) return;
+  const SELF = (document.currentScript && document.currentScript.src) || new URL('assets/pa-prefs.js', location.href).href;
+  const KEY = 'pa_prefs_v1_', WHO = 'pa_prefs_uid';
+  const RANGE_KEYS = ['start', 'finish', 'pay', 'swing'];
+  // How far outside the wanted range a run may be before that part is worth nothing.
+  const REACH = { start: 180, finish: 180, pay: 2, swing: 120 };
+  const GREEN = 75, YELLOW = 40;
+
+  const empty = () => ({ routes: {}, runs: {}, ranges: Object.fromEntries(RANGE_KEYS.map(k => [k, [null, null]])), updatedAtMs: 0 });
+  /** Whatever was stored, in the shape above. */
+  function clean(d) {
+    const p = empty();
+    if (!d || typeof d !== 'object') return p;
+    for (const [r, v] of Object.entries(d.routes || {})) if (v === 1 || v === -1) p.routes[r] = v;
+    for (const [s, list] of Object.entries(d.runs || {})) if (Array.isArray(list) && list.length) p.runs[s] = list.map(String);
+    for (const k of RANGE_KEYS) {
+      const r = (d.ranges || {})[k];
+      if (Array.isArray(r)) p.ranges[k] = [0, 1].map(i => typeof r[i] === 'number' ? r[i] : null);
+    }
+    p.updatedAtMs = Number(d.updatedAtMs) || 0;
+    return p;
+  }
+  const hasRange = r => r[0] != null || r[1] != null;
+  const isSet = p => !!p && (Object.keys(p.routes).length > 0 || Object.keys(p.runs).length > 0 || RANGE_KEYS.some(k => hasRange(p.ranges[k])));
+
+  // ---- how well a run fits ----
+  const routeKey = r => window.PaTags.shortRoute(r);
+  const runKey = run => window.PaTags.dayName(run.day) + '|' + String(run.runno || '').trim();
+  const isFav = (run, p, slug) => (p.runs[slug] || []).includes(runKey(run));
+
+  // Each route by the time the run spends on it: liked 1, not picked 0.5, not
+  // liked 0. So 2 hours of a route they don't like in a 10 hour run cost little.
+  function routePart(run, p) {
+    const by = new Map();
+    let all = 0;
+    for (let i = 1; i <= 10; i++) {
+      const r = String(run['r' + i] || '').trim();
+      if (!r) continue;
+      const w = Math.max(1, parseInt(run['stimeint' + i], 10) || 0), k = routeKey(r);
+      by.set(k, (by.get(k) || 0) + w); all += w;
+    }
+    const list = [...by].map(([route, min]) => ({ route, min, v: p.routes[route] || 0 }));
+    const share = v => all ? list.filter(x => x.v === v).reduce((a, x) => a + x.min, 0) / all : 0;
+    return { list, all, part: all ? 0.5 + share(1) / 2 - share(-1) / 2 : 0.5, liked: share(1), hated: share(-1) };
+  }
+  // 1 inside the range, less and less outside it.
+  function rangePart(run, k, r) {
+    const v = window.PaRunSearch.RANGES[k].of(run), [lo, hi] = r;
+    if (v == null) return null;
+    let off;
+    if (k === 'start') {                      // a clock: 11 PM to 4 AM goes over midnight
+      const fwd = (a, b) => ((b - a) % 1440 + 1440) % 1440;
+      if (lo != null && hi != null) off = fwd(lo, v) <= fwd(lo, hi) ? 0 : Math.min(fwd(v, lo), fwd(hi, v));
+      else off = lo != null ? Math.max(0, lo - v) : Math.max(0, v - hi);
+    } else off = Math.max(0, lo != null ? lo - v : 0, hi != null ? v - hi : 0);
+    return { part: Math.max(0, 1 - off / REACH[k]), off, v, over: k === 'start' && lo != null && hi != null
+      ? ((v - hi) % 1440 + 1440) % 1440 < ((lo - v) % 1440 + 1440) % 1440 : hi != null && v > hi };
+  }
+
+  /**
+   * 0-100, its color, and why. Routes count double, each range once.
+   *  - a favorite run is always 100, green
+   *  - half the run or more on routes they don't like: red
+   *  - liked routes picked, but under half the run on them: yellow at best
+   * why: [{ tone, text, lost }], lost = the points that part takes off.
+   * null when nothing they set says anything about this run.
+   */
+  const hm = m => (m >= 60 ? Math.floor(m / 60) + ' hr' : '') + (m % 60 || !m ? (m >= 60 ? ' ' : '') + Math.round(m % 60) + ' min' : '');
+  function score(run, p, slug) {
+    const fav = isFav(run, p, slug), marks = Object.values(p.routes), parts = [];
+    let cap = 100, held = '';
+    if (marks.length) {
+      const r = routePart(run, p);
+      r.list.forEach(x => parts.push({ w: 2 * x.min / (r.all || 1), part: (x.v + 1) / 2, tone: x.v > 0 ? 'green' : x.v < 0 ? 'red' : 'yellow',
+        text: 'Route ' + x.route + ', ' + (r.list.length > 1 ? hm(x.min) + ' of ' + hm(r.all) + ': ' : '') + (x.v > 0 ? 'you like it' : x.v < 0 ? 'you don\u2019t like it' : 'in between') }));
+      if (r.hated >= 0.5) { cap = YELLOW - 1; held = 'Half the run or more is on routes you don\u2019t like, so it stays red.'; }
+      else if (r.liked < 0.5 && marks.includes(1)) { cap = GREEN - 1; held = 'Less than half the run is on routes you like, so it stays yellow at best.'; }
+    }
+    for (const k of RANGE_KEYS) {
+      if (!hasRange(p.ranges[k])) continue;
+      const x = rangePart(run, k, p.ranges[k]);
+      if (!x) continue;
+      const R = window.PaRunSearch.RANGES[k], time = k === 'start' || k === 'finish';
+      const value = time ? String(run[k]).split(' ').slice(1, 3).join(' ') : k === 'pay' ? run.pay + ' hr' : x.v ? hm(x.v) : 'none';
+      const by = k === 'pay' ? Math.round(x.off * 10) / 10 + ' hr' : hm(x.off);
+      parts.push({ w: 1, part: x.part, tone: !x.off ? 'green' : x.part >= 0.5 ? 'yellow' : 'red',
+        text: R.tag + ' ' + value + ': ' + (!x.off ? 'what you want' : by + (time ? (x.over ? ' later' : ' earlier') : (x.over ? ' more' : ' less')) + ' than you want') });
+    }
+    if (!parts.length && !fav) return null;
+    const all = parts.reduce((a, x) => a + x.w, 0), raw = all ? parts.reduce((a, x) => a + x.w * x.part, 0) / all : 1;
+    const plain = Math.round(raw * 100), pct = fav ? 100 : Math.min(cap, plain);
+    return { pct, raw, fav, color: pct >= GREEN ? 'green' : pct >= YELLOW ? 'yellow' : 'red',
+      why: parts.map(x => ({ tone: x.tone, text: x.text, lost: Math.round(x.w * (1 - x.part) / all * 100) })), held: !fav && plain > cap ? held : '' };
+  }
+
+  /** The runs of one day, best first: favorite runs, then the score; equal
+   *  ones by the higher pay, then the run number. */
+  function rank(runs, p, slug) {
+    const out = new Map();
+    if (!isSet(p)) return out;
+    runs.map(run => ({ run, s: score(run, p, slug) })).filter(x => x.s)
+      .sort((a, b) => b.s.fav - a.s.fav || b.s.pct - a.s.pct || b.s.raw - a.s.raw
+        || (parseFloat(b.run.pay) || 0) - (parseFloat(a.run.pay) || 0) || (parseInt(a.run.runno, 10) || 0) - (parseInt(b.run.runno, 10) || 0))
+      .forEach((x, i) => out.set(x.run, { n: i + 1, ...x.s }));
+    return out;
+  }
+
+  // ---- "why is this #5": the pop-up behind the rank on a paddle card ----
+  function explain(run, fit, total) {
+    const esc = window.PaTags.esc, back = document.activeElement, bg = document.createElement('div');
+    const top = fit.fav ? 'This is one of your favorite runs, so it goes to the top.'
+      : fit.pct === 100 ? 'It fits everything you want.'
+      : fit.n === 1 ? 'No run fits everything you want. This one is the closest.' : '';
+    bg.className = 'pf-bg';
+    bg.innerHTML = `<div class="pf-pop" role="dialog" aria-modal="true" aria-labelledby="pf-pop-t">
+      <div class="pf-pop-h"><h2 id="pf-pop-t">Run ${esc(run.runno)} is #${fit.n} of ${total}</h2><span class="pf-rank ${fit.color}">${fit.fav ? '&#9733;' : fit.pct + '%'}</span></div>
+      ${top ? `<p>${top}</p>` : ''}
+      <ul>${fit.why.map(w => `<li><i class="${w.tone}"></i><span>${esc(w.text)}</span>${fit.fav || !w.lost ? '' : `<b>&minus;${w.lost}%</b>`}</li>`).join('')}</ul>
+      ${fit.held ? `<p>${esc(fit.held)}</p>` : ''}
+      <div class="pf-foot"><a class="fs-clear" href="home.html?view=prefs">Change preferences</a><button type="button" class="fs-go">Close</button></div></div>`;
+    const close = () => { bg.remove(); document.removeEventListener('keydown', key); if (back && back.focus) back.focus({ preventScroll: true }); };
+    const key = e => {
+      if (e.key === 'Escape') close();
+      if (e.key === 'Tab') { e.preventDefault(); const [a, b] = bg.querySelectorAll('.pf-foot > *'); (document.activeElement === b ? a : b).focus(); }
+    };
+    bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('button')) close(); });
+    document.addEventListener('keydown', key);
+    document.body.appendChild(bg);
+    bg.querySelector('button').focus({ preventScroll: true });
+  }
+
+  // ---- where it is kept: this phone, and users/{uid}/prefs/paddles ----
+  function local(uid) { try { return clean(JSON.parse(localStorage.getItem(KEY + uid))); } catch (_) { return empty(); } }
+  function setLocal(uid, p) { try { localStorage.setItem(KEY + uid, JSON.stringify(p)); localStorage.setItem(WHO, uid); } catch (_) {} }
+  function quick() {
+    try {
+      const uid = localStorage.getItem('pa_signed_in') === '1' && localStorage.getItem(WHO);
+      return uid ? local(uid) : empty();
+    } catch (_) { return empty(); }
+  }
+  async function cloud(uid) {
+    const [{ initFirebase }, F] = await Promise.all([import(new URL('pa-firebase.js', SELF).href),
+      import('https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js')]);
+    const fb = initFirebase();
+    if (!fb) throw new Error('no firebase');
+    return { F, ref: F.doc(fb.db, 'users', uid, 'prefs', 'paddles') };
+  }
+  async function push(uid, p) { const { F, ref } = await cloud(uid); await F.setDoc(ref, p); }
+
+  async function load(uid) {
+    const mine = local(uid);
+    try {
+      const { F, ref } = await cloud(uid);
+      const snap = await F.getDoc(ref), theirs = clean(snap.exists() ? snap.data() : null);
+      const now = local(uid);                 // changed while the account was answering?
+      if (theirs.updatedAtMs > now.updatedAtMs) { setLocal(uid, theirs); return theirs; }
+      if (now.updatedAtMs > theirs.updatedAtMs) push(uid, now).catch(() => {});
+      return now;
+    } catch (e) {
+      console.warn('[pa] preferences', e.code || e.message);
+      return mine;
+    }
+  }
+
+  // A change that never reached the account goes up the next time load() runs.
+  let timer = null, waiting = null;
+  function flush() {
+    clearTimeout(timer);
+    if (!waiting) return Promise.resolve();
+    const [uid, p] = waiting;
+    waiting = null;
+    return push(uid, p).catch(e => console.warn('[pa] preferences save', e.code || e.message));
+  }
+  function save(uid, p) {
+    p.updatedAtMs = Date.now();
+    setLocal(uid, p);
+    waiting = [uid, JSON.parse(JSON.stringify(p))];
+    clearTimeout(timer);
+    timer = setTimeout(flush, 1200);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+
+  window.PaPrefs = { empty, clean, isSet, score, rank, explain, routeKey, runKey, quick, local, load, save, RANGE_KEYS };
+})();

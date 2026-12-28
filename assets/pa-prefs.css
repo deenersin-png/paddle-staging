@@ -1,0 +1,46 @@
+/* Preferences: the PREFERENCES tab on My Run, and the colors on Paddles.
+   The form pieces are Detailed search's (pa-run-search.css). */
+.pf { font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; color: #08122b; padding-top: 2px !important; }
+.pf-p { font-size: 15px; line-height: 1.4; color: #3d4860; margin-top: 4px; }
+.pf .fs-chips:empty { display: none; }
+.pf-chip { min-width: 58px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 8px; cursor: pointer; font: 700 18px/1 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-chip:focus-visible { outline: 3px solid #0b4ea2; outline-offset: 2px; }
+.pf .green, .pf-pop i.green, .btn-paddle.pf-green, .pf-rank.green { background: #12753a !important; border-color: #12753a !important; color: #fff !important; }
+.pf .yellow, .pf-pop i.yellow, .btn-paddle.pf-yellow, .pf-rank.yellow { background: #ffc72c !important; border-color: #ffc72c !important; color: #08122b !important; }
+.pf .red, .pf-pop i.red, .btn-paddle.pf-red, .pf-rank.red { background: #c8102e !important; border-color: #c8102e !important; color: #fff !important; }
+.pf-chip.red { text-decoration: line-through; }
+.pf-key { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.pf-key span, .pf-sum span { padding: 4px 9px; border-radius: 5px; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.pf-sum { display: grid; gap: 6px; margin-top: 10px; }
+.pf-sum:empty { display: none; }
+.pf-sum div { display: flex; align-items: center; gap: 6px; }
+.pf-sum b { flex: 0 0 68px; font-size: 15px; }
+.pf-add { display: flex; gap: 8px; margin-top: 10px; }
+.pf-add select, .pf-add input { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 8px 10px; color: #0b4ea2; background: #fff; border: 2px solid rgba(11,78,162,.5); border-radius: 8px; font: 700 17px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-add select { flex-grow: 1.5; }
+.pf-add button { flex: 0 0 auto; min-height: 48px; padding: 0 20px; background: #0b4ea2; color: #fff; border: 0; border-radius: 8px; cursor: pointer; font: 700 17px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-foot { display: flex; gap: 10px; padding-top: 14px; }
+.pf-foot > * { min-height: 52px; border-radius: 8px; cursor: pointer; font: 700 17px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-foot .fs-go { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; padding: 0 10px; color: #fff !important; }
+
+/* Paddles: rank and match beside the PADDLE button; a tap says why. */
+button.pf-rank { border: 0; cursor: pointer; }
+button.pf-rank:focus-visible { outline: 3px solid #0b4ea2; outline-offset: -3px; }
+.pf-rank { flex-shrink: 0; border-radius: 4px; padding: 4px 7px; white-space: nowrap; font: 700 clamp(12px, 3.4cqi, 14px)/1.2 'IBM Plex Mono', monospace; }
+.pf-rank small { font-size: .85em; font-weight: 600; margin-left: 4px; }
+@container (max-width: 330px) { .pf-rank small { display: none; } }
+
+.pf-bg { position: fixed; inset: 0; z-index: 9990; background: rgba(8,18,43,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pf-pop { width: min(100%, 420px); max-height: 90vh; overflow-y: auto; background: #fff; color: #08122b; border-top: 4px solid #c8102e; border-radius: 8px; padding: 16px; font-family: 'IBM Plex Sans Condensed', system-ui, sans-serif; }
+.pf-pop-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pf-pop-h h2 { font-size: 21px; font-weight: 700; line-height: 1.2; }
+.pf-pop-h .pf-rank { font-size: 18px; }
+.pf-pop p { font-size: 16px; line-height: 1.4; margin-top: 8px; }
+.pf-pop ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.pf-pop li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid #cfd7e5; font-size: 16px; line-height: 1.3; }
+.pf-pop li i { flex: 0 0 14px; height: 14px; border-radius: 50%; }
+.pf-pop li span { flex: 1 1 auto; }
+.pf-pop li b { flex: 0 0 auto; font-weight: 700; }
+.pf-pop .pf-foot > * { flex: 1 1 0; text-align: center; }
+.pf-pop .pf-foot a { display: flex; align-items: center; justify-content: center; background: #fff; color: #0b4ea2; border: 2px solid #0b4ea2; text-decoration: none; padding: 0 8px; }
+.pf-pop .pf-foot button { background: #c8102e; color: #fff; border: 0; }

@@ -997,6 +997,7 @@ body.alt-pick .hd-tools:not(:has(#type-row:not([hidden]))) { display: none; }
 <link rel="stylesheet" href="assets/pa-menu.css">
 <link rel="stylesheet" href="assets/pa-tags.css">
 <link rel="stylesheet" href="assets/pa-run-search.css">
+<link rel="stylesheet" href="assets/pa-prefs.css">
 <style>
 /* ===== Sticky header (design system): depot, search, result types and day
    tags stay at the top; only the run cards scroll under them. The search
@@ -1106,7 +1107,8 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
 <script src="assets/pa-picks.js"></script>
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
-<script src="assets/pa-run-search.js"></script>
+<script src="assets/pa-run-search.js?v=2"></script>
+<script src="assets/pa-prefs.js"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-overtime.js"></script>
 </head>
@@ -2013,6 +2015,7 @@ function buildEmptyState() {
 // One sort of the dropdowns: key ('pay', 'start', ...) and 'asc' / 'desc'.
 function compareBy(sk, sd, a, b) {
   let av, bv;
+  if (sk === 'best') { const n = r => (RANKS.get(r) || { n: 1e9 }).n; return n(a) - n(b); }
   if (sk === 'run') { av = parseInt(a.runno) || 0; bv = parseInt(b.runno) || 0; return av - bv; }
   else if (sk === 'pay') { av = parseFloat(a.pay) || 0; bv = parseFloat(b.pay) || 0; }
   else if (sk === 'start') { av = parseFullDateTime(a.start).getTime(); bv = parseFullDateTime(b.start).getTime(); }
@@ -2031,7 +2034,41 @@ function compareBy(sk, sd, a, b) {
 // the sort itself is by start).
 const tieSort = sk => sk === 'start' ? ['pay', 'desc'] : ['start', 'asc'];
 
+// ---- the account holder's preferences (assets/pa-prefs.js, My Run's
+// PREFERENCES tab): each run's rank and match among all runs of the day, so a
+// search or another sort never changes them. Not on older picks.
+let PREFS = PaPrefs.empty(), RANKS = new Map();
+let wantBest = new URLSearchParams(location.search).get('sort') === 'best';
+function usePrefs(p) {
+  if (PICK_PARAM === 'older') return;
+  const was = JSON.stringify(PREFS);
+  PREFS = p;
+  const sel = document.getElementById('sort-sel'), opt = sel.querySelector('[value="best"]'), on = PaPrefs.isSet(p);
+  if (on && !opt) sel.insertAdjacentHTML('afterbegin', '<option value="best">Best match</option>');
+  if (!on && opt) { if (sel.value === 'best') sel.value = 'run-asc'; opt.remove(); }
+  if (on && wantBest) { sel.value = 'best'; wantBest = false; }
+  if (was !== JSON.stringify(p) && STATE.runs.length) render();
+}
+function rankRuns() {
+  const seen = new Set();
+  RANKS = PaPrefs.rank(STATE.runs.filter(r => r.day === STATE.currentDay && !seen.has(versionKey(r)) && seen.add(versionKey(r))), PREFS, STATE.currentDistrict);
+}
+usePrefs(PaPrefs.quick());
+window.addEventListener('pa:auth', e => {
+  const u = e.detail.user;
+  if (!u) { usePrefs(PaPrefs.empty()); return; }
+  usePrefs(PaPrefs.local(u.uid));
+  PaPrefs.load(u.uid).then(usePrefs);
+});
+
+document.getElementById('grid').addEventListener('click', e => {
+  const b = e.target.closest('[data-why]');
+  const hit = b && [...RANKS].find(([, fit]) => String(fit.n) === b.dataset.why);
+  if (hit) PaPrefs.explain(hit[0], hit[1], RANKS.size);
+});
+
 function render() {
+  rankRuns();
   const sort = document.getElementById('sort-sel').value;
   NUMBER.drawTypes();
   let filtered = filterRuns(SEARCH.filter);
@@ -2056,10 +2093,11 @@ function render() {
       '&run=' + encodeURIComponent(run.runno) + '&day=' + String(run.day).toLowerCase();
   };
   grid.innerHTML = filtered.map(run => {
+    const fit = RANKS.get(run);
     const pdfLink = STATE.pdfLinks[run.day + '-' + run.runno] || {};
     const paddleLink = isMobile ? pdfLink.moblink : pdfLink.pclink;
     const paddleBtn = paddleLink
-      ? `<a class="btn-paddle show" href="${paddleLink}" target="_blank">PADDLE</a>`
+      ? `<a class="btn-paddle show${fit ? ' pf-' + fit.color : ''}" href="${paddleLink}" target="_blank">PADDLE</a>`
       : '';
 
     const runRoutes = getRunRoutes(run);
@@ -2118,7 +2156,7 @@ function render() {
         <div class="card-head">
           <div class="card-head-top">
             ${PaTags.runTag(run.runno, run.day, printLink(run) || paddleLink, printLink(run) ? { cls: 'pa-print' } : null)}
-            <div class="run-actions">${pickedBadge}${paddleBtn}</div>
+            <div class="run-actions">${pickedBadge}${fit ? `<button type="button" class="pf-rank ${fit.color}" data-why="${fit.n}" aria-label="Number ${fit.n}, ${fit.fav ? 'your favorite run' : fit.pct + '% match'}. Why?">#${fit.n}<small>${fit.fav ? '&#9733;' : fit.pct + '%'}</small></button>` : ''}${paddleBtn}</div>
           </div>
           <div class="card-head-bottom">
             ${vDaysBadge(run)}

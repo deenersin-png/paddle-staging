@@ -35,15 +35,15 @@ import { initFirebase } from './pa-firebase.js';
 // document's subcollections, so a new one must be added here as well.
 const USER_SUBCOLLECTIONS = [
   'settings', 'favorites', 'timesheets', 'devices', 'patterns',
-  'assignments', 'vacations', 'alertSync', 'swapBlocks'
+  'assignments', 'vacations', 'alertSync', 'swapBlocks', 'prefs'
 ];
 
 // Keys that hold this account's copy on the phone. {uid} is filled in.
 const LOCAL_PER_UID = [
-  'pa_profile_v1_', 'pa_schedule_v1_', 'pa_run_alerts_v3_', 'pa_setup_v1_', 'pa_swap_manual_v1_'
+  'pa_profile_v1_', 'pa_schedule_v1_', 'pa_run_alerts_v3_', 'pa_setup_v1_', 'pa_swap_manual_v1_', 'pa_prefs_v1_'
 ];
 const LOCAL_ACCOUNT = [
-  'pa_push_device', 'pa_notify', 'pa_swap_contact', 'pa_swap_pending', 'pa_swap_name',
+  'pa_push_device', 'pa_notify', 'pa_swap_contact', 'pa_swap_pending', 'pa_swap_name', 'pa_prefs_uid',
   'pa_migrated_v1', 'pa_localUpdatedAt'
 ];
 

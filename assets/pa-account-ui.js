@@ -416,6 +416,18 @@ function buildSignedIn(body) {
 
   // My run and Weekly hours are not repeated here: the profile icon at the
   // top right opens My Run.
+  // Preferences live on My Run's PREFERENCES tab; the Paddles page uses them.
+  if (!incomplete(profile)) {
+    const likes = el('button', 'pa-ghost');
+    likes.type = 'button';
+    likes.textContent = 'Preferences';
+    likes.addEventListener('click', () => {
+      const tab = onSetupPage() && document.querySelector('.tab[data-view="prefs"]');
+      if (tab) { closeModal(); tab.click(); window.scrollTo(0, 0); } else location.href = 'home.html?view=prefs';
+    });
+    stack.appendChild(likes);
+  }
+
   const edit = el('button', 'pa-ghost');
   edit.type = 'button';
   edit.textContent = 'Edit profile';
