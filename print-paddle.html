@@ -84,18 +84,21 @@
   /* Compact layout: about half a landscape page. */
   /* One big frame round the whole paddle, hugging its width (folds into a
      shirt pocket); each piece in its own frame inside it (deen). */
-  .cp{font-size:10px;border:2px solid var(--ink);border-radius:6px;padding:6px 8px;width:fit-content;max-width:100%}
+  /* No frames (deen, Dec 28): a wide paddle's leader / follower ran over them.
+     The pieces are split by a rule; fitPaddle() shrinks a paddle too wide
+     for the page. */
+  .cp{font-size:10px;width:fit-content}
   /* width 0 / min-width 100%: the title line wraps to the pieces' width instead of widening the frame. */
   .cp-title{font-size:16px;font-weight:800}
   .cp-top{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding:1px 0 4px;margin-bottom:8px;font-size:10.5px}
   .cp-top .cp-day{font-weight:700}
   .cp-top b{font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
-  .cp-piece{margin-bottom:6px;break-inside:avoid;border:1.5px solid var(--ink);border-radius:5px;padding:4px 6px}
-  .cp-h{border:1.5px solid var(--ink);border-radius:4px;padding:2px 6px;font-size:10.5px;font-weight:600;display:inline-block;margin-bottom:2px}
+  .cp-piece{margin-bottom:6px;break-inside:avoid;border-top:1.5px solid var(--ink);padding:4px 0 0}
+  .cp-h{padding:0 0 2px;font-size:10.5px;font-weight:600;display:block;margin-bottom:2px}
   .cg-rt{font-size:9.5px;font-weight:800;margin:3px 0 1px}
   /* ?layout=tight: one grid per block, the frame full width, less padding. */
-  .tight .cp{width:auto;padding:3px 4px;border-radius:4px}
-  .tight .cp-piece{margin-bottom:3px;padding:2px 4px;border-radius:4px}
+  .tight .cp{width:auto}
+  .tight .cp-piece{margin-bottom:3px;padding:2px 0 0}
   .tight .cp-h{display:block;border:0;border-bottom:1px solid var(--ink);border-radius:0;padding:0 0 2px;margin-bottom:1px}
   .tight .cp-h .seq{font-weight:500}
   .tight table.cg{width:100%}
@@ -200,6 +203,17 @@ function fitSheet() {
   sheet.style.zoom = w < full + 10 ? String(w / full) : '';
 }
 addEventListener('resize', fitSheet);
+// A paddle wider than the page (many stop columns plus leader / follower)
+// gets smaller type until it fits the page's width (deen, Dec 28).
+function fitPaddle() {
+  const cp = sheet.querySelector('.cp');
+  if (!cp) return;
+  const z = sheet.style.zoom; sheet.style.zoom = ''; cp.style.zoom = '';
+  const page = 9.9 * 96;                        // landscape letter less margins, a little to spare
+  const need = Math.max(cp.scrollWidth, ...[...cp.querySelectorAll('table')].map(t => t.scrollWidth));
+  if (need > page + 6) cp.style.zoom = String(Math.floor(page / need * 1000) / 1000);
+  sheet.style.zoom = z;
+}
 addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
 addEventListener('afterprint', fitSheet);
 fitSheet();
@@ -580,6 +594,7 @@ function render() {
     </div>` : ''}
     ${pieceHtml.join('')}
     <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+  fitPaddle();
 }
 // ---- Compact layout (deen): the whole run on about half a landscape page --
 // Like SEPTA's paddle grid: one row per trip, the route's timepoints as
@@ -752,6 +767,7 @@ function renderCompact() {
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     <div class="cp">${blocks.join('')}</div>
     <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+  fitPaddle();
 }
 
 // ?layout=tight (second option, deen Dec 26): the pieces a block runs one
@@ -862,6 +878,7 @@ function renderTight() {
       ${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}</div>
     <div class="cp">${blocks.join('')}</div>
     <div class="foot">Unofficial: compare with the official paddle before use. Your SEPTA paddle and dispatcher come first.</div>`;
+  fitPaddle();
 }
 
 main().catch(e => { console.error(e); sheet.innerHTML = '<div class="msg err">Could not load the paddle. Check your signal and try again.</div>'; });
