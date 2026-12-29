@@ -5,7 +5,7 @@ Two kinds of phone notification, both sent through Firebase Cloud Messaging:
 - **My run.** Two report alerts (default 30 and 1 min before report time) and
   an alert at every departure (default on time: the pull-out, each trip, the
   next piece). Each has its own switch and lead time. They arrive with the app
-  closed; there are no in-app alerts. Screen: **My run → ALERTS**.
+  closed; there are no in-app alerts. Screen: **Account → Edit phone alerts**.
 - **Swap board.** Someone is interested in your offer, you were picked, a swap
   was marked arranged (with the reminder that the dispatcher must approve it),
   a picked offer was cancelled.
@@ -52,7 +52,7 @@ writes $0.18 per 100,000). Set a budget alert anyway (Firebase console → Usage
 and billing → Details & settings) so Google emails you if that ever changes.
 
 Someone who does not open the app for a week stops getting departure alerts,
-and after two weeks report alerts, until they open it again; the ALERTS screen
+and after two weeks report alerts, until they open it again; the alert editor
 says so.
 
 A budget alert only emails. What limits the bill:
@@ -86,8 +86,8 @@ The first deploy also switches on the Google services functions need (Cloud
 Functions, Cloud Build, Artifact Registry, Cloud Run, Eventarc, Cloud
 Scheduler), which takes a few minutes.
 
-Then each operator turns it on per phone: ALERTS → **Alert my phone before my
-run**, or **Get swap alerts on this phone** under MY OFFERS. On iPhone that only
+Then each operator turns it on per phone: Account → **Turn on phone
+alerts**, or **Get swap alerts on this phone** under MY OFFERS. On iPhone that only
 works once the app is added to the Home Screen (Apple's rule for web push).
 
 Logs: `npm --prefix functions run logs`.

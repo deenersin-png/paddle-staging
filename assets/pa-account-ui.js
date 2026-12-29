@@ -107,7 +107,8 @@ async function onAuthChange(e) {
     if (store) store.detach();
   }
   renderButton();
-  if (overlay && !overlay.hidden) renderModal();
+  // Not over the alert editor: what is being typed there would be lost.
+  if (overlay && !overlay.hidden && !(user && overlay.querySelector('.al-edit'))) renderModal();
 }
 
 // ---- header button --------------------------------------------------------
@@ -400,6 +401,20 @@ function buildSignedIn(body) {
   });
   body.appendChild(grid);
 
+  // Phone alerts, right under the account details (deen, Dec 28): listed to
+  // read on every page, changed with the button under them.
+  if (!incomplete(profile)) {
+    const al = el('div', 'pf-acct');
+    al.hidden = true;
+    const b = el('button', 'pa-ghost');
+    b.type = 'button';
+    b.textContent = 'Edit phone alerts';
+    b.style.marginBottom = '20px';
+    b.addEventListener('click', () => editAlerts(body));
+    body.append(al, b);
+    showAlerts(al, b, user.uid);
+  }
+
   const stack = el('div', 'pa-stack');
 
   // An account that never finished setup gets one thing to do, said plainly.
@@ -466,6 +481,64 @@ function buildSignedIn(body) {
   body.appendChild(foot);
 }
 
+// The look of the lists in this window (assets/pa-prefs.css).
+function listCss() {
+  if (document.querySelector('link[href*="pa-prefs.css"]')) return;
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('./pa-prefs.css?v=4', import.meta.url).href;
+  document.head.appendChild(css);
+}
+
+// The phone alerts as saved (assets/pa-notify.js), one line each.
+async function showAlerts(box, btn, uid) {
+  try {
+    listCss();
+    const N = await import('./pa-notify.js'), P = await import('./pa-push.js');
+    const lead = (on, min, what) => !on ? 'Off' : min ? min + ' min before ' + what : 'At ' + what + ' time';
+    const draw = () => {
+      const s = N.getSettings();
+      const rows = [['Phone alerts', !s.pushEnabled ? 'Off' : P.registeredHere(uid) ? 'On' : 'On, but not on this phone']];
+      if (s.pushEnabled) {
+        rows.push(['Report alert', lead(s.report1On, s.report1Lead, 'report')],
+          ['Second report', lead(s.report2On, s.report2Lead, 'report')],
+          ['Departures', lead(s.depOn, s.depLead, 'departure')]);
+      }
+      box.textContent = '';
+      const k = el('div', 'pa-cell-k'); k.textContent = 'My phone alerts';
+      const list = el('div', 'pf-list'), dl = el('dl');
+      rows.forEach(([t, v]) => {
+        const dt = el('dt'), dd = el('dd');
+        dt.textContent = t; dd.textContent = v;
+        dl.append(dt, dd);
+      });
+      list.appendChild(dl);
+      box.append(k, list);
+      box.hidden = false;
+      btn.textContent = s.pushEnabled ? 'Edit phone alerts' : 'Turn on phone alerts';
+    };
+    draw();
+    // My Run keeps the settings loaded; other pages fetch the account's copy.
+    const stop = N.onChange(() => { if (box.isConnected) draw(); else stop(); });
+    if (!onSetupPage()) await N.attach(uid);
+  } catch (err) { console.warn('[pa] alerts list', err.message); }
+}
+
+// The editor is My Run's (home.html), the page that knows the schedule the
+// alerts are planned from. Any other page goes there, and it opens by itself.
+function editAlerts(body) {
+  if (!onSetupPage()) { location.href = 'home.html?view=alerts'; return; }
+  if (!window.PaAlertsEdit) { showMsg('Your schedule is still loading. Try again in a moment.', 'err'); return; }
+  body.textContent = '';
+  const box = el('div', 'al-edit');
+  body.appendChild(box);
+  window.PaAlertsEdit(box, saved => {
+    renderModal();
+    if (saved) showMsg('Phone alerts saved.', 'ok');
+  });
+  if (overlay) overlay.querySelector('.pa-card').scrollTop = 0;
+}
+
 // The operator's own preferences, as saved (assets/pa-prefs.js). The files it
 // needs are only fetched when the page does not have them.
 async function showPreferences(box, uid) {
@@ -473,12 +546,7 @@ async function showPreferences(box, uid) {
     if (!window.PaTags) await import('./pa-tags.js');
     if (!window.PaRunSearch) await import('./pa-run-search.js?v=2');
     if (!window.PaPrefs) await import('./pa-prefs.js?v=4');
-    if (!document.querySelector('link[href*="pa-prefs.css"]')) {
-      const css = document.createElement('link');
-      css.rel = 'stylesheet';
-      css.href = new URL('./pa-prefs.css?v=4', import.meta.url).href;
-      document.head.appendChild(css);
-    }
+    listCss();
     const P = window.PaPrefs;
     const draw = p => {
       box.hidden = !P.isSet(p);
@@ -750,7 +818,12 @@ function googleMark() {
 
 function mount() {
   // The menu's Account / Sign in item asks for the window with this event.
-  window.addEventListener('pa:open-account', () => openAccount(slot && slot.querySelector('.pa-btn')));
+  // detail.edit 'alerts' (home.html?view=alerts) goes on to the alert editor.
+  window.addEventListener('pa:open-account', async e => {
+    await openAccount(slot && slot.querySelector('.pa-btn'));
+    const body = user && e.detail && e.detail.edit === 'alerts' && overlay.querySelector('.pa-card-body');
+    if (body) editAlerts(body);
+  });
   slot = document.getElementById('pa-slot');
   if (!slot) return;                       // page not wired; do nothing
   renderButton();

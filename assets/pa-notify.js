@@ -105,7 +105,7 @@ export async function senderStatus() {
 }
 
 /**
- * What the ALERTS screen says about the sender: { kind, text }, kind being
+ * What the alert editor says about the sender: { kind, text }, kind being
  * 'ok' | 'warn' | 'err'. Pure, so it can be checked without a database.
  * `st` is senderStatus()'s answer (null = the sender has never run).
  */

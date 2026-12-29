@@ -74,7 +74,8 @@ a.chip{text-decoration:none}
 .live-sect{margin:14px 0 12px}
 .live-h{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:0 0 8px 2px}
 .leader-cards > .bt + .bt{margin-top:8px}
-/* ALERTS: one row per phone alert, switch on the left, lead time on the right */
+/* Phone alerts, edited in the Account window: one row per alert, switch on
+   the left, lead time on the right */
 .al-rows{margin-top:12px;border:1px solid var(--line);border-radius:4px;overflow:hidden}
 .al-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;background:var(--ink);border-bottom:1px solid var(--line)}
 .al-row:last-child{border-bottom:none}
@@ -84,7 +85,9 @@ a.chip{text-decoration:none}
 .al-lead .pa-input{width:64px;text-align:center;padding:8px 6px;margin:0}
 .al-row.off .al-lead{opacity:.45}
 .al-lead span{display:inline-block;width:150px}
-@media (max-width:480px){.al-row{flex-wrap:wrap}.al-lead span{width:auto}}
+@media (max-width:480px){.al-row{flex-wrap:wrap}.al-lead{flex:1 0 100%}.al-lead span{width:auto}}
+.al-foot{display:flex;gap:8px;margin-top:12px}
+.al-foot > *{flex:1 1 0;margin:0}
 
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:12px}
 .stat{background:var(--ink);padding:10px 12px}
@@ -235,7 +238,6 @@ h2.k{margin-bottom:10px}
 <nav class="tabs" id="tabs" hidden>
   <button class="tab on" data-view="today" type="button">TODAY</button>
   <button class="tab" data-view="schedule" type="button">SCHEDULE</button>
-  <button class="tab" data-view="alerts" type="button">ALERTS</button>
   <button class="tab" data-view="prefs" type="button">PREFERENCES</button>
   <button class="tab" data-view="swap" type="button">SWAP<span class="tab-n" id="swap-n" hidden></span></button>
 </nav>
@@ -286,10 +288,6 @@ h2.k{margin-bottom:10px}
       <div class="preview" id="sch-list"></div>
       <div class="hint" id="sch-legend">Tap a day to change it. Past days are editable too.</div>
     </div>
-  </section>
-
-  <section id="view-alerts" hidden>
-    <div class="card sect" id="alerts-body"></div>
   </section>
 
   <!-- PREFERENCES: routes and hours they like. assets/pa-prefs-tab.js
@@ -385,8 +383,8 @@ function findNext(fromIso, days) {
 // ---- boot / auth ----------------------------------------------------------
 
 function showOnly(id) {
-  ['gate-out', 'gate-retry', 'gate-setup', 'view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-prefs', 'view-swap'].forEach(x => { $(x).hidden = x !== id; });
-  $('tabs').hidden = !['view-today', 'view-schedule', 'view-bulk', 'view-alerts', 'view-prefs', 'view-swap'].includes(id);
+  ['gate-out', 'gate-retry', 'gate-setup', 'view-today', 'view-schedule', 'view-bulk', 'view-prefs', 'view-swap'].forEach(x => { $(x).hidden = x !== id; });
+  $('tabs').hidden = !['view-today', 'view-schedule', 'view-bulk', 'view-prefs', 'view-swap'].includes(id);
   $('pa-ot').hidden = $('tabs').hidden;            // signed in with a depot: the overtime button
 }
 // Holiday overtime open for the operator's depot (Paddles' gold button).
@@ -396,10 +394,9 @@ function setView(v, params) {
   ctx.view = v;
   const tab = v === 'bulk' ? 'schedule' : v;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === tab));
-  showOnly(v === 'today' ? 'view-today' : v === 'alerts' ? 'view-alerts' : v === 'bulk' ? 'view-bulk' : v === 'prefs' ? 'view-prefs' : v === 'swap' ? 'view-swap' : 'view-schedule');
+  showOnly(v === 'today' ? 'view-today' : v === 'bulk' ? 'view-bulk' : v === 'prefs' ? 'view-prefs' : v === 'swap' ? 'view-swap' : 'view-schedule');
   if (v === 'schedule') week.render();
   if (v === 'bulk') renderSchedule();
-  if (v === 'alerts') renderAlerts();
   if (v === 'prefs') prefsTab.show();
   if (v === 'swap') swap.show(params || {});
   drawSwapNews();
@@ -555,7 +552,7 @@ window.addEventListener('pa:auth', e => {
   if (!ctx.user) {
     ctx.authToken++;
     ctx.runsGate = false;
-    A.detach(); N.detach(); ctx.profile = null; swap.reset(); $('swap-n').hidden = true; ctx.swapNews = null;
+    A.detach(); N.detach(); window.PaAlertsEdit = null; alertsUi = null; ctx.phoneAlerts = null; ctx.profile = null; swap.reset(); $('swap-n').hidden = true; ctx.swapNews = null;
     showOnly('gate-out'); drawSwapNews(); $('hd-ctx').textContent = ''; renderSyncLine();
     return;
   }
@@ -625,7 +622,7 @@ function syncPhoneAlerts(now, force) {
       ctx.phoneAlerts = { error: e.code || e.message || 'error' };
       console.warn('[pa] phone alerts', ctx.phoneAlerts.error);
     }
-    if (ctx.view === 'alerts') renderAlerts();
+    drawAlertStatus();
   }, now ? 0 : 3000);
 }
 
@@ -651,7 +648,7 @@ async function boot() {
   setView('today');
   await A.attach(ctx.user.uid);          // returns at once when this device has a copy
   renderSyncLine();
-  N.attach(ctx.user.uid).catch(() => {});
+  N.attach(ctx.user.uid).catch(() => {}).then(() => { if (ctx.user) window.PaAlertsEdit = openAlertsEdit; });
   N.registerSW();
   checkPush();                           // a changed or dropped push registration, mended
   ctx.drawnVersion = A.getState().version;
@@ -661,6 +658,8 @@ async function boot() {
   if (offlineSince()) recover(true);     // the app was shut while offline: catch up now
   if (toSwap && !ctx.runsGate) { setView('swap', { offer: urlParams.offer, new: urlParams.new }); urlParams.view = urlParams.offer = null; urlParams.new = false; }
   if (urlParams.view === 'prefs' && !ctx.runsGate) { setView('prefs'); urlParams.view = null; }
+  // Phone alerts live in the Account window (deen, Dec 28).
+  if (urlParams.view === 'alerts' && !ctx.runsGate) { urlParams.view = null; window.dispatchEvent(new CustomEvent('pa:open-account', { detail: { edit: 'alerts' } })); }
   swap.watch();
 }
 
@@ -908,7 +907,7 @@ function checkPush(force) {
   ctx.pushCheckedAt = Date.now();
   ctx.pushChecking = true;
   P.refreshPush(ctx.user.uid)
-    .then(r => { if (r === 'reconnected' && ctx.view === 'alerts') renderAlerts(); })
+    .then(r => { if (r === 'reconnected') renderAlerts(); })
     .finally(() => { ctx.pushChecking = false; });
   syncPhoneAlerts();
 }
@@ -1422,10 +1421,12 @@ function attachPrintLink(cardEl, r, iso, day) {
   RC.setPaddleUrl(cardEl, a.href);
 }
 
-// ---- ALERTS ---------------------------------------------------------------
+// ---- PHONE ALERTS (edited in the Account window) ---------------------------
 // Every alert is a phone notification, sent by the server even with the app
 // closed (assets/pa-run-alerts.js plans them, functions/ sends them). There is
 // no in-app alert. Each kind has its own switch and its own lead time.
+// The Account window (assets/pa-account-ui.js) lists them on every page and
+// opens this editor here, where the schedule they are planned from is loaded.
 
 const ALERT_ROWS = [
   ['report1', 'Report alert', 'min before report'],
@@ -1433,13 +1434,27 @@ const ALERT_ROWS = [
   ['dep', 'Departure alerts', 'min before each departure']
 ];
 
+let alertsUi = null;      // { box, done, draft, status }: the open editor
+/** Fill `box` with the editor. done(saved) goes back to the Account window. */
+function openAlertsEdit(box, done) {
+  const s = N.getSettings();
+  const draft = {};
+  ALERT_ROWS.forEach(([id]) => { draft[id + 'On'] = !!s[id + 'On']; draft[id + 'Lead'] = s[id + 'Lead']; });
+  alertsUi = { box, done, draft, status: null };
+  renderAlerts();
+}
+
 function renderAlerts() {
-  const body = $('alerts-body'); body.textContent = '';
+  if (!alertsUi || !alertsUi.box.isConnected) return;
+  const { box: body, draft, done } = alertsUi;
+  body.textContent = '';
+  alertsUi.status = null;
+  const back = () => { const b = el('button', 'pa-ghost', 'Back'); b.type = 'button'; b.addEventListener('click', () => done(false)); return b; };
   const s = N.getSettings(), sup = N.support(), uid = ctx.user && ctx.user.uid;
   body.appendChild(el('h2', 'k', 'Phone alerts'));
   body.appendChild(el('div', 'hint', 'Sent to your phone, even when the app is closed. They use the scheduled times; a late bus ahead never moves them.'));
   if (!P.pushConfigured()) {
-    body.appendChild(el('div', 'msgline warn', 'Phone alerts are not switched on for this app yet.'));
+    body.appendChild(el('div', 'msgline warn', 'Phone alerts are not switched on for this app yet.'), back());
     return;
   }
   if (sup.ios && !sup.standalone) {
@@ -1462,41 +1477,44 @@ function renderAlerts() {
     });
     body.appendChild(on);
   }
-  if (!s.pushEnabled) { body.appendChild(status); return; }
+  if (!s.pushEnabled) { const b = back(); b.style.marginTop = '8px'; body.append(status, b); return; }
 
-  // One row per alert: switch, lead time.
+  // One row per alert: switch, lead time. Nothing changes until Save.
   const rows = el('div', 'al-rows');
-  const changed = patch => N.save(patch).then(() => { ctx.phoneAlerts = null; renderAlerts(); syncPhoneAlerts(true); });
   ALERT_ROWS.forEach(([id, label, unit]) => {
-    const row = el('div', 'al-row' + (s[id + 'On'] ? '' : ' off'));
+    const row = el('div', 'al-row' + (draft[id + 'On'] ? '' : ' off'));
     const sw = el('label', 'check');
-    const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!s[id + 'On'];
-    cb.addEventListener('change', () => changed({ [id + 'On']: cb.checked }));
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = draft[id + 'On'];
     sw.append(cb, document.createTextNode(label));
     const lead = el('label', 'al-lead');
     const inp = el('input', 'pa-input'); inp.type = 'number'; inp.inputMode = 'numeric';
-    inp.min = '0'; inp.max = String(N.MAX_LEAD_MIN); inp.step = '1'; inp.value = String(s[id + 'Lead']);
-    inp.disabled = !s[id + 'On'];
+    inp.min = '0'; inp.max = String(N.MAX_LEAD_MIN); inp.step = '1'; inp.value = String(draft[id + 'Lead']);
+    inp.disabled = !draft[id + 'On'];
     inp.setAttribute('aria-label', label + ', ' + unit);
-    inp.addEventListener('change', () => {
-      const v = N.clampLead(inp.value, N.DEFAULTS[id + 'Lead']);
-      inp.value = String(v);
-      if (v !== s[id + 'Lead']) changed({ [id + 'Lead']: v });
-    });
+    cb.addEventListener('change', () => { draft[id + 'On'] = cb.checked; inp.disabled = !cb.checked; row.classList.toggle('off', !cb.checked); });
+    // An emptied box keeps the saved time; it never turns into 0.
+    inp.addEventListener('input', () => { draft[id + 'Lead'] = inp.value.trim() === '' ? s[id + 'Lead'] : N.clampLead(inp.value, s[id + 'Lead']); });
+    inp.addEventListener('change', () => { inp.value = String(draft[id + 'Lead']); });
     lead.append(inp, el('span', null, unit));
     row.append(sw, lead);
     rows.appendChild(row);
   });
   body.appendChild(rows);
 
-  const pa = ctx.phoneAlerts;
-  const when = ms => new Date(ms).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  status.className = 'msgline' + (pa && pa.error ? ' err' : pa && pa.next ? ' ok' : '');
-  status.textContent = !pa ? 'Planning your alerts…'
-    : pa.error ? 'Could not save your alerts (' + pa.error + '). They will be tried again when the app next opens.'
-    : !pa.next ? 'Nothing to send in the next ' + RA.PLAN_DAYS + ' days.'
-    : 'Next: ' + when(pa.next.sendAtMs) + ' · ' + pa.next.title + '. '
-      + pa.reports + ' report and ' + pa.departures + ' departure alerts planned.';
+  const foot = el('div', 'al-foot');
+  const save = el('button', 'pa-submit', 'Save'); save.type = 'button';
+  save.addEventListener('click', () => {
+    // Kept on the phone at once; the account copy follows when there is signal.
+    N.save({ ...draft });
+    ctx.phoneAlerts = null;
+    syncPhoneAlerts(true);
+    done(true);
+  });
+  foot.append(back(), save);
+  body.appendChild(foot);
+
+  alertsUi.status = status;
+  drawAlertStatus();
   body.appendChild(status);
   body.appendChild(el('div', 'hint', 'Report alerts are planned ' + RA.PLAN_DAYS + ' days ahead and departure alerts '
     + (RA.DEP_DAYS - 2) + ' days ahead. Open the app at least once a week to keep them coming.'));
@@ -1535,7 +1553,21 @@ function renderAlerts() {
     syncPhoneAlerts(true, true);
   });
   body.appendChild(off);
-  if (!pa) syncPhoneAlerts(true);
+  if (!ctx.phoneAlerts) syncPhoneAlerts(true);
+}
+
+// What is planned now, from the saved settings. Only this line is redrawn
+// when a plan lands, so it never disturbs what is being typed.
+function drawAlertStatus() {
+  const status = alertsUi && alertsUi.status, pa = ctx.phoneAlerts;
+  if (!status) return;
+  const when = ms => new Date(ms).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  status.className = 'msgline' + (pa && pa.error ? ' err' : pa && pa.next ? ' ok' : '');
+  status.textContent = !pa ? 'Planning your alerts…'
+    : pa.error ? 'Could not save your alerts (' + pa.error + '). They will be tried again when the app next opens.'
+    : !pa.next ? 'Nothing to send in the next ' + RA.PLAN_DAYS + ' days.'
+    : 'Next: ' + when(pa.next.sendAtMs) + ' · ' + pa.next.title + '. '
+      + pa.reports + ' report and ' + pa.departures + ' departure alerts planned.';
 }
 
 // ---- SCHEDULE -------------------------------------------------------------

@@ -61,7 +61,7 @@ export async function sendDue(deps, nowMs) {
       if (n) out.sent++;
     } catch (e) { if (log) log.error('run alert failed', { uid: a.uid, error: String(e) }); }
   }
-  // Heartbeat, so the ALERTS screen can say whether the sender is running.
+  // Heartbeat, so the alert editor can say whether the sender is running.
   if (deps.serverTimestamp) {
     await db.collection('config').doc('pushSender').set({ lastRunAt: deps.serverTimestamp(), lastDue: out.due }, { merge: true });
   }
