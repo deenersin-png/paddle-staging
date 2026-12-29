@@ -645,7 +645,7 @@ function dayTypeOfDate(date) {
 
 // Holidays + alternate schedules (assets/pa-holiday.js): calendar-days.json
 // = each date's services (tripsOfDate) and whether an alternate timetable
-// with no paddles runs; calendar-overrides.json = the older Sunday-holiday map.
+// runs (its paddles: paddleOf); calendar-overrides.json = the older Sunday-holiday map.
 async function loadCalendarOverrides() {
   try {
     const d = await PaHoliday.load();
@@ -664,7 +664,7 @@ function renderHolidayLive() {
   const depot = document.getElementById('depotSelect').value;
   if (holidayData && depot && paddle.loaded) {
     const routes = depotRoutes(depot);
-    html = PaHoliday.noticeHtml(PaHoliday.info(PaHoliday.todayIso(), routes, holidayData), { page: 'live' });
+    html = PaHoliday.noticeHtml(PaHoliday.info(PaHoliday.todayIso(), routes, holidayData), { page: 'live', altRuns: altPaddles.has(depot) });
   }
   if (el.innerHTML !== html) el.innerHTML = html;
 }
@@ -1217,6 +1217,35 @@ function loadRunVariants() {
     .then(r => r.ok ? r.json() : {}).catch(() => { runVariantsP = null; return {}; });
   return runVariantsP;
 }
+// The depots' ALTERNATE paddles (data/manifest-alternate-<pick>.json, the ones
+// the Alternates page shows): depot label → folder. On a weekday SEPTA runs its
+// alternate schedule (calendar-days.json `alt`) those depots work these, not
+// the regular weekday ones: other runs, blocks and pull-ins. With the regular
+// ones on such a day, trips after a block's regular pull-in were taken for
+// phantom and hidden (Dec 29 2026: 1,021 of 14,454). A depot without
+// alternate paddles works its regular weekday paddle that day.
+let altPaddles = new Map();
+async function loadAltPaddles(manifest) {
+  const m = ((manifest.districts || [])[0] || {}).name || '';
+  const pick = m.match(/-(summer|fall|spring|winter)-?(\d{4})$/i);
+  if (!pick) return;
+  try {
+    const r = await fetch(PADDLE_BASE + '/manifest-alternate-' + pick[1].toLowerCase() + '-' + pick[2] + '.json');
+    if (!r.ok) return;
+    altPaddles = new Map(((await r.json()).districts || []).map(d => [d.label || d.name, d.name]));
+  } catch (e) {}
+}
+function isAltWeekday(date) {
+  const e = calendarDays[isoOfDate(date)];
+  return !!(e && e.alt && dayTypeOfDate(date) === 'weekday');
+}
+// The paddle a depot works on a date: { slug (folder), file, label }.
+function paddleOf(district, date) {
+  const day = dayTypeOfDate(date);
+  const alt = isAltWeekday(date) && altPaddles.get(district.label || district.name);
+  return alt ? { slug: alt, file: 'alternate', label: 'Alternate' }
+             : { slug: district.name, file: day, label: day.charAt(0).toUpperCase() + day.slice(1) };
+}
 function rowsForDate(rows, variants, slug, dayType, date) {
   const label = String(dayType || '').charAt(0).toUpperCase() + String(dayType || '').slice(1).toLowerCase();
   const byRun = (((variants || {}).districts || {})[slug] || {})[label] || {};
@@ -1268,7 +1297,7 @@ function pickAddRun(byBlock, u, depot, depotRoutes, nightBlocks) {
   if (!runno) return;
   // The run as the Paddle App's scorecard shows it: number, its routes
   // in paddle order, its paddle link. Shared by its pieces below.
-  const run = { runno, depot, link: u.links.get(runno) || '', routes: [], pieces: [], night: !!u.night, lastNight: !!u.lastNight };
+  const run = { runno, depot, day: u.day || '', link: u.links.get(runno) || '', routes: [], pieces: [], night: !!u.night, lastNight: !!u.lastNight };
   // Report time ("start" in the pick) on today's clock, for a run search.
   run.reportMin = pm(row.start);
   for (let i = 1; i <= 10; i++) {
@@ -1308,7 +1337,7 @@ function pickAddRun(byBlock, u, depot, depotRoutes, nightBlocks) {
       if (ci != null && ci < NIGHT_FROM_HR * 60) nightBlocks.set(b, Math.max(nightBlocks.get(b) || 0, ci));
     }
     if (!rec.runs.some(r => r.runno === runno)) {
-      rec.runs.push({ runno, link: run.link, sortMin: s ?? Infinity });
+      rec.runs.push({ runno, link: run.link, day: run.day, sortMin: s ?? Infinity });
     }
   }
 }
@@ -1318,6 +1347,7 @@ async function loadPaddleData() {
   paddle.loading = true;
   try {
     const [manifest, variants] = await Promise.all([fetch(PADDLE_BASE + '/manifest.json').then(r => r.json()), loadRunVariants(), loadKnownRoutes()]);
+    await loadAltPaddles(manifest);
     const now = new Date();
     const day = getDayType();                                        // today
     const late = isLateEvening(now);                                 // 11 PM-midnight
@@ -1343,35 +1373,37 @@ async function loadPaddleData() {
     await Promise.allSettled((manifest.districts || []).map(async district => {
       const runsOn = d => !!(d && district.days && district.days.includes(cap(d)));
       if (!runsOn(day) && !runsOn(tDay) && !runsOn(yDay)) return;
-      const slug = district.name;
-      const depot = district.label || slug;
+      const depot = district.label || district.name;
       const depotRoutes = new Set();
       routesByDepot.set(depot, depotRoutes);
-      // Each day type's CSV once (today, tomorrow and yesterday are often the same).
-      const types = [...new Set([day, tDay, yDay].filter(runsOn))];
-      const text = {};
-      let pdfsText = '';
+      // Each date's paddle (paddleOf: the alternate one on an alternate day);
+      // each file once (today, tomorrow and yesterday are often the same).
+      const pToday = paddleOf(district, serviceDate()), pTom = paddleOf(district, nightRunsDate()), pYest = paddleOf(district, yesterdayDate());
+      const keyOf = p => p.slug + '/' + p.file;
+      const used = [[day, pToday], [tDay, pTom], [yDay, pYest]].filter(([d]) => runsOn(d)).map(([, p]) => p);
+      const files = [...new Map(used.map(p => [keyOf(p), p])).values()];
+      const text = {}, pdfs = {};
       try {
-        const got = await Promise.all(types.map(d => fetch(PADDLE_BASE + '/' + slug + '/' + d + '.csv').then(r => r.ok ? r.text() : '')));
-        types.forEach((d, i) => { text[d] = got[i]; });
-        pdfsText = await fetch(PADDLE_BASE + '/' + slug + '/pdfs.csv').then(r => r.ok ? r.text() : '');
+        await Promise.all([
+          ...files.map(async p => { const r = await fetch(PADDLE_BASE + '/' + keyOf(p) + '.csv'); text[keyOf(p)] = r.ok ? await r.text() : ''; }),
+          ...[...new Set(files.map(p => p.slug))].map(async slug => { const r = await fetch(PADDLE_BASE + '/' + slug + '/pdfs.csv'); pdfs[slug] = parseCSV(r.ok ? await r.text() : ''); }),
+        ]);
       } catch(e) { return; }
       // One row per run: the version worked on that date (today, tomorrow's
       // night liners, last night's leftovers - same day type, maybe not same version).
       const rowsOf = {};
-      const rows = (d, date) => {
-        const k = d + '|' + date.toDateString();
-        return (rowsOf[k] = rowsOf[k] || (text[d] ? rowsForDate(parseCSV(text[d]), variants, slug, d, date) : []));
+      const rows = (p, date) => {
+        const k = keyOf(p) + '|' + date.toDateString(), t = text[keyOf(p)];
+        return (rowsOf[k] = rowsOf[k] || (t ? rowsForDate(parseCSV(t), variants, p.slug, p.file, date) : []));
       };
 
-      // runno → paddle-PDF link, for one day type
-      const pdfRows = parseCSV(pdfsText);
+      // runno → paddle-PDF link, for one paddle
       const linksOf = {};
-      const links = d => {
-        if (linksOf[d]) return linksOf[d];
+      const links = p => {
+        if (linksOf[keyOf(p)]) return linksOf[keyOf(p)];
         const runLink = new Map();
-        for (const row of pdfRows) {
-          if (!row.runno || (row.day || '') !== cap(d)) continue;
+        for (const row of pdfs[p.slug] || []) {
+          if (!row.runno || (row.day || '') !== p.label) continue;
           // Phones open the mobile link; a PC the desktop one (the mobile link
           // makes a desktop browser save the PDF instead of opening it), as the
           // Paddle App's viewer does.
@@ -1379,20 +1411,20 @@ async function loadPaddleData() {
           const link = ((phone ? row.moblink || row.pclink : row.pclink || row.moblink) || '').trim();
           if (link) runLink.set(String(row.runno), link);
         }
-        return (linksOf[d] = runLink);
+        return (linksOf[keyOf(p)] = runLink);
       };
 
       const use = [];
-      if (runsOn(day)) rows(day, serviceDate()).forEach(row => {
+      if (runsOn(day)) rows(pToday, serviceDate()).forEach(row => {
         const night = isNightRunStart(runStartMin(row));
         if (night && late) return;                      // tomorrow's report tonight instead
-        use.push({ row, pm: night ? morningMin : dayMin, links: links(day), night });
+        use.push({ row, pm: night ? morningMin : dayMin, links: links(pToday), day: pToday.label, night });
       });
-      if (late && runsOn(tDay)) rows(tDay, nightRunsDate()).forEach(row => {
-        if (isNightRunStart(runStartMin(row))) use.push({ row, pm: tonightMin, links: links(tDay), night: true, tonight: true });
+      if (late && runsOn(tDay)) rows(pTom, nightRunsDate()).forEach(row => {
+        if (isNightRunStart(runStartMin(row))) use.push({ row, pm: tonightMin, links: links(pTom), day: pTom.label, night: true, tonight: true });
       });
-      if (owl && runsOn(yDay)) rows(yDay, yesterdayDate()).forEach(row => {
-        if (!isNightRunStart(runStartMin(row)) && runCrossesMidnight(row)) use.push({ row, pm: lastNightMin, links: links(yDay), lastNight: true });
+      if (owl && runsOn(yDay)) rows(pYest, yesterdayDate()).forEach(row => {
+        if (!isNightRunStart(runStartMin(row)) && runCrossesMidnight(row)) use.push({ row, pm: lastNightMin, links: links(pYest), day: pYest.label, lastNight: true });
       });
 
       for (const u of use) pickAddRun(byBlock, u, depot, depotRoutes, nightBlocks);
@@ -2860,7 +2892,7 @@ async function onRunSearch(no) {
 
   const lines = [];
   // "on [21/9605]": the block tag, its route the one the block runs then.
-  const where = x => '<span class="pa-tagrow">' + PaTags.blockTag(null, x.blk, { label: x.rt, day: getDayType(), at: x.s, s: x.s, e: x.e }) + '</span>';
+  const where = x => '<span class="pa-tagrow">' + PaTags.blockTag(null, x.blk, { label: x.rt, day: x.run.day || getDayType(), at: x.s, s: x.s, e: x.e }) + '</span>';
   const finished = inst.filter(i => i.e <= now).pop();
   const next = inst.find(i => i.s > now);
   let head;
@@ -2883,7 +2915,7 @@ async function onRunSearch(no) {
     if (finished) lines.push(finishedLine(finished));
   }
   const show = (cur || next || finished).run;
-  lines.push({ runs: [{ runno: show.runno, link: show.link }] });
+  lines.push({ runs: [{ runno: show.runno, link: show.link, day: show.day }] });
   showFindMessage(findSecHtml('bus', head, lines));
   PaTags.resolveBlockTags(document.getElementById('content'));
 }
@@ -3355,12 +3387,13 @@ PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.s
 
 function allTripsCardHtml(it, anim, idx) {
   const shown = ALL_TRIPS_PAGE && view.tsDay;
-  const day = shown ? dayLabelOf(gtfsDayOf(view.tsDay)) : dayLabelOf(getDayType());
-  const dayTxt = shown ? view.tsDay : day;
   // A relief during this trip shows both runs, in order: "203 → 424",
   // each number and its own PADDLE button opening that run's paddle.
   const runs = runsOnBlockDuring(it.blk, it.s, it.e);
   const two = runs.length > 1;
+  // "Alternate" for a run off the alternate paddles (paddleOf).
+  const day = shown ? dayLabelOf(gtfsDayOf(view.tsDay)) : (runs.length && runs[runs.length - 1].day) || dayLabelOf(getDayType());
+  const dayTxt = shown ? view.tsDay : day;
   // Each run's routes in paddle order, a two-route piece ("21-42") named by
   // the route it actually drives.
   const rtList = runs.length ? [...new Set(runs.flatMap(r => r.pieces.flatMap(pieceRoutes)))] : [];
@@ -5209,7 +5242,7 @@ const FIND_ICON = {
 function findPartsHtml(parts) {
   const day = dayLabelOf(getDayType());
   return parts.map(p => typeof p === 'string' ? esc(p) : p.html != null ? p.html
-    : '<span class="find-runs">' + p.runs.map(r => PaTags.runTag(r.runno, day, r.link, { big: true })).join('') + '</span>'
+    : '<span class="find-runs">' + p.runs.map(r => PaTags.runTag(r.runno, r.day || day, r.link, { big: true })).join('') + '</span>'
   ).join('<br>');
 }
 // "on [21/9605] [bus 3655]" - where a sighting was, in tags.

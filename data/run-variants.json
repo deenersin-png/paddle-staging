@@ -634,6 +634,73 @@
      }
     ]
    }
+  },
+  "southern-alt-fall-2026": {
+   "Alternate": {
+    "501": [
+     {
+      "key": "02:03 AM|12:21 PM|11.2",
+      "days": [
+       "Tue",
+       "Wed",
+       "Thu",
+       "Fri"
+      ],
+      "label": "Tue–Fri",
+      "why": "Has the Route 68 night trips (2:35-4:06 AM), which run Tue–Fri only (SEPTA timetable)."
+     },
+     {
+      "key": "03:47 AM|12:21 PM|8.6",
+      "days": [
+       "Mon"
+      ],
+      "label": "Mon",
+      "why": "No Route 68 night trips (2:35-4:06 AM) here: they run Tue–Fri only (SEPTA timetable)."
+     }
+    ],
+    "502": [
+     {
+      "key": "02:23 AM|12:40 PM|11.2",
+      "days": [
+       "Tue",
+       "Wed",
+       "Thu",
+       "Fri"
+      ],
+      "label": "Tue–Fri",
+      "why": "Has the Route 68 night trips (2:35-4:06 AM), which run Tue–Fri only (SEPTA timetable)."
+     },
+     {
+      "key": "04:21 AM|12:40 PM|8.2",
+      "days": [
+       "Mon"
+      ],
+      "label": "Mon",
+      "why": "No Route 68 night trips (2:35-4:06 AM) here: they run Tue–Fri only (SEPTA timetable)."
+     }
+    ],
+    "503": [
+     {
+      "key": "02:28 AM|12:54 PM|11.4",
+      "days": [
+       "Tue",
+       "Wed",
+       "Thu",
+       "Fri"
+      ],
+      "label": "Tue–Fri",
+      "why": "Has the Route 68 night trips (2:35-4:06 AM), which run Tue–Fri only (SEPTA timetable)."
+     },
+     {
+      "key": "04:09 AM|12:54 PM|8.9",
+      "days": [
+       "Mon"
+      ],
+      "label": "Mon",
+      "why": "No Route 68 night trips (2:35-4:06 AM) here: they run Tue–Fri only (SEPTA timetable)."
+     }
+    ]
+   }
   }
  }
 }

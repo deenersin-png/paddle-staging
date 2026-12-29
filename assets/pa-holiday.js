@@ -151,6 +151,7 @@
    *              right one only shows when it is not on it
    * opts.liveHref  where "Open Live" goes
    * opts.altHref   the depot's alternate paddles in the app (Alternates page), if any
+   * opts.altRuns   the page shows the depot's alternate paddles that day (Live)
    * opts.next    special days after it (tomorrow's) - one line each under the banner
    * opts.listHref  the Holidays page ("All holidays" link)
    */
@@ -171,7 +172,9 @@
     if (i.alt) {
       body += (i.changed ? ' On ' + esc(routesText(i)) + ' it is an <b>alternate timetable</b>.'
         : 'SEPTA runs an <b>alternate ' + esc(i.dayLabel) + ' schedule</b> ' + when + ' on ' + esc(routesText(i)) + '.');
-      body += altHref
+      body += o.altRuns && i.dayLabel === 'Weekday' && !i.changed
+        ? ' The runs here are from this depot\'s <b>alternate paddles</b>.'
+        : altHref
         ? ' Its runs are on the <b>Alternates</b> page; the runs here are the regular ' + esc(i.dayLabel) + ' paddles and may not match.'
         : ' <b>Its paddles are not available</b>, so the info here is limited: run times, reports and pull-outs are from the regular '
           + esc(i.dayLabel) + ' paddles and may not match.';
