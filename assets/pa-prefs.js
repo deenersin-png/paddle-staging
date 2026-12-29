@@ -1,22 +1,26 @@
 // ==========================================================================
-// An account holder's paddle preferences (deen, Dec 28 2026): favorite runs,
-// routes they like / don't like, and the hours, pay and swing they want.
-// Set on My Run's PREFERENCES tab (pa-prefs-tab.js); the Paddles page colors
-// and ranks every run by them. Nothing here hides a run.
+// An account holder's paddle preferences (deen, Dec 28 2026): routes they like
+// / don't like, and the hours, pay and swing they want, the same for all days
+// or apart for Weekday, Saturday and Sunday. Set on My Run's PREFERENCES tab
+// (pa-prefs-tab.js), listed in the Account window; the Paddles page colors and
+// ranks every run by them. Nothing here hides a run. Nothing is tied to a
+// pick, so a new pick is colored as soon as its paddles are there.
 // A classic script (global PaPrefs). Needs pa-tags.js and pa-run-search.js.
 //
 //   PaPrefs.empty()                      nothing set
 //   PaPrefs.isSet(prefs)
-//   PaPrefs.score(run, prefs, slug)      { pct, color, fav, why, held } or null
-//   PaPrefs.rank(runs, prefs, slug)      Map(run -> { n, ...score })
+//   PaPrefs.score(run, prefs)            { pct, color, why, held } or null
+//   PaPrefs.rank(runs, prefs)            Map(run -> { n, ...score })
 //   PaPrefs.explain(run, fit, total)     the pop-up that says why
+//   PaPrefs.listHtml(prefs)              the preferences as a list to read
 //   PaPrefs.quick()                      this phone's copy, before sign-in is known
 //   PaPrefs.local(uid)                   this phone's copy
 //   PaPrefs.load(uid)                    newest of phone and account (a promise)
-//   PaPrefs.save(uid, prefs)             phone now, account a moment later
+//   PaPrefs.save(uid, prefs)             phone and account
 //
-// prefs: { routes: { '21-42': 1, '52': -1 }, runs: { '<depot folder>': ['Weekday|104'] },
-//          ranges: { start: [min, max], finish, pay, swing }, updatedAtMs }
+// prefs: { same: true, days: { all, Weekday, Saturday, Sunday }, updatedAtMs }
+// each day: { routes: { '21-42': 1, '52': -1 }, ranges: { start: [min, max], finish, pay, swing } }
+// same: 'all' counts for every day; else each day has its own.
 // ==========================================================================
 (function () {
   'use strict';
@@ -28,27 +32,35 @@
   const REACH = { start: 180, finish: 180, pay: 2, swing: 120 };
   const GREEN = 75, YELLOW = 40;
 
-  const empty = () => ({ routes: {}, runs: {}, ranges: Object.fromEntries(RANGE_KEYS.map(k => [k, [null, null]])), updatedAtMs: 0 });
-  /** Whatever was stored, in the shape above. */
+  const DAYS = ['Weekday', 'Saturday', 'Sunday'];
+  const emptyDay = () => ({ routes: {}, ranges: Object.fromEntries(RANGE_KEYS.map(k => [k, [null, null]])) });
+  const empty = () => ({ same: true, days: Object.fromEntries(['all', ...DAYS].map(d => [d, emptyDay()])), updatedAtMs: 0 });
+  function cleanDay(d) {
+    const p = emptyDay();
+    for (const [r, v] of Object.entries((d && d.routes) || {})) if (v === 1 || v === -1) p.routes[r] = v;
+    for (const k of RANGE_KEYS) {
+      const r = ((d && d.ranges) || {})[k];
+      if (Array.isArray(r)) p.ranges[k] = [0, 1].map(i => typeof r[i] === 'number' ? r[i] : null);
+    }
+    return p;
+  }
+  /** Whatever was stored, in the shape above. The first version had one set, for all days. */
   function clean(d) {
     const p = empty();
     if (!d || typeof d !== 'object') return p;
-    for (const [r, v] of Object.entries(d.routes || {})) if (v === 1 || v === -1) p.routes[r] = v;
-    for (const [s, list] of Object.entries(d.runs || {})) if (Array.isArray(list) && list.length) p.runs[s] = list.map(String);
-    for (const k of RANGE_KEYS) {
-      const r = (d.ranges || {})[k];
-      if (Array.isArray(r)) p.ranges[k] = [0, 1].map(i => typeof r[i] === 'number' ? r[i] : null);
-    }
+    p.same = d.same !== false;
+    if (d.days) for (const k in p.days) p.days[k] = cleanDay(d.days[k]);
+    else p.days.all = cleanDay(d);
     p.updatedAtMs = Number(d.updatedAtMs) || 0;
     return p;
   }
   const hasRange = r => r[0] != null || r[1] != null;
-  const isSet = p => !!p && (Object.keys(p.routes).length > 0 || Object.keys(p.runs).length > 0 || RANGE_KEYS.some(k => hasRange(p.ranges[k])));
+  const daySet = d => Object.keys(d.routes).length > 0 || RANGE_KEYS.some(k => hasRange(d.ranges[k]));
+  const inUse = p => p.same ? ['all'] : DAYS;
+  const isSet = p => !!p && inUse(p).some(k => daySet(p.days[k]));
 
   // ---- how well a run fits ----
   const routeKey = r => window.PaTags.shortRoute(r);
-  const runKey = run => window.PaTags.dayName(run.day) + '|' + String(run.runno || '').trim();
-  const isFav = (run, p, slug) => (p.runs[slug] || []).includes(runKey(run));
 
   // Each route by the time the run spends on it: liked 1, not picked 0.5, not
   // liked 0. So 2 hours of a route they don't like in a 10 hour run cost little.
@@ -81,15 +93,14 @@
 
   /**
    * 0-100, its color, and why. Routes count double, each range once.
-   *  - a favorite run is always 100, green
    *  - half the run or more on routes they don't like: red
    *  - liked routes picked, but under half the run on them: yellow at best
    * why: [{ tone, text, lost }], lost = the points that part takes off.
    * null when nothing they set says anything about this run.
    */
   const hm = m => (m >= 60 ? Math.floor(m / 60) + ' hr' : '') + (m % 60 || !m ? (m >= 60 ? ' ' : '') + Math.round(m % 60) + ' min' : '');
-  function score(run, p, slug) {
-    const fav = isFav(run, p, slug), marks = Object.values(p.routes), parts = [];
+  function score(run, prefs) {
+    const p = prefs.days[prefs.same ? 'all' : window.PaTags.dayName(run.day)], marks = Object.values(p.routes), parts = [];
     let cap = 100, held = '';
     if (marks.length) {
       const r = routePart(run, p);
@@ -108,20 +119,19 @@
       parts.push({ w: 1, part: x.part, tone: !x.off ? 'green' : x.part >= 0.5 ? 'yellow' : 'red',
         text: R.tag + ' ' + value + ': ' + (!x.off ? 'what you want' : by + (time ? (x.over ? ' later' : ' earlier') : (x.over ? ' more' : ' less')) + ' than you want') });
     }
-    if (!parts.length && !fav) return null;
-    const all = parts.reduce((a, x) => a + x.w, 0), raw = all ? parts.reduce((a, x) => a + x.w * x.part, 0) / all : 1;
-    const plain = Math.round(raw * 100), pct = fav ? 100 : Math.min(cap, plain);
-    return { pct, raw, fav, color: pct >= GREEN ? 'green' : pct >= YELLOW ? 'yellow' : 'red',
-      why: parts.map(x => ({ tone: x.tone, text: x.text, lost: Math.round(x.w * (1 - x.part) / all * 100) })), held: !fav && plain > cap ? held : '' };
+    if (!parts.length) return null;
+    const all = parts.reduce((a, x) => a + x.w, 0), raw = parts.reduce((a, x) => a + x.w * x.part, 0) / all;
+    const plain = Math.round(raw * 100), pct = Math.min(cap, plain);
+    return { pct, raw, color: pct >= GREEN ? 'green' : pct >= YELLOW ? 'yellow' : 'red',
+      why: parts.map(x => ({ tone: x.tone, text: x.text, lost: Math.round(x.w * (1 - x.part) / all * 100) })), held: plain > cap ? held : '' };
   }
 
-  /** The runs of one day, best first: favorite runs, then the score; equal
-   *  ones by the higher pay, then the run number. */
-  function rank(runs, p, slug) {
+  /** The runs of one day, best first; equal ones by the higher pay, then the run number. */
+  function rank(runs, p) {
     const out = new Map();
     if (!isSet(p)) return out;
-    runs.map(run => ({ run, s: score(run, p, slug) })).filter(x => x.s)
-      .sort((a, b) => b.s.fav - a.s.fav || b.s.pct - a.s.pct || b.s.raw - a.s.raw
+    runs.map(run => ({ run, s: score(run, p) })).filter(x => x.s)
+      .sort((a, b) => b.s.pct - a.s.pct || b.s.raw - a.s.raw
         || (parseFloat(b.run.pay) || 0) - (parseFloat(a.run.pay) || 0) || (parseInt(a.run.runno, 10) || 0) - (parseInt(b.run.runno, 10) || 0))
       .forEach((x, i) => out.set(x.run, { n: i + 1, ...x.s }));
     return out;
@@ -130,14 +140,13 @@
   // ---- "why is this #5": the pop-up behind the rank on a paddle card ----
   function explain(run, fit, total) {
     const esc = window.PaTags.esc, back = document.activeElement, bg = document.createElement('div');
-    const top = fit.fav ? 'This is one of your favorite runs, so it goes to the top.'
-      : fit.pct === 100 ? 'It fits everything you want.'
+    const top = fit.pct === 100 ? 'It fits everything you want.'
       : fit.n === 1 ? 'No run fits everything you want. This one is the closest.' : '';
     bg.className = 'pf-bg';
     bg.innerHTML = `<div class="pf-pop" role="dialog" aria-modal="true" aria-labelledby="pf-pop-t">
-      <div class="pf-pop-h"><h2 id="pf-pop-t">Run ${esc(run.runno)} is #${fit.n} of ${total}</h2><span class="pf-rank ${fit.color}">${fit.fav ? '&#9733;' : fit.pct + '%'}</span></div>
+      <div class="pf-pop-h"><h2 id="pf-pop-t">Run ${esc(run.runno)} is #${fit.n} of ${total}</h2><span class="pf-rank ${fit.color}">${fit.pct}%</span></div>
       ${top ? `<p>${top}</p>` : ''}
-      <ul>${fit.why.map(w => `<li><i class="${w.tone}"></i><span>${esc(w.text)}</span>${fit.fav || !w.lost ? '' : `<b>&minus;${w.lost}%</b>`}</li>`).join('')}</ul>
+      <ul>${fit.why.map(w => `<li><i class="${w.tone}"></i><span>${esc(w.text)}</span>${!w.lost ? '' : `<b>&minus;${w.lost}%</b>`}</li>`).join('')}</ul>
       ${fit.held ? `<p>${esc(fit.held)}</p>` : ''}
       <div class="pf-foot"><a class="fs-clear" href="home.html?view=prefs">Change preferences</a><button type="button" class="fs-go">Close</button></div></div>`;
     const close = () => { bg.remove(); document.removeEventListener('keydown', key); if (back && back.focus) back.focus({ preventScroll: true }); };
@@ -149,6 +158,25 @@
     document.addEventListener('keydown', key);
     document.body.appendChild(bg);
     bg.querySelector('button').focus({ preventScroll: true });
+  }
+
+  // ---- the preferences as a list to read (My Run and the Account window) ----
+  function rangeText(k, [min, max]) {
+    const R = window.PaRunSearch.RANGES[k], n = R.name, time = !!R.ends;
+    return k === 'swing' && max === 0 ? 'No swing' : min == null ? (time ? 'By ' : 'Up to ') + n(max)
+      : max == null ? n(min) + (time ? ' or later' : ' or more') : min === max ? n(min) : n(min) + ' to ' + n(max);
+  }
+  function listHtml(p) {
+    const esc = window.PaTags.esc;
+    return inUse(p).map(key => {
+      const d = p.days[key], of = v => Object.keys(d.routes).filter(r => d.routes[r] === v).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      const chips = (v, c) => of(v).map(r => `<span class="${c}">${esc(r)}</span>`).join('');
+      const rows = [['Routes I like', chips(1, 'green')], ['Routes I don\u2019t like', chips(-1, 'red')]]
+        .concat(RANGE_KEYS.map(k => [window.PaRunSearch.RANGES[k].title, hasRange(d.ranges[k]) ? esc(rangeText(k, d.ranges[k])) : '']))
+        .filter(r => r[1]);
+      return `<div class="pf-list"><h4>${key === 'all' ? 'All days' : key}</h4>${rows.length
+        ? '<dl>' + rows.map(([t, v]) => `<dt>${t}</dt><dd>${v}</dd>`).join('') + '</dl>' : '<p class="pf-p">Nothing set.</p>'}</div>`;
+    }).join('');
   }
 
   // ---- where it is kept: this phone, and users/{uid}/prefs/paddles ----
@@ -185,22 +213,11 @@
   }
 
   // A change that never reached the account goes up the next time load() runs.
-  let timer = null, waiting = null;
-  function flush() {
-    clearTimeout(timer);
-    if (!waiting) return Promise.resolve();
-    const [uid, p] = waiting;
-    waiting = null;
-    return push(uid, p).catch(e => console.warn('[pa] preferences save', e.code || e.message));
-  }
   function save(uid, p) {
     p.updatedAtMs = Date.now();
     setLocal(uid, p);
-    waiting = [uid, JSON.parse(JSON.stringify(p))];
-    clearTimeout(timer);
-    timer = setTimeout(flush, 1200);
+    push(uid, JSON.parse(JSON.stringify(p))).catch(e => console.warn('[pa] preferences save', e.code || e.message));
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
-  window.PaPrefs = { empty, clean, isSet, score, rank, explain, routeKey, runKey, quick, local, load, save, RANGE_KEYS };
+  window.PaPrefs = { empty, clean, isSet, daySet, score, rank, explain, listHtml, routeKey, quick, local, load, save, RANGE_KEYS, DAYS };
 })();

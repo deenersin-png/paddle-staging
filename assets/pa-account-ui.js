@@ -417,10 +417,15 @@ function buildSignedIn(body) {
   // My run and Weekly hours are not repeated here: the profile icon at the
   // top right opens My Run.
   // Preferences live on My Run's PREFERENCES tab; the Paddles page uses them.
+  // The saved ones are listed here, to read.
   if (!incomplete(profile)) {
+    const list = el('div', 'pf-acct');
+    list.hidden = true;
+    body.appendChild(list);
+    showPreferences(list, user.uid);
     const likes = el('button', 'pa-ghost');
     likes.type = 'button';
-    likes.textContent = 'Preferences';
+    likes.textContent = 'Open preferences';
     likes.addEventListener('click', () => {
       const tab = onSetupPage() && document.querySelector('.tab[data-view="prefs"]');
       if (tab) { closeModal(); tab.click(); window.scrollTo(0, 0); } else location.href = 'home.html?view=prefs';
@@ -459,6 +464,29 @@ function buildSignedIn(body) {
   del.addEventListener('click', () => buildDeleteAccount(body));
   foot.appendChild(del);
   body.appendChild(foot);
+}
+
+// The operator's own preferences, as saved (assets/pa-prefs.js). The files it
+// needs are only fetched when the page does not have them.
+async function showPreferences(box, uid) {
+  try {
+    if (!window.PaTags) await import('./pa-tags.js');
+    if (!window.PaRunSearch) await import('./pa-run-search.js?v=2');
+    if (!window.PaPrefs) await import('./pa-prefs.js?v=2');
+    if (!document.querySelector('link[href*="pa-prefs.css"]')) {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = new URL('./pa-prefs.css?v=2', import.meta.url).href;
+      document.head.appendChild(css);
+    }
+    const P = window.PaPrefs;
+    const draw = p => {
+      box.hidden = !P.isSet(p);
+      box.innerHTML = box.hidden ? '' : '<div class="pa-cell-k">My preferences</div>' + P.listHtml(p);
+    };
+    draw(P.local(uid));
+    draw(await P.load(uid));
+  } catch (err) { console.warn('[pa] preferences list', err.message); }
 }
 
 // Set after a delete so the signed-out screen can say it worked.
