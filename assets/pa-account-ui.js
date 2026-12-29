@@ -472,11 +472,11 @@ async function showPreferences(box, uid) {
   try {
     if (!window.PaTags) await import('./pa-tags.js');
     if (!window.PaRunSearch) await import('./pa-run-search.js?v=2');
-    if (!window.PaPrefs) await import('./pa-prefs.js?v=2');
+    if (!window.PaPrefs) await import('./pa-prefs.js?v=3');
     if (!document.querySelector('link[href*="pa-prefs.css"]')) {
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = new URL('./pa-prefs.css?v=2', import.meta.url).href;
+      css.href = new URL('./pa-prefs.css?v=3', import.meta.url).href;
       document.head.appendChild(css);
     }
     const P = window.PaPrefs;

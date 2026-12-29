@@ -14,7 +14,8 @@ const copy = x => JSON.parse(JSON.stringify(x));
 
 export function mount(root, o) {
   const P = window.PaPrefs, R = window.PaRunSearch.RANGES, DAYS = P.DAYS;
-  // draft: what the form holds while editing, null while locked.
+  // draft: what the form holds while editing, null while locked. held: the route being moved.
+  let held = '';
   let uid = '', prefs = P.empty(), draft = null, day = 'Weekday', saved = false, depot = null, token = 0;
 
   async function show() {
@@ -86,11 +87,17 @@ export function mount(root, o) {
     // This day's routes at the depot, plus any picked one that is not among them.
     const here = [...new Set(window.PaRunSearch.routesIn(depot.runs.filter(r => draft.same || r.day === day)).map(P.routeKey))];
     const routes = here.concat(Object.keys(d.routes).filter(r => !here.includes(r)));
-    const chip = r => {
-      const v = d.routes[r] || 0;
-      return `<button type="button" class="pf-chip ${v > 0 ? 'green' : v < 0 ? 'red' : 'yellow'}" data-route="${esc(r)}"
-        aria-label="Route ${esc(r)}: ${v > 0 ? 'I like it' : v < 0 ? 'I don’t like it' : 'in between'}">${esc(r)}</button>`;
+    const chip = (r, c) => `<button type="button" class="pf-chip ${c}" data-route="${esc(r)}" aria-pressed="${r === held}">${esc(r)}</button>`;
+    // A row takes routes: numbers 1, 2, 3 ... plus an empty next one, in between, don't like.
+    const row = (to, name, c, hint) => {
+      const v = to === 'mid' ? 0 : to === 'no' ? -1 : Number(to), list = routes.filter(r => (d.routes[r] || 0) === v);
+      return `<div class="pf-row" data-to="${to}"><button type="button" class="pf-no ${c}" data-put="${to}" aria-label="${held ? 'Move route ' + esc(held) + ' to: ' : ''}${v > 0 ? 'number ' + v : name}">${name}</button>
+        <div class="fs-chips">${list.map(r => chip(r, c)).join('') || `<span class="pf-hint">${hint}</span>`}</div></div>`;
     };
+    const last = Math.max(0, ...Object.values(d.routes));
+    const gap = n => `<button type="button" class="pf-gap" data-to="new${n}" data-put="new${n}" aria-label="New number ${n} here"${held ? '' : ' tabindex="-1"'}></button>`;
+    const ladder = Array.from({ length: last }, (_, x) => gap(x + 1) + row(String(x + 1), x + 1, 'green', '')).join('')
+      + '<div class="pf-gap off"></div>' + row(String(last + 1), last + 1, 'next', last ? 'Next number' : 'Put your best route here');
     const range = k => {
       const [lo, hi] = R[k].ends || ['Min', 'Max'], pay = k === 'pay';
       const sel = i => `<select data-k="${k}" data-i="${i}" class="${d.ranges[k][i] != null ? 'set' : ''}"><option value="">${R[k].any || 'Any'}</option>`
@@ -107,9 +114,10 @@ export function mount(root, o) {
         ${draft.same ? '' : seg('data-day', DAYS.map(x => [x, x]), day)}
         <div class="pf-sum" id="pf-sum" role="status"></div></section>
       <section class="fs-sec"><h3>Routes${draft.same ? '' : ' on ' + day}</h3>
-        <p class="pf-p">Tap a route to change its color.</p>
-        <div class="pf-key"><span class="green">I like it</span><span class="yellow">In between</span><span class="red">Don&rsquo;t like it</span></div>
-        <div class="fs-chips">${routes.map(chip).join('')}</div></section>
+        <p class="pf-p">Slide a route up or down to rank it. Routes in the same row are equal for you. Or tap a route, then tap a row.</p>
+        <div class="pf-ladder${held ? ' moving' : ''}" id="pf-ladder">${ladder}
+          <div class="pf-gap off"></div>${row('mid', 'In between', 'yellow', 'None')}
+          <div class="pf-gap off"></div>${row('no', 'Don&rsquo;t like', 'red', 'None')}</div></section>
       ${P.RANGE_KEYS.map(range).join('')}
       <button type="button" class="pf-clear" data-act="clear">Clear ${draft.same ? 'all' : day}</button>
       <div class="pf-foot pf-stick">${P.isSet(prefs) ? '<button type="button" class="fs-clear" data-act="cancel">Cancel</button>' : ''}<button type="button" class="fs-go" data-act="save">Save</button></div></div>`;
@@ -132,9 +140,82 @@ export function mount(root, o) {
     }).join('');
   }
 
+  // ---- ranking the routes ----
+  // to: '2' that row, 'new2' a new number 2 (the ones from 2 on move down), 'mid', 'no'.
+  function place(r, to) {
+    const set = cur().routes;
+    delete set[r];
+    if (to.startsWith('new')) {
+      const n = Number(to.slice(3));
+      Object.keys(set).forEach(k => { if (set[k] >= n) set[k]++; });
+      set[r] = n;
+    } else if (to === 'no') set[r] = -1;
+    else if (to !== 'mid') set[r] = Number(to);
+    // A row left empty closes up: 1, 2, 3 with no holes.
+    const used = [...new Set(Object.values(set).filter(v => v > 0))].sort((a, b) => a - b);
+    Object.keys(set).forEach(k => { if (set[k] > 0) set[k] = used.indexOf(set[k]) + 1; });
+  }
+
+  // Sliding a route: it follows the finger, the row (or the line between two
+  // rows) under it lights up, and the page scrolls near the top and bottom.
+  let drag = null, justDragged = false;
+  function aim() {
+    const at = document.elementFromPoint(drag.x, drag.y), hit = at && at.closest('#pf-ladder [data-to]');
+    if (hit === drag.over) return;
+    if (drag.over) drag.over.classList.remove('over');
+    drag.over = hit;
+    if (hit) hit.classList.add('over');
+  }
+  function follow() {
+    if (!drag || !drag.ghost) return;
+    const head = 130, foot = window.innerHeight - 110;
+    const by = drag.y < head ? drag.y - head : drag.y > foot ? drag.y - foot : 0;
+    if (by) { window.scrollBy(0, Math.max(-14, Math.min(14, by / 4))); aim(); }
+    drag.frame = requestAnimationFrame(follow);
+  }
+  function endDrag(drop) {
+    if (!drag) return;
+    const { chip, ghost, over, frame } = drag, r = chip.dataset.route;
+    drag = null;
+    if (!ghost) return;
+    cancelAnimationFrame(frame);
+    ghost.remove();
+    justDragged = true;                                     // the click that follows is not a tap
+    setTimeout(() => { justDragged = false; }, 60);
+    if (drop && over) place(r, over.dataset.to);
+    keepPlace(drawForm);
+  }
+  root.addEventListener('pointerdown', e => {
+    const chip = e.target.closest('[data-route]');
+    if (!draft || !chip || drag || e.button) return;
+    drag = { chip, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, ghost: null, over: null };
+  });
+  window.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (!drag.ghost) {
+      if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 7) return;
+      held = '';
+      const box = drag.chip.getBoundingClientRect(), g = drag.chip.cloneNode(true);
+      g.removeAttribute('data-route');
+      g.classList.add('pf-ghost');
+      g.style.width = box.width + 'px';
+      document.body.appendChild(g);
+      drag.ghost = g; drag.dx = drag.x0 - box.left; drag.dy = drag.y0 - box.top;
+      drag.chip.classList.add('gone');
+      root.querySelector('#pf-ladder').classList.add('moving');
+      drag.frame = requestAnimationFrame(follow);
+    }
+    drag.ghost.style.transform = `translate(${drag.x - drag.dx}px, ${drag.y - drag.dy}px)`;
+    aim();
+  });
+  window.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+  window.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag(false); });
+
   const keepPlace = f => { const y = window.scrollY; f(); window.scrollTo(0, y); };
   const ACTS = {
-    edit() { draft = copy(prefs); saved = false; draw(); window.scrollTo(0, 0); },
+    edit() { draft = copy(prefs); held = ''; saved = false; draw(); window.scrollTo(0, 0); },
     cancel() { draft = null; draw(); window.scrollTo(0, 0); },
     save() {
       prefs = draft; draft = null;
@@ -146,20 +227,27 @@ export function mount(root, o) {
     best() { try { localStorage.setItem('bt_depot', depot.label); } catch (_) {} }
   };
   root.addEventListener('click', e => {
-    const b = e.target.closest('button, a');
+    if (justDragged) return;
+    const b = e.target.closest('button, a') || (held && e.target.closest('.pf-row') && e.target.closest('.pf-row').querySelector('[data-put]'));
     if (!b || !depot) return;
     if (b.dataset.act) { ACTS[b.dataset.act](); return; }
     if (!draft) return;
     let again = '';
-    if (b.dataset.route) {                                  // in between -> like -> don't like -> in between
-      const r = b.dataset.route, set = cur().routes, v = set[r] || 0;
-      if (v === 0) set[r] = 1; else if (v === 1) set[r] = -1; else delete set[r];
+    if (b.dataset.route && !held) {                         // tap a route, then a row
+      held = b.dataset.route;
+      again = `[data-route="${CSS.escape(held)}"]`;
+    } else if (b.dataset.route || b.dataset.put) {
+      if (!held) return;
+      const r = held;
+      const to = b.dataset.put || b.closest('[data-to]').dataset.to;
+      held = '';
+      if (b.dataset.route !== r) place(r, to);
       again = `[data-route="${CSS.escape(r)}"]`;
     } else if (b.dataset.day) {
-      day = b.dataset.day;
+      day = b.dataset.day; held = '';
       again = `[data-day="${day}"]`;
     } else if (b.dataset.same) {
-      draft.same = b.dataset.same === '1';
+      draft.same = b.dataset.same === '1'; held = '';
       // Days not set apart before start from what counts for all days, so nothing is lost.
       if (!draft.same && !DAYS.some(d => P.daySet(draft.days[d]))) DAYS.forEach(d => { draft.days[d] = copy(draft.days.all); });
       again = `[data-same="${b.dataset.same}"]`;

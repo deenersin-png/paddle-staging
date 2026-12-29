@@ -19,7 +19,9 @@
 //   PaPrefs.save(uid, prefs)             phone and account
 //
 // prefs: { same: true, days: { all, Weekday, Saturday, Sunday }, updatedAtMs }
-// each day: { routes: { '21-42': 1, '52': -1 }, ranges: { start: [min, max], finish, pay, swing } }
+// each day: { routes: { '21-42': 1, '30': 2, '52': -1 }, ranges: { start: [min, max], finish, pay, swing } }
+// A route's value is its place, 1 = top (several can share one), -1 = don't like;
+// a route not in the list is in between.
 // same: 'all' counts for every day; else each day has its own.
 // ==========================================================================
 (function () {
@@ -37,7 +39,7 @@
   const empty = () => ({ same: true, days: Object.fromEntries(['all', ...DAYS].map(d => [d, emptyDay()])), updatedAtMs: 0 });
   function cleanDay(d) {
     const p = emptyDay();
-    for (const [r, v] of Object.entries((d && d.routes) || {})) if (v === 1 || v === -1) p.routes[r] = v;
+    for (const [r, v] of Object.entries((d && d.routes) || {})) if (v === -1 || (Number.isInteger(v) && v > 0 && v < 100)) p.routes[r] = v;
     for (const k of RANGE_KEYS) {
       const r = ((d && d.ranges) || {})[k];
       if (Array.isArray(r)) p.ranges[k] = [0, 1].map(i => typeof r[i] === 'number' ? r[i] : null);
@@ -62,8 +64,8 @@
   // ---- how well a run fits ----
   const routeKey = r => window.PaTags.shortRoute(r);
 
-  // Each route by the time the run spends on it: liked 1, not picked 0.5, not
-  // liked 0. So 2 hours of a route they don't like in a 10 hour run cost little.
+  // Each route by the time the run spends on it: the number 1 route 1, down to
+  // 0.75 for the last one ranked, in between 0.5, not liked 0. So 2 hours of a route they don't like in a 10 hour run cost little.
   function routePart(run, p) {
     const by = new Map();
     let all = 0;
@@ -74,8 +76,10 @@
       by.set(k, (by.get(k) || 0) + w); all += w;
     }
     const list = [...by].map(([route, min]) => ({ route, min, v: p.routes[route] || 0 }));
-    const share = v => all ? list.filter(x => x.v === v).reduce((a, x) => a + x.min, 0) / all : 0;
-    return { list, all, part: all ? 0.5 + share(1) / 2 - share(-1) / 2 : 0.5, liked: share(1), hated: share(-1) };
+    const last = Math.max(1, ...Object.values(p.routes));
+    list.forEach(x => { x.part = x.v < 0 ? 0 : !x.v ? 0.5 : last === 1 ? 1 : 1 - 0.25 * (x.v - 1) / (last - 1); });
+    const share = is => all ? list.filter(is).reduce((a, x) => a + x.min, 0) / all : 0;
+    return { list, all, last, liked: share(x => x.v > 0), hated: share(x => x.v < 0) };
   }
   // 1 inside the range, less and less outside it.
   function rangePart(run, k, r) {
@@ -104,10 +108,10 @@
     let cap = 100, held = '';
     if (marks.length) {
       const r = routePart(run, p);
-      r.list.forEach(x => parts.push({ w: 2 * x.min / (r.all || 1), part: (x.v + 1) / 2, tone: x.v > 0 ? 'green' : x.v < 0 ? 'red' : 'yellow',
-        text: 'Route ' + x.route + ', ' + (r.list.length > 1 ? hm(x.min) + ' of ' + hm(r.all) + ': ' : '') + (x.v > 0 ? 'you like it' : x.v < 0 ? 'you don\u2019t like it' : 'in between') }));
+      r.list.forEach(x => parts.push({ w: 2 * x.min / (r.all || 1), part: x.part, tone: x.v > 0 ? 'green' : x.v < 0 ? 'red' : 'yellow',
+        text: 'Route ' + x.route + ', ' + (r.list.length > 1 ? hm(x.min) + ' of ' + hm(r.all) + ': ' : '') + (x.v > 0 ? (r.last > 1 ? 'your number ' + x.v : 'you like it') : x.v < 0 ? 'you don\u2019t like it' : 'in between') }));
       if (r.hated >= 0.5) { cap = YELLOW - 1; held = 'Half the run or more is on routes you don\u2019t like, so it stays red.'; }
-      else if (r.liked < 0.5 && marks.includes(1)) { cap = GREEN - 1; held = 'Less than half the run is on routes you like, so it stays yellow at best.'; }
+      else if (r.liked < 0.5 && marks.some(v => v > 0)) { cap = GREEN - 1; held = 'Less than half the run is on routes you like, so it stays yellow at best.'; }
     }
     for (const k of RANGE_KEYS) {
       if (!hasRange(p.ranges[k])) continue;
@@ -171,7 +175,9 @@
     return inUse(p).map(key => {
       const d = p.days[key], of = v => Object.keys(d.routes).filter(r => d.routes[r] === v).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
       const chips = (v, c) => of(v).map(r => `<span class="${c}">${esc(r)}</span>`).join('');
-      const rows = [['Routes I like', chips(1, 'green')], ['Routes I don\u2019t like', chips(-1, 'red')]]
+      const last = Math.max(0, ...Object.values(d.routes));
+      const rows = Array.from({ length: last }, (_, i) => [last === 1 ? 'Routes I like' : 'Number ' + (i + 1), chips(i + 1, 'green')])
+        .concat([['Routes I don\u2019t like', chips(-1, 'red')]])
         .concat(RANGE_KEYS.map(k => [window.PaRunSearch.RANGES[k].title, hasRange(d.ranges[k]) ? esc(rangeText(k, d.ranges[k])) : '']))
         .filter(r => r[1]);
       return `<div class="pf-list"><h4>${key === 'all' ? 'All days' : key}</h4>${rows.length
