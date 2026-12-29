@@ -5,7 +5,9 @@
 // two in step when the Paddles card changes. Styles: pa-paddle-card.css.
 // Needs pa-tags.js (window.PaTags).
 //
-//   paddleCardHtml(run, { miles, paddleUrl })  the card's HTML
+//   paddleCardHtml(run, { miles, paddleUrl, printUrl })  the card's HTML
+//       paddleUrl = SEPTA's PDF (the PADDLE button); printUrl = our printable
+//       paddle, print-paddle.html (the run tag; without it the tag opens the PDF)
 //       run = a paddle CSV row (runno, r1, b1, pot1 ...) with .day set
 //       ('Weekday' / 'Saturday' / 'Sunday'); miles = data/<depot>/miles.json
 //   SORTS                                       [[value, label]] for the dropdown
@@ -171,7 +173,7 @@ function milesTotalHtml(run, miles) {
 
 /** The Paddles card of one run. */
 export function paddleCardHtml(run, opts) {
-  const o = opts || {}, miles = o.miles || null, link = o.paddleUrl || '';
+  const o = opts || {}, miles = o.miles || null, link = o.paddleUrl || '', print = o.printUrl || '';
   const T = window.PaTags;
   const paddleBtn = link ? `<a class="btn-paddle show" href="${esc(link)}" target="_blank" rel="noopener">PADDLE</a>` : '';
   const routes = [];
@@ -209,7 +211,7 @@ export function paddleCardHtml(run, opts) {
     <div class="card day-${esc(run.day)}">
       <div class="card-head">
         <div class="card-head-top">
-          ${T.runTag(run.runno, run.day, link)}
+          ${T.runTag(run.runno, run.day, print || link, print ? { cls: 'pa-print' } : null)}
           <div class="run-actions">${paddleBtn}</div>
         </div>
         <div class="card-head-bottom">

@@ -2086,10 +2086,10 @@ function render() {
   }
 
   // The run tag opens our printable paddle (print-paddle.html) for this run,
-  // on regular paddles; older picks and alternates keep SEPTA's PDF.
+  // on regular and alternate paddles; older picks keep SEPTA's PDF.
   const printLink = run => {
-    if (NOT_REGULAR || !STATE.currentDistrict || !/^(weekday|saturday|sunday)$/i.test(run.day || '')) return '';
-    return 'print-paddle.html?depot=' + encodeURIComponent(STATE.currentDistrict.replace(/-(fall|spring|summer|winter)-\d{4}$/, '')) +
+    if (OLDER_PICKS || !STATE.currentDistrict || !/^(weekday|saturday|sunday|alternate)$/i.test(run.day || '')) return '';
+    return 'print-paddle.html?depot=' + encodeURIComponent(STATE.currentDistrict.replace(/(-alt)?-(fall|spring|summer|winter)-\d{4}$/, '')) +
       '&run=' + encodeURIComponent(run.runno) + '&day=' + String(run.day).toLowerCase();
   };
   grid.innerHTML = filtered.map(run => {

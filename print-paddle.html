@@ -381,7 +381,18 @@ function followerForTrip(all, block, trip, pullIns) {
 
 // From the check of every run against SEPTA's PDFs (Dec 27, 3,660 of 3,686
 // match). Take a run off once its paddle matches.
-const NOT_VERIFIED = new Set(["callowhillb|saturday|415", "callowhillb|weekday|659", "comly|saturday|502", "comly|weekday|405", "elmwood|weekday|309", "frankfordb|sunday|954", "frankfordb|weekday|262", "frontier|saturday|251", "frontier|saturday|77", "midvale|saturday|203", "midvale|saturday|63", "midvale|sunday|203", "midvale|weekday|106", "midvale|weekday|310", "midvale|weekday|655", "southern|weekday|804", "southern|weekday|807", "victory|saturday|534", "victory|sunday|179", "victory|sunday|204", "victory|sunday|30", "victory|weekday|256", "victory|weekday|3", "victory|weekday|506", "victory|weekday|77"]);
+const NOT_VERIFIED = new Set(["callowhillb|saturday|415", "callowhillb|weekday|659", "comly|saturday|502", "comly|weekday|405", "elmwood|weekday|309", "frankfordb|sunday|954", "frankfordb|weekday|262", "frontier|saturday|251", "frontier|saturday|77", "midvale|saturday|203", "midvale|saturday|63", "midvale|sunday|203", "midvale|weekday|106", "midvale|weekday|310", "midvale|weekday|655", "southern|weekday|804", "southern|weekday|807", "victory|saturday|534", "victory|sunday|179", "victory|sunday|204", "victory|sunday|30", "victory|weekday|256", "victory|weekday|3", "victory|weekday|506", "victory|weekday|77",
+  // Alternate paddles (all 1,102 checked Dec 29, 1,072 match).
+  "comly|alternate|10", "comly|alternate|13", "comly|alternate|404", "comly|alternate|409", "comly|alternate|411", "comly|alternate|553", "comly|alternate|702", "comly|alternate|703", "comly|alternate|706", "comly|alternate|707", "comly|alternate|710", "comly|alternate|711", "comly|alternate|713", "comly|alternate|717", "comly|alternate|958", "frankfordb|alternate|102", "frankfordb|alternate|104", "frankfordb|alternate|105", "frankfordb|alternate|307", "frankfordb|alternate|405", "frankfordb|alternate|807", "frankfordb|alternate|810", "frankfordb|alternate|811", "frankfordb|alternate|951", "frankfordb|alternate|956", "midvale|alternate|655", "midvale|alternate|708", "midvale|alternate|964", "southern|alternate|502", "southern|alternate|804"]);
+
+// The alternate weekday whose trips to show when no date is asked for: the
+// pick's next one (today included), or its last when none is left.
+async function alternateDate(today) {
+  const [cal, seasons] = await Promise.all([S.loadCalendarDays(), S.loadSeasons()]);
+  const now = S.seasonFor(seasons, today);
+  const days = Object.keys(cal).filter(d => cal[d] && cal[d].alt && cal[d].day === 'weekday' && S.seasonFor(seasons, d) === now).sort();
+  return days.find(d => d >= today) || days[days.length - 1] || today;
+}
 
 async function main() {
   const depotKey = q.get('depot'), runNo = (q.get('run') || '').trim();
@@ -393,7 +404,8 @@ async function main() {
   let iso = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : '';
   if (!iso) {
     iso = S.todayIso();
-    if (wantDay) for (let i = 0; i < 21; i++) {
+    if (wantDay === 'alternate') iso = await alternateDate(iso);
+    else if (wantDay) for (let i = 0; i < 21; i++) {
       const d = S.addDays(S.todayIso(), i);
       if (S.dayTypeFor(d, overrides) === wantDay) { iso = d; break; }
     }
