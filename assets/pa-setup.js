@@ -783,10 +783,13 @@ export function weekCalendar(node, { today, selected, onToggle, from, to, start,
 // ---- picking vacation weeks -------------------------------------------------
 // One picker for setup, the Account window and Schedule -> Edit.
 
-/** Years with SEPTA needed for this many vacation weeks a year. Two weeks or
- *  fewer are never questioned. A number of weeks not listed here is still
- *  asked about, without naming the years. */
-export const SERVICE_YEARS = { 3: 5, 4: 15 };
+/** Years with SEPTA needed for this many vacation weeks a year. TWU Local 234
+ *  City Transit agreement of Oct 28 2021, section 601 (Frontier and Victory:
+ *  the same): 5 years 3 weeks, 13 years 4 weeks, 23 years 5 weeks, completed
+ *  before the end of that calendar year. Two weeks or fewer are never
+ *  questioned; five is the most there is. */
+export const SERVICE_YEARS = { 3: 5, 4: 13, 5: 23 };
+const MOST_WEEKS = 5;
 
 const plural = n => n + (n === 1 ? ' week' : ' weeks');
 
@@ -830,7 +833,8 @@ export function weekPicker(node, { today, years, staged, original, allowance = n
       if (moving) moving = null; else { staged.delete(ws); onChange(allowance); }
     } else {
       const n = weeksOf(y).filter(x => x !== moving).length + 1;
-      if (n > Math.max(2, allowance || 0)) ask = { ws, n }; else put(ws);
+      if (n > MOST_WEEKS) info = MOST_WEEKS + ' weeks a year is the most. To pick this week, remove another one first.';
+      else if (n > Math.max(2, allowance || 0)) ask = { ws, n }; else put(ws);
     }
     draw();
   }
@@ -839,8 +843,8 @@ export function weekPicker(node, { today, years, staged, original, allowance = n
     const need = SERVICE_YEARS[ask.n];
     const q = el('div', 'pa-vac-q');
     q.setAttribute('role', 'group');
-    q.appendChild(el('b', null, need ? 'Have you worked at SEPTA for ' + need + ' years or more?' : 'Do you have ' + ask.n + ' weeks of vacation a year?'));
-    q.appendChild(el('p', null, (need ? 'You need at least ' + need + ' years to have ' + ask.n + ' weeks of vacation a year. ' : '')
+    q.appendChild(el('b', null, 'Will you have ' + need + ' years at SEPTA by the end of ' + y.label + '?'));
+    q.appendChild(el('p', null, 'You need at least ' + need + ' years to have ' + ask.n + ' weeks of vacation a year. '
       + 'This would be week ' + ask.n + ' for ' + y.label + ': ' + weekLabel(ask.ws) + '.'));
     const row = el('div', 'pa-su-nav');
     row.append(
