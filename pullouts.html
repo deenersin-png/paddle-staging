@@ -121,7 +121,8 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // ==========================================================================
 import {
   loadSeasons, seasonFor, loadManifest, loadCalendarOverrides, dayTypeFor, dayLabel,
-  loadPaddle, normalizeRun, loadPaddleLinks, todayIso, addDays, fmtClock, minToMs
+  loadPaddle, normalizeRun, loadPaddleLinks, todayIso, addDays, fmtClock, minToMs,
+  isAlternateWeekday, alternateSlug
 } from './assets/pa-schedule.js';
 import { modelFromRun, card, stack } from './assets/pa-run-card.js';
 
@@ -141,6 +142,7 @@ const LEFTOVER_LOOK = 8 * 60;       // look for last night's pull ins until 8 AM
 const keyFor = now => todayIso() + '|' + (now < Math.max(OWL_END, leftoverEnd) ? 'owl' : now >= NIGHT_FROM ? 'late' : 'day');
 // Day tags: today's day (live: next / past, "in 5 min") or another day of the
 // depot's schedule (that day's list, plain). Search: run or block number.
+let todayAlt = false;               // today's list is off the alternate paddles
 let selDay = '';                    // '' = today
 let doneShown = false;              // the "all of today's ... are complete" banner is up
 // Route dropdown: '' = all routes. An event's route (e.rt) is the one its
@@ -155,6 +157,13 @@ const otherDay = () => !!selDay && selDay !== todayName();
 const startClock = row => { const m = String(row.start || '').match(/(\d{1,2}):(\d{2})\s*([AP]M)/i); if (!m) return null; let h = +m[1] % 12; if (/p/i.test(m[3])) h += 12; return h * 60 + +m[2]; };
 const isNight = row => { const s = startClock(row); return s != null && (s >= NIGHT_FROM || s < OWL_END); };
 
+// The paddle a depot works on a date: 'alternate' on a weekday SEPTA runs its
+// alternate schedule, when the depot has alternate paddles (the others work
+// their regular weekday ones). As on Live (block-tracker.html paddleOf).
+async function workType(dist, iso) {
+  const t = dayTypeFor(iso, overrides);
+  return t === 'weekday' && await isAlternateWeekday(iso) && await alternateSlug(dist.name) ? 'alternate' : t;
+}
 // One day's runs of a depot: [{ run, row, day }] with times on that day's clock.
 // `iso` picks the version worked that date of a run listed twice (Mon–Thu / Fri).
 async function runsOf(slug, dayType, iso) {
@@ -202,9 +211,12 @@ async function build() {
     render(true);
     return;
   }
-  const tType = dayTypeFor(today, overrides);
-  const links = await loadPaddleLinks(dist.name).catch(() => new Map());
-  const has = t => (dist.days || []).includes(dayLabel(t));
+  const tType = await workType(dist, today);
+  // Paddle links by "Weekday-101" / "Alternate-101".
+  const altSlug = await alternateSlug(dist.name);
+  const linkSets = await Promise.all([dist.name, altSlug].filter(Boolean).map(s => loadPaddleLinks(s).catch(() => new Map())));
+  const links = new Map(linkSets.flatMap(m => [...m]));
+  const has = t => t === 'alternate' || (dist.days || []).includes(dayLabel(t));
   const sets = [];
   // Today's runs, on today's clock.
   if (has(tType)) sets.push({ list: await runsOf(dist.name, tType, today).catch(() => []), shift: 0, keep: () => true });
@@ -212,7 +224,7 @@ async function build() {
   // or later while one of them still has to pull in (then +2 min).
   leftoverEnd = OWL_END;
   if (now < LEFTOVER_LOOK) {
-    const yType = dayTypeFor(addDays(today, -1), overrides);
+    const yType = await workType(dist, addDays(today, -1));
     if (has(yType)) {
       const list = await runsOf(dist.name, yType, addDays(today, -1)).catch(() => []);
       let last = -1;
@@ -224,7 +236,7 @@ async function build() {
   }
   // From 11 PM: tomorrow's night liners pull out after midnight.
   if (now >= NIGHT_FROM) {
-    const nType = dayTypeFor(addDays(today, 1), overrides);
+    const nType = await workType(dist, addDays(today, 1));
     if (has(nType)) sets.push({ list: await runsOf(dist.name, nType, addDays(today, 1)).catch(() => []), shift: 1440, keep: x => isNight(x.row), tonight: true });
   }
   if (my !== loadSeq) return;
@@ -250,6 +262,7 @@ async function build() {
   await addRoutes(ev);
   if (my !== loadSeq) return;
   events = ev;
+  todayAlt = tType === 'alternate';
   fillRoutes();
   dayKey = keyFor(now);
   render(true);
@@ -285,9 +298,9 @@ async function nextEvent(kind) {
   const key = [dist.name, today, kind, routeSel].join('|');
   if (nextCache.has(key)) return nextCache.get(key);
   const job = (async () => {
-    const has = t => (dist.days || []).includes(dayLabel(t));
+    const has = t => t === 'alternate' || (dist.days || []).includes(dayLabel(t));
     for (let k = 1; k <= 8; k++) {
-      const iso = addDays(today, k), dt = dayTypeFor(iso, overrides);
+      const iso = addDays(today, k), dt = await workType(dist, iso);
       if (!has(dt)) continue;
       const list = await runsOf(dist.name, dt, iso).catch(() => []);
       const cand = [];
@@ -386,7 +399,7 @@ function render(scroll) {
   document.querySelectorAll('.po-tab').forEach(b => b.classList.toggle('on', b.dataset.po === view));
   const label = $('depotSelect').value;
   const word = view === 'out' ? 'Pull Outs' : 'Pull Ins';
-  const dayName = other ? selDay : todayName();
+  const dayName = other ? selDay : todayAlt ? 'Alternate' : todayName();
   $('poLabel').innerHTML = esc(word) + ' · ' + list.length + '<span class="po-sub">' + esc(label) + (routeSel ? ' · Route ' + esc(routeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
   const box = $('poList');
   if (!list.length) {

@@ -187,8 +187,9 @@
   function resolveRoute(label, block, day, at, s, e) {
     const routes = labelRoutes(label);
     if (routes.length < 2) return Promise.resolve(shortRoute(routes[0] || ''));
-    const key = [label, block, dayKey(day), at, s, e].join('|');
-    if (!memo.has(key)) memo.set(key, routeAt(label, block, dayKey(day), at, s, e).catch(() => null));
+    const dk = /^alternate$/i.test(day) ? 'alternate' : dayKey(day);
+    const key = [label, block, dk, at, s, e].join('|');
+    if (!memo.has(key)) memo.set(key, routeAt(label, block, dk, at, s, e).catch(() => null));
     return memo.get(key).then(r => r || shortRoute(routes[0]));
   }
 
