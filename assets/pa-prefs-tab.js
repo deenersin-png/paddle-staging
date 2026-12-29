@@ -84,20 +84,20 @@ export function mount(root, o) {
   // ---- the form ----
   function drawForm() {
     const d = cur();
-    // This day's routes at the depot, plus any picked one that is not among them.
-    const here = [...new Set(window.PaRunSearch.routesIn(depot.runs.filter(r => draft.same || r.day === day)).map(P.routeKey))];
-    const routes = here.concat(Object.keys(d.routes).filter(r => !here.includes(r)));
-    const chip = (r, c) => `<button type="button" class="pf-chip ${c}" data-route="${esc(r)}" aria-pressed="${r === held}">${esc(r)}</button>`;
-    // A row takes routes: numbers 1, 2, 3 ... plus an empty next one, in between, don't like.
-    const row = (to, name, c, hint) => {
-      const v = to === 'mid' ? 0 : to === 'no' ? -1 : Number(to), list = routes.filter(r => (d.routes[r] || 0) === v);
-      return `<div class="pf-row" data-to="${to}"><button type="button" class="pf-no ${c}" data-put="${to}" aria-label="${held ? 'Move route ' + esc(held) + ' to: ' : ''}${v > 0 ? 'number ' + v : name}">${name}</button>
-        <div class="fs-chips">${list.map(r => chip(r, c)).join('') || `<span class="pf-hint">${hint}</span>`}</div></div>`;
+    const here = routesHere();
+    fill(d, here);
+    const places = P.places(d), last = places.last;
+    const row = n => {
+      const c = last === 1 ? 'yellow' : P.tone(places.worth(n));
+      return `<div class="pf-row" data-to="${n}"><button type="button" class="pf-no" data-put="${n}" aria-label="Number ${n}">#${n}${last === 1 ? '<small>all same</small>' : n === 1 ? '<small>best</small>' : n === last ? '<small>last</small>' : ''}</button>
+        <div class="fs-chips">${here.filter(r => d.routes[r] === n).map(r =>
+          `<button type="button" class="pf-chip ${c}" data-route="${esc(r)}" aria-label="Route ${esc(r)}, number ${n}" aria-pressed="${r === held}">${esc(r)}</button>`).join('')}</div></div>`;
     };
-    const last = Math.max(0, ...Object.values(d.routes));
     const gap = n => `<button type="button" class="pf-gap" data-to="new${n}" data-put="new${n}" aria-label="New number ${n} here"${held ? '' : ' tabindex="-1"'}></button>`;
-    const ladder = Array.from({ length: last }, (_, x) => gap(x + 1) + row(String(x + 1), x + 1, 'green', '')).join('')
-      + '<div class="pf-gap off"></div>' + row(String(last + 1), last + 1, 'next', last ? 'Next number' : 'Put your best route here');
+    const drop = (n, t) => `<button type="button" class="pf-drop" data-to="new${n}" data-put="new${n}">${t}</button>`;
+    const ladder = (last === 1 ? drop(1, 'Slide your best routes here') + '<div class="pf-gap off"></div>' : gap(1))
+      + Array.from({ length: last }, (_, x) => (x ? gap(x + 1) : '') + row(x + 1)).join('')
+      + '<div class="pf-gap off"></div>' + drop(last + 1, last === 1 ? 'Slide routes you don&rsquo;t like here' : 'Slide here for #' + (last + 1));
     const range = k => {
       const [lo, hi] = R[k].ends || ['Min', 'Max'], pay = k === 'pay';
       const sel = i => `<select data-k="${k}" data-i="${i}" class="${d.ranges[k][i] != null ? 'set' : ''}"><option value="">${R[k].any || 'Any'}</option>`
@@ -114,10 +114,8 @@ export function mount(root, o) {
         ${draft.same ? '' : seg('data-day', DAYS.map(x => [x, x]), day)}
         <div class="pf-sum" id="pf-sum" role="status"></div></section>
       <section class="fs-sec"><h3>Routes${draft.same ? '' : ' on ' + day}</h3>
-        <p class="pf-p">Slide a route up or down to rank it. Routes in the same row are equal for you. Or tap a route, then tap a row.</p>
-        <div class="pf-ladder${held ? ' moving' : ''}" id="pf-ladder">${ladder}
-          <div class="pf-gap off"></div>${row('mid', 'In between', 'yellow', 'None')}
-          <div class="pf-gap off"></div>${row('no', 'Don&rsquo;t like', 'red', 'None')}</div></section>
+        <p class="pf-p">Best on top, the ones you don&rsquo;t like at the bottom. Slide a route up or down. Routes in the same row are equal for you.</p>
+        <div class="pf-ladder${held ? ' moving' : ''}" id="pf-ladder">${ladder}</div></section>
       ${P.RANGE_KEYS.map(range).join('')}
       <button type="button" class="pf-clear" data-act="clear">Clear ${draft.same ? 'all' : day}</button>
       <div class="pf-foot pf-stick">${P.isSet(prefs) ? '<button type="button" class="fs-clear" data-act="cancel">Cancel</button>' : ''}<button type="button" class="fs-go" data-act="save">Save</button></div></div>`;
@@ -141,19 +139,35 @@ export function mount(root, o) {
   }
 
   // ---- ranking the routes ----
-  // to: '2' that row, 'new2' a new number 2 (the ones from 2 on move down), 'mid', 'no'.
+  /** This day's routes at the depot. */
+  const routesHere = () => [...new Set(window.PaRunSearch.routesIn(depot.runs.filter(r => draft.same || r.day === day)).map(P.routeKey))];
+  // A row left empty closes up: 1, 2, 3 with no holes.
+  function closeUp(d) {
+    const used = [...new Set(Object.values(d.routes))].sort((a, b) => a - b);
+    for (const k in d.routes) d.routes[k] = used.indexOf(d.routes[k]) + 1;
+  }
+  // Every route of the depot gets a place, so the list is whole. One never placed
+  // (new this pick) goes to the middle; one not at the depot now is put aside.
+  function fill(d, here) {
+    const { last, worth } = P.places(d);
+    const near = w => { let best = 1; for (let n = 2; n <= last; n++) if (Math.abs(worth(n) - w) < Math.abs(worth(best) - w)) best = n; return best; };
+    const next = {};
+    here.forEach(r => { next[r] = d.routes[r] || d.mid || near(r in d.kept ? d.kept[r] : 0.5); });
+    if (last > 1) for (const r in d.routes) if (!here.includes(r)) d.kept[r] = worth(d.routes[r]);
+    here.forEach(r => { delete d.kept[r]; });
+    d.routes = next; d.mid = null;
+    closeUp(d);
+  }
+  // to: '2' that row, 'new2' a new number 2 (the ones from 2 on move down).
   function place(r, to) {
-    const set = cur().routes;
+    const d = cur(), set = d.routes;
     delete set[r];
     if (to.startsWith('new')) {
       const n = Number(to.slice(3));
       Object.keys(set).forEach(k => { if (set[k] >= n) set[k]++; });
       set[r] = n;
-    } else if (to === 'no') set[r] = -1;
-    else if (to !== 'mid') set[r] = Number(to);
-    // A row left empty closes up: 1, 2, 3 with no holes.
-    const used = [...new Set(Object.values(set).filter(v => v > 0))].sort((a, b) => a - b);
-    Object.keys(set).forEach(k => { if (set[k] > 0) set[k] = used.indexOf(set[k]) + 1; });
+    } else set[r] = Number(to);
+    closeUp(d);
   }
 
   // Sliding a route: it follows the finger, the row (or the line between two
@@ -218,7 +232,7 @@ export function mount(root, o) {
     edit() { draft = copy(prefs); held = ''; saved = false; draw(); window.scrollTo(0, 0); },
     cancel() { draft = null; draw(); window.scrollTo(0, 0); },
     save() {
-      prefs = draft; draft = null;
+      prefs = draft; draft = null; held = '';
       P.save(uid, prefs);
       saved = true; draw(); window.scrollTo(0, 0);
     },

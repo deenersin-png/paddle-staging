@@ -8,7 +8,6 @@
 .pf .green, .pf-list .green, .pf-pop i.green, .btn-paddle.pf-green, .pf-rank.green { background: #12753a !important; border-color: #12753a !important; color: #fff !important; }
 .pf .yellow, .pf-pop i.yellow, .btn-paddle.pf-yellow, .pf-rank.yellow { background: #ffc72c !important; border-color: #ffc72c !important; color: #08122b !important; }
 .pf .red, .pf-list .red, .pf-pop i.red, .btn-paddle.pf-red, .pf-rank.red { background: #c8102e !important; border-color: #c8102e !important; color: #fff !important; }
-.pf-chip.red { text-decoration: line-through; }
 .pf-chip { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pf-sum span { padding: 4px 9px; border-radius: 5px; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .pf-sum { display: grid; gap: 6px; margin-top: 10px; }
@@ -59,20 +58,20 @@ button.pf-rank:focus-visible { outline: 3px solid #0b4ea2; outline-offset: -3px;
 .pf-clear { margin-top: 12px; min-height: 44px; padding: 0; background: none; border: 0; color: #c8102e; text-decoration: underline; cursor: pointer; font: 700 16px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
 .pf-stick { position: sticky; bottom: 0; background: #fff; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
 
-/* Ranking the routes: rows 1, 2, 3 ..., in between, don't like. */
+/* Ranking the routes: Number 1, 2, 3 ..., best on top. */
 .pf-ladder { margin-top: 8px; }
-.pf-row { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 10px; align-items: stretch; padding: 5px; border: 2px solid #cfd7e5; border-radius: 10px; background: #f3f5f9; }
-.pf-no { min-height: 48px; padding: 2px; border: 0; border-radius: 7px; cursor: pointer; font: 800 22px/1.1 'IBM Plex Sans Condensed', system-ui, sans-serif; }
-.pf-row[data-to="mid"] .pf-no, .pf-row[data-to="no"] .pf-no { font-size: 14px; font-weight: 700; }
-.pf-no.next { background: #fff; color: #56627a; border: 2px dashed #8b97ad; }
-.pf-row .fs-chips { margin: 0; align-items: center; }
-.pf-hint { font-size: 15px; font-weight: 600; color: #56627a; }
+.pf-row { display: grid; grid-template-columns: 50px minmax(0,1fr); align-items: center; padding: 6px; border: 2px solid #cfd7e5; border-radius: 10px; background: #f3f5f9; }
+.pf-no { align-self: stretch; min-height: 48px; padding: 0; border: 0; background: none; color: #06295a; text-align: left; cursor: pointer; font: 700 24px/1 'IBM Plex Mono', monospace; }
+.pf-no small { display: block; margin-top: 3px; font: 600 13px/1 'IBM Plex Sans Condensed', system-ui, sans-serif; color: #56627a; }
+.pf-list dt.pf-n { font: 700 18px/1.35 'IBM Plex Mono', monospace; color: #06295a; }
+.pf-row .fs-chips { margin: 0; }
+.pf-drop { display: block; width: 100%; min-height: 48px; border: 2px dashed #8b97ad; border-radius: 10px; background: #fff; color: #56627a; font: 600 15px/1.2 'IBM Plex Sans Condensed', system-ui, sans-serif; }
 .pf-gap { display: block; width: 100%; height: 14px; padding: 0; border: 0; background: none; }
 .pf-gap.off { height: 8px; }
 .moving .pf-gap:not(.off) { height: 14px; background: linear-gradient(#8b97ad, #8b97ad) center / 100% 2px no-repeat; cursor: pointer; }
 .moving .pf-gap.over { background: linear-gradient(#0b4ea2, #0b4ea2) center / 100% 8px no-repeat; }
 .moving .pf-row { cursor: pointer; }
-.pf-row.over { border-color: #0b4ea2; background: #dbe6f7; }
+.pf-row.over, .pf-drop.over { border-color: #0b4ea2; background: #dbe6f7; }
 .pf-chip[aria-pressed="true"] { outline: 4px solid #0b4ea2; outline-offset: 2px; }
 .pf-chip.gone { opacity: .25; }
 .pf-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; box-shadow: 0 6px 18px rgba(8,18,43,.45); }
