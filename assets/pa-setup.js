@@ -4,8 +4,9 @@
 //
 // Creating the account asks for an email and a password and nothing else, so
 // everything the app needs to be useful is asked here instead, in three
-// steps: who you are (depot + driver type), your vacation weeks, and your
-// runs. The runs step is shaped by the driver type, because the three kinds
+// steps: who you are (depot + driver type), your runs, and then, only if they
+// want to, their vacation weeks (deen, Dec 28: runs first, vacation is asked
+// last and can wait). The runs step is shaped by the driver type, because the three kinds
 // of operator know their work in completely different units:
 //
 //   Regular   one set of runs for the whole pick — ask the days off, the
@@ -75,7 +76,7 @@ function css() {
   .pa-su-day small{display:block;font-size:9px;font-weight:400;letter-spacing:.06em;color:var(--pa-dim);margin-top:3px}
   .pa-su-day.off{border-color:rgba(245,166,35,.35);background:var(--pa-amber-dim);color:var(--pa-amber)}
   .pa-su-day.off small{color:var(--pa-amber)}
-  /* week calendar: only the Sundays are buttons */
+  /* week calendar: a tap anywhere in a week takes the week */
   .pa-cal{border:1px solid var(--pa-line);border-radius:var(--pa-radius);padding:10px}
   .pa-cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
   .pa-cal-title{font-family:var(--pa-mono);font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--pa-bright)}
@@ -88,6 +89,18 @@ function css() {
   .pa-cal-dow span.sun{color:var(--pa-amber)}
   .pa-cal-row{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;border-radius:var(--pa-radius);margin-bottom:2px}
   .pa-cal-row.on{background:var(--pa-amber-dim)}
+  .pa-cal-row.tap{cursor:pointer}
+  @media (hover:hover){.pa-cal-row.tap:hover{background:var(--pa-amber-dim)}}
+  .pa-vac-n{font-family:var(--pa-sans);font-size:15px;font-weight:600;color:var(--pa-bright);margin:12px 0 4px}
+  .pa-vac-r{font-family:var(--pa-sans);font-size:13px;color:var(--pa-mid);margin-bottom:10px}
+  .pa-vac-q{border:1px solid var(--pa-line2);border-left:4px solid var(--pa-amber);border-radius:8px;background:var(--pa-amber-dim);padding:14px;margin:12px 0}
+  .pa-vac-q b{display:block;font-family:var(--pa-sans);font-size:17px;color:var(--pa-bright);line-height:1.35}
+  .pa-vac-q p{font-family:var(--pa-sans);font-size:14px;color:var(--pa-text);line-height:1.45;margin:6px 0 12px}
+  .pa-vac-q .pa-su-nav{margin-top:0}.pa-vac-q .pa-su-nav > button{flex:1 1 0;margin:0}
+  /* the question is answered before anything else can be pressed */
+  :has(> .pa-vac .pa-vac-q) ~ .pa-su-nav,:has(.pa-vac-q) ~ .se-foot{display:none}
+  .pa-vac .win.moving{background:var(--pa-amber-dim)}
+  .pa-cal-row.hand .pa-cal-sun{box-shadow:inset 0 -3px 0 var(--pa-red)}
   .pa-cal-d{text-align:center;padding:10px 0;font-family:var(--pa-mono);font-size:12px;color:var(--pa-mid)}
   .pa-cal-d.out{opacity:.35}
   .pa-cal-d.today{color:var(--pa-bright);font-weight:600}
@@ -163,7 +176,8 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
   const ov = overrides || {};
   const draft = loadDraft(user.uid) || {};
   const w = {
-    step: runsOnly ? 2 : 0,
+    step: runsOnly ? 1 : 0,
+    vacAsked: false,       // said yes to adding vacation now
     depotKey:   runsOnly ? profile.depotKey : draft.depotKey || (profile && profile.depotKey) || '',
     depotLabel: runsOnly ? profile.depotLabel : draft.depotLabel || (profile && profile.depotLabel) || '',
     driverType: runsOnly ? profile.driverType : draft.driverType || '',
@@ -197,14 +211,14 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
   node.textContent = '';
   node.appendChild(root);
 
-  const STEPS = runsOnly ? ['Your runs'] : ['You', 'Vacation', 'Your runs'];
+  const STEPS = runsOnly ? ['Your runs'] : ['You', 'Your runs', 'Vacation'];
 
   function draw() {
     root.textContent = '';
     const bar = el('div', 'pa-su-steps');
-    STEPS.forEach((_, i) => bar.appendChild(el('div', 'pa-su-step' + (i <= w.step - (runsOnly ? 2 : 0) ? ' on' : ''))));
+    STEPS.forEach((_, i) => bar.appendChild(el('div', 'pa-su-step' + (i <= w.step - (runsOnly ? 1 : 0) ? ' on' : ''))));
     root.appendChild(bar);
-    [stepWho, stepVacation, stepRuns, stepSaving][w.step](root);
+    [stepWho, stepRuns, stepVacation, stepSaving][w.step](root);
     saveDraft(user.uid, w);
   }
 
@@ -267,81 +281,7 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     const go = nav(parent, { next: () => { w.step = 1; draw(); }, disabled: !ready() });
   }
 
-  // ---- step 2: vacation ---------------------------------------------------
-
-  function stepVacation(parent) {
-    parent.appendChild(el('div', 'pa-su-h', 'Your vacation'));
-    parent.appendChild(el('div', 'pa-su-sub', 'Every vacation week is paid 44 hours, and the weeks you name here stay off your schedule. You can change them later.'));
-
-    const fd = el('div', 'pa-field');
-    fd.appendChild(el('label', 'pa-label', 'How many vacation weeks do you have?'));
-    const allow = el('input', 'pa-input');
-    allow.type = 'number'; allow.min = '0'; allow.max = '12'; allow.step = '1'; allow.inputMode = 'numeric';
-    allow.placeholder = 'e.g. 3';
-    if (w.vacAllowance != null) allow.value = String(w.vacAllowance);
-    allow.addEventListener('input', () => {
-      const n = parseInt(allow.value, 10);
-      w.vacAllowance = Number.isFinite(n) && n >= 0 ? n : null;
-      drawTotal(); saveDraft(user.uid, w);
-    });
-    fd.appendChild(allow);
-    fd.appendChild(el('div', 'hint', 'Leave it blank if you would rather not say.'));
-    parent.appendChild(fd);
-
-    parent.appendChild(el('label', 'pa-label', 'Which weeks?'));
-    parent.appendChild(el('div', 'hint', 'Tap the Sunday that starts each week you are off, anywhere in ' + today.slice(0, 4) + ' or ' + (+today.slice(0, 4) + 1) + ' — your vacation is for the whole year, not one pick.'));
-
-    const cal = el('div'); cal.style.marginTop = '8px';
-    const list = el('div');
-    parent.append(cal, list);
-
-    const picker = weekCalendar(cal, {
-      today,
-      selected: () => w.vacWeeks,
-      onToggle: ws => {
-        const i = w.vacWeeks.indexOf(ws);
-        if (i >= 0) w.vacWeeks.splice(i, 1); else w.vacWeeks.push(ws);
-        w.vacWeeks.sort();
-        picker.redraw(); drawList(); drawTotal(); saveDraft(user.uid, w);
-      }
-    });
-
-    function drawList() {
-      list.textContent = '';
-      if (!w.vacWeeks.length) return;
-      const wrap = el('div', 'wins'); wrap.style.marginTop = '10px';
-      w.vacWeeks.forEach(ws => {
-        const row = el('div', 'win');
-        const d = el('div', 'win-d', weekLabel(ws));
-        d.appendChild(el('small', null, A.fmtHours(A.VACATION_WEEK_PAY_MIN) + ' h'));
-        const x = el('button', 'rowbtn rm', 'REMOVE'); x.type = 'button';
-        x.addEventListener('click', () => {
-          w.vacWeeks = w.vacWeeks.filter(v => v !== ws);
-          picker.redraw(); drawList(); drawTotal(); saveDraft(user.uid, w);
-        });
-        const acts = el('div', 'win-acts'); acts.appendChild(x);
-        row.append(d, acts);
-        wrap.appendChild(row);
-      });
-      list.appendChild(wrap);
-    }
-
-    const total = el('div', 'pa-su-note');
-    function drawTotal() {
-      const weeks = w.vacWeeks;
-      const bits = [];
-      bits.push(weeks.length ? weeks.length + (weeks.length === 1 ? ' week' : ' weeks') + ' · ' + A.fmtHours(weeks.length * A.VACATION_WEEK_PAY_MIN) + ' h' : 'No weeks picked yet.');
-      if (w.vacAllowance) bits.push(allowanceLine(w.vacAllowance, weeks, today));
-      total.textContent = bits.join(' · ');
-    }
-
-    drawList(); drawTotal();
-    parent.appendChild(total);
-
-    nav(parent, { back: () => { w.step = 0; draw(); }, next: () => { w.step = 2; draw(); } });
-  }
-
-  // ---- step 3: runs -------------------------------------------------------
+  // ---- step 2: runs -------------------------------------------------------
 
   function stepRuns(parent) {
     const isSlate = w.driverType === 'slate';
@@ -357,14 +297,15 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     const msg = el('div', 'msgline');
     if (isSlate) slateFields(parent, msg); else weekFields(parent, msg, isRegular);
     parent.appendChild(msg);
+    parent.oninput = () => { msg.textContent = ''; };      // answering clears the complaint
 
     nav(parent, {
-      back: runsOnly ? null : () => { w.step = 1; draw(); },
-      nextLabel: 'Finish',
+      back: runsOnly ? null : () => { w.step = 0; draw(); },
+      nextLabel: runsOnly ? 'Finish' : 'Next',
       next: () => {
         const problem = validate(w, msg);
         if (problem) { msg.textContent = problem; msg.className = 'msgline err'; return; }
-        w.step = 3; draw();
+        w.step = runsOnly ? 3 : 2; draw();
       }
     });
   }
@@ -617,6 +558,45 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     return inp;
   }
 
+  // ---- step 3: vacation, only if they want to add it now ------------------
+
+  function stepVacation(parent) {
+    const back = () => { w.step = 1; draw(); };
+    const finish = () => { w.step = 3; draw(); };
+    if (!w.vacAsked && !w.vacWeeks.length) {
+      parent.appendChild(el('div', 'pa-su-h', 'Add your vacation?'));
+      parent.appendChild(el('div', 'pa-su-sub', 'Your runs are in. If you know your vacation weeks, add them now so they stay off your schedule. You can add or change them any time in your Account.'));
+      const opts = el('div', 'pa-su-opts');
+      [['YES, ADD MY WEEKS', 'Tap them on a calendar.', () => { w.vacAsked = true; draw(); }],
+       ['NOT NOW', 'Go straight to your schedule.', finish]].forEach(([label, blurb, on]) => {
+        const b = el('button', 'pa-su-opt'); b.type = 'button';
+        b.append(el('b', null, label), el('span', null, blurb));
+        b.addEventListener('click', on);
+        opts.appendChild(b);
+      });
+      parent.appendChild(opts);
+      const row = el('div', 'pa-su-nav');
+      const bk = el('button', 'pa-ghost', 'Back'); bk.type = 'button';
+      bk.addEventListener('click', back);
+      row.appendChild(bk);
+      parent.appendChild(row);
+      return;
+    }
+    parent.appendChild(el('div', 'pa-su-h', 'Your vacation weeks'));
+    parent.appendChild(el('div', 'pa-su-sub', 'Tap each week you are off. Every vacation week is paid 44 hours.'));
+    const box = el('div');
+    parent.appendChild(box);
+    vacationYears(today).then(years => {
+      if (!box.isConnected) return;
+      const staged = new Set(w.vacWeeks);
+      weekPicker(box, {
+        today, years, staged, allowance: w.vacAllowance,
+        onChange: allowance => { w.vacWeeks = [...staged].sort(); w.vacAllowance = allowance; saveDraft(user.uid, w); }
+      });
+    });
+    nav(parent, { back: () => { if (w.vacWeeks.length) back(); else { w.vacAsked = false; draw(); } }, nextLabel: 'Finish', next: finish });
+  }
+
   // ---- step 4: save -------------------------------------------------------
 
   function stepSaving(parent) {
@@ -648,7 +628,7 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
         msg.className = 'msgline err';
         const row = el('div', 'pa-su-nav');
         const back = el('button', 'pa-ghost', 'Back'); back.type = 'button';
-        back.addEventListener('click', () => { w.step = 2; draw(); });
+        back.addEventListener('click', () => { w.step = runsOnly ? 1 : 2; draw(); });
         const again = el('button', 'pa-submit', 'Try again'); again.type = 'button';
         again.addEventListener('click', run);
         row.append(back, again);
@@ -674,15 +654,15 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
                      'August', 'September', 'October', 'November', 'December'];
 
 /**
- * Pick whole weeks off a month calendar. A vacation week IS a week, so only
- * the Sundays are buttons — the other days are there to find your place by,
- * and tapping one does nothing. A picked week is filled across the row, which
+ * Pick whole weeks off a month calendar. A vacation week IS a week, so a tap
+ * on any day takes its whole week (the Sunday is the button a keyboard or
+ * screen reader uses). A picked week is filled across the row, which
  * is what a week off looks like on paper.
  *
  * @param node      container, owned by the calendar
  * @param today     ISO date "now"
  * @param selected  () => array of week-start Sundays currently picked
- * @param onToggle  (weekStart) => void, called when a Sunday is tapped
+ * @param onToggle  (weekStart) => void, called when a day of the week is tapped
  * @param from/to   optional ISO bounds (default: all of this year and next —
  *                  vacation is picked for the whole year, not for one pick)
  * @returns { redraw }
@@ -755,6 +735,7 @@ export function weekCalendar(node, { today, selected, onToggle, from, to, start,
       const on = picked.has(ws);
       const mk = marks ? marks(ws) : '';           // e.g. 'warn': hand-entered days in it
       const row = el('div', 'pa-cal-row' + (on ? ' on' : '') + (mk ? ' ' + mk : ''));
+      if (ws >= S.weekStartOf(lo) && ws <= hi) { row.classList.add('tap'); row.addEventListener('click', () => onToggle(ws)); }
       for (let i = 0; i < 7; i++) {
         const date = S.addDays(ws, i);
         const num = String(+date.slice(8, 10));
@@ -767,7 +748,6 @@ export function weekCalendar(node, { today, selected, onToggle, from, to, start,
           b.disabled = ws < S.weekStartOf(lo) || ws > hi;
           b.setAttribute('aria-pressed', on ? 'true' : 'false');
           b.setAttribute('aria-label', (on ? 'Remove vacation week ' : 'Take vacation the week of ') + weekLabel(ws));
-          b.addEventListener('click', () => onToggle(ws));
           row.appendChild(b);
         } else {
           const hm = markOf(date);
@@ -800,24 +780,128 @@ export function weekCalendar(node, { today, selected, onToggle, from, to, start,
   return { redraw: draw };
 }
 
-// ---- pure helpers ---------------------------------------------------------
+// ---- picking vacation weeks -------------------------------------------------
+// One picker for setup, the Account window and Schedule -> Edit.
+
+/** Years with SEPTA needed for this many vacation weeks a year. Two weeks or
+ *  fewer are never questioned. A number of weeks not listed here is still
+ *  asked about, without naming the years. */
+export const SERVICE_YEARS = { 3: 5, 4: 15 };
+
+const plural = n => n + (n === 1 ? ' week' : ' weeks');
+
+/** This work year and the next: [{ start, last, label }], from the pick sheet
+ *  (plain calendar years when it cannot be read). */
+export async function vacationYears(today) {
+  try {
+    await S.loadSeasons();
+    const P = window.PaPicks;
+    const years = P && P.loadYears ? await P.loadYears() : [];
+    if (years.length) { const y = P.workYearFor(years, today); return [y, P.workYearNext(years, y, 1)]; }
+  } catch (_) {}
+  const y = +today.slice(0, 4);
+  return [y, y + 1].map(n => ({ start: n + '-01-01', last: n + '-12-31', label: String(n) }));
+}
 
 /**
- * The vacation allowance is a YEARLY number: count the weeks of each year
- * (by the Sunday that starts the week) against it. This year always shows;
- * a later year shows once it has a week in it.
- * -> "2026: 1 week still to place · 2027: all placed"
+ * Year tabs, the calendar and the weeks picked. `staged` (a Set of Sundays)
+ * is changed in place; onChange(allowance) follows every change. Going past
+ * two weeks, or past the number already confirmed, asks once whether they
+ * have the years for it: No leaves the week out. `allowance` is the most
+ * weeks a year confirmed so far (null = never asked).
  */
-export function allowanceLine(allowance, weeks, today) {
-  const thisYear = +today.slice(0, 4);
-  const per = new Map([[thisYear, 0]]);
-  (weeks || []).forEach(ws => { const y = +ws.slice(0, 4); if (y >= thisYear) per.set(y, (per.get(y) || 0) + 1); });
-  return [...per.keys()].sort().map(y => {
-    const left = allowance - per.get(y);
-    return y + ': ' + (left > 0 ? left + (left === 1 ? ' week' : ' weeks') + ' still to place'
-      : left < 0 ? (-left) + (left === -1 ? ' week' : ' weeks') + ' more than you have' : 'all placed');
-  }).join(' · ');
+export function weekPicker(node, { today, years, staged, original, allowance = null, hand, onChange }) {
+  css();
+  let y = years[0], month = null, moving = null, ask = null, info = '';
+  const inYear = (yr, ws) => ws >= S.weekStartOf(yr.start) && ws <= yr.last && !(yr !== years[0] && ws < yr.start);
+  const weeksOf = (yr, set = staged) => [...set].filter(ws => inYear(yr, ws)).sort();
+  const button = (cls, text, on) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', on); return b; };
+
+  function put(ws) {
+    if (moving) staged.delete(moving);
+    staged.add(ws); moving = null;
+    const n = weeksOf(y).length;
+    if (allowance != null && n > allowance) allowance = n;
+    onChange(allowance);
+  }
+  function toggle(ws) {
+    month = ws; info = '';
+    if (staged.has(ws)) {
+      if (moving) moving = null; else { staged.delete(ws); onChange(allowance); }
+    } else {
+      const n = weeksOf(y).filter(x => x !== moving).length + 1;
+      if (n > Math.max(2, allowance || 0)) ask = { ws, n }; else put(ws);
+    }
+    draw();
+  }
+
+  function question() {
+    const need = SERVICE_YEARS[ask.n];
+    const q = el('div', 'pa-vac-q');
+    q.setAttribute('role', 'group');
+    q.appendChild(el('b', null, need ? 'Have you worked at SEPTA for ' + need + ' years or more?' : 'Do you have ' + ask.n + ' weeks of vacation a year?'));
+    q.appendChild(el('p', null, (need ? 'You need at least ' + need + ' years to have ' + ask.n + ' weeks of vacation a year. ' : '')
+      + 'This would be week ' + ask.n + ' for ' + y.label + ': ' + weekLabel(ask.ws) + '.'));
+    const row = el('div', 'pa-su-nav');
+    row.append(
+      button('pa-ghost', 'No', () => { info = 'That week was not added. To pick it, remove another week first.'; ask = null; moving = null; draw(); }),
+      button('pa-submit', 'Yes, add it', () => { allowance = ask.n; const ws = ask.ws; ask = null; put(ws); draw(); }));
+    q.appendChild(row);
+    return q;
+  }
+
+  function draw() {
+    node.textContent = '';
+    const root = el('div', 'pa-vac');
+    node.appendChild(root);
+    if (ask) { const q = question(); root.appendChild(q); q.scrollIntoView({ block: 'nearest' }); return; }
+
+    const seg = el('div', 'pa-seg');
+    years.forEach(yr => seg.appendChild(button('pa-seg-btn' + (yr === y ? ' pa-on' : ''), yr.label + ' · ' + plural(weeksOf(yr).length), () => {
+      y = yr; month = null; moving = null; info = ''; draw();
+    })));
+    root.appendChild(seg);
+
+    const weeks = weeksOf(y);
+    const left = allowance != null ? allowance - weeks.length : 0;
+    root.appendChild(el('div', 'pa-vac-n', moving ? 'Tap the new week for ' + weekLabel(moving) + '.'
+      : weeks.length ? plural(weeks.length) + ' picked' + (left > 0 ? ', ' + left + ' left' : '') : 'Tap a week to add it.'));
+    root.appendChild(el('div', 'pa-vac-r', 'Work year ' + S.fmtDate(y.start) + ', ' + y.start.slice(0, 4) + ' to ' + S.fmtDate(y.last) + ', ' + y.last.slice(0, 4)));
+    if (info) root.appendChild(el('div', 'msgline err', info));
+
+    const cal = el('div');
+    root.appendChild(cal);
+    weekCalendar(cal, {
+      today, from: y.start, to: y.last,
+      start: month || moving || (inYear(y, today) ? today : y.start),
+      selected: () => [...staged],
+      marks: ws => (hand && !staged.has(ws) && hand(ws) ? 'hand' : ''),
+      onToggle: toggle
+    });
+
+    if (weeks.length) {
+      const list = el('div', 'wins'); list.style.marginTop = '10px';
+      weeks.forEach(ws => {
+        const row = el('div', 'win' + (moving === ws ? ' moving' : ''));
+        const d = el('div', 'win-d', weekLabel(ws));
+        const thisWeek = S.weekStartOf(today);
+        const notes = [original && !original.has(ws) ? 'new' : '', ws < thisWeek ? 'taken' : ws === thisWeek ? 'this week' : '',
+          hand && original && !original.has(ws) && hand(ws) ? 'has days entered by hand' : ''].filter(Boolean);
+        if (notes.length) d.appendChild(el('small', null, notes.join(' · ')));
+        const acts = el('div', 'win-acts');
+        acts.append(
+          button('rowbtn', moving === ws ? 'CANCEL' : 'CHANGE', () => { moving = moving === ws ? null : ws; month = ws; info = ''; draw(); }),
+          button('rowbtn rm', 'REMOVE', () => { staged.delete(ws); moving = null; info = ''; onChange(allowance); draw(); }));
+        row.append(d, acts);
+        list.appendChild(row);
+      });
+      root.appendChild(list);
+    }
+  }
+  draw();
 }
+
+// ---- pure helpers ---------------------------------------------------------
 
 /** The vacation weeks picked, as week-start Sundays, deduped. */
 export function pickedWeeks(w) {
@@ -892,7 +976,7 @@ function pickNote(w) {
     : 'This fills every week from ' + S.fmtDate(win.from) + ' until you change it.';
 }
 
-const weekLabel = ws => S.fmtDate(ws) + ' – ' + S.fmtDate(S.addDays(ws, 6));
+export const weekLabel = ws => S.fmtDate(ws) + ' – ' + S.fmtDate(S.addDays(ws, 6));
 
 function summaryHtml(w, today, runsOnly) {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -935,7 +1019,7 @@ function depotOptions(districts) {
 // ---- the one write --------------------------------------------------------
 
 /**
- * Write the answers: vacation weeks, then runs, then the profile LAST,
+ * Write the answers: vacation weeks if any were added, then runs, then the profile LAST,
  * because the profile is what says setup is finished. Every write waits for
  * the server to confirm it (E.confirmWrite), so "Done" is the truth.
  */
@@ -946,7 +1030,8 @@ async function commit(w, user, profile, today, ov, say, runsOnly) {
 
   // Runs only: the vacation and the profile on record were never asked again,
   // so they are left exactly as they are.
-  if (!runsOnly) {
+  // "Not now" leaves whatever is on record alone.
+  if (!runsOnly && (w.vacAsked || w.vacWeeks.length)) {
     say('Saving your vacation weeks…');
     await E.confirmWrite(A.saveVacation(pickedWeeks(w), w.vacAllowance), slow('saving vacation'));
   }
@@ -1002,82 +1087,20 @@ async function commit(w, user, profile, today, ov, say, runsOnly) {
 
 // ---- vacation, after setup ------------------------------------------------
 
-/**
- * The "My vacation" card on the schedule tab: the same calendar setup uses,
- * the weeks on record, and how many days are still unspoken for. Tapping a
- * Sunday adds or removes that week straight away.
- */
-export function renderVacationCard(node, { onChange } = {}) {
+/** The "My vacation" card on the week-by-week page: the weeks still to come
+ *  and the button that opens the one vacation editor. */
+export function renderVacationCard(node, { onEdit }) {
   css();
-  const today = S.todayIso();
   node.textContent = '';
   node.appendChild(el('h2', 'k', 'My vacation'));
-
-  const st = A.getState();
-  const weeks = A.vacationWeeks();
-  const msg = el('div', 'msgline');
-
-  node.appendChild(el('div', 'hint', weeks.length
-    ? 'Tap a Sunday to add or drop a week, anywhere in ' + today.slice(0, 4) + ' or ' + (+today.slice(0, 4) + 1) + ' — not just this pick. Each one is paid 44 hours and clears your runs for that week.'
-    : 'No vacation weeks yet. Tap the Sunday that starts a week you are off, anywhere in ' + today.slice(0, 4) + ' or ' + (+today.slice(0, 4) + 1) + ' — each one is paid 44 hours and clears your runs for that week.'));
-
-  const cal = el('div'); cal.style.margin = '10px 0';
-  node.appendChild(cal);
-  let busy = false;
-  const picker = weekCalendar(cal, {
-    today,
-    selected: () => A.vacationWeeks(),
-    onToggle: async ws => {
-      if (busy) return;
-      busy = true;
-      const on = !A.getState().vacations.has(ws);
-      try {
-        await E.confirmWrite(A.setVacationWeek(ws, on), () => { msg.textContent = E.WAITING_FOR_SIGNAL; msg.className = 'msgline'; });
-        msg.textContent = (on ? 'Added ' : 'Removed ') + weekLabel(ws) + '.'; msg.className = 'msgline ok';
-        picker.redraw();
-        if (onChange) onChange();
-      } catch (err) {
-        msg.textContent = 'Could not save: ' + (err.code || err.message); msg.className = 'msgline err';
-      }
-      busy = false;
-    }
-  });
-
+  const weeks = A.vacationWeeks().filter(ws => ws >= S.weekStartOf(S.todayIso()));
   if (weeks.length) {
     const list = el('div', 'wins');
-    weeks.forEach(ws => {
-      const row = el('div', 'win');
-      const d = el('div', 'win-d', weekLabel(ws));
-      d.appendChild(el('small', null, A.fmtHours(A.VACATION_WEEK_PAY_MIN) + ' h'
-        + (ws < S.weekStartOf(today) ? ' · taken' : ws === S.weekStartOf(today) ? ' · this week' : '')));
-      const acts = el('div', 'win-acts');
-      const rm = el('button', 'rowbtn rm', 'REMOVE'); rm.type = 'button';
-      rm.addEventListener('click', async () => {
-        if (rm.dataset.armed !== '1') {
-          rm.dataset.armed = '1'; rm.textContent = 'TAP AGAIN';
-          setTimeout(() => { rm.dataset.armed = ''; rm.textContent = 'REMOVE'; }, 4000);
-          return;
-        }
-        rm.disabled = true;
-        try {
-          await E.confirmWrite(A.setVacationWeek(ws, false), () => { msg.textContent = E.WAITING_FOR_SIGNAL; msg.className = 'msgline'; });
-          msg.textContent = 'Removed ' + weekLabel(ws) + '.'; msg.className = 'msgline ok';
-          if (onChange) onChange();
-        } catch (err) {
-          msg.textContent = 'Could not remove: ' + (err.code || err.message); msg.className = 'msgline err';
-          rm.disabled = false; rm.dataset.armed = ''; rm.textContent = 'REMOVE';
-        }
-      });
-      acts.appendChild(rm);
-      row.append(d, acts);
-      list.appendChild(row);
-    });
+    weeks.forEach(ws => { const row = el('div', 'win'); row.appendChild(el('div', 'win-d', weekLabel(ws))); list.appendChild(row); });
     node.appendChild(list);
-  }
-
-  if (st.vacationAllowance != null) {
-    node.appendChild(el('div', 'hint', st.vacationAllowance + (st.vacationAllowance === 1 ? ' vacation week' : ' vacation weeks')
-      + ' a year · ' + allowanceLine(st.vacationAllowance, weeks, today)));
-  }
-  node.appendChild(msg);
+  } else node.appendChild(el('div', 'hint', 'No vacation weeks coming up.'));
+  const b = el('button', 'pa-ghost', weeks.length ? 'Edit vacation' : 'Add vacation'); b.type = 'button';
+  b.style.marginTop = '10px';
+  b.addEventListener('click', onEdit);
+  node.appendChild(b);
 }

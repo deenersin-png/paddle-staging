@@ -263,7 +263,7 @@ h2.k{margin-bottom:10px}
     <button class="pa-submit" id="gate-retry-btn" type="button" style="margin-top:14px">Try again</button>
   </div>
 
-  <!-- First-run setup: depot and driver type, vacation weeks, runs. Filled
+  <!-- First-run setup: depot and driver type, runs, then vacation if wanted. Filled
        by assets/pa-setup.js, which owns everything inside it. -->
   <div id="gate-setup" hidden></div>
 
@@ -552,7 +552,7 @@ window.addEventListener('pa:auth', e => {
   if (!ctx.user) {
     ctx.authToken++;
     ctx.runsGate = false;
-    A.detach(); N.detach(); window.PaAlertsEdit = null; alertsUi = null; ctx.phoneAlerts = null; ctx.profile = null; swap.reset(); $('swap-n').hidden = true; ctx.swapNews = null;
+    A.detach(); N.detach(); window.PaAlertsEdit = null; window.PaVacationEdit = null; alertsUi = null; ctx.phoneAlerts = null; ctx.profile = null; swap.reset(); $('swap-n').hidden = true; ctx.swapNews = null;
     showOnly('gate-out'); drawSwapNews(); $('hd-ctx').textContent = ''; renderSyncLine();
     return;
   }
@@ -648,6 +648,7 @@ async function boot() {
   setView('today');
   await A.attach(ctx.user.uid);          // returns at once when this device has a copy
   renderSyncLine();
+  window.PaVacationEdit = SE.vacationIn;
   N.attach(ctx.user.uid).catch(() => {}).then(() => { if (ctx.user) window.PaAlertsEdit = openAlertsEdit; });
   N.registerSW();
   checkPush();                           // a changed or dropped push registration, mended
@@ -658,6 +659,7 @@ async function boot() {
   if (offlineSince()) recover(true);     // the app was shut while offline: catch up now
   if (toSwap && !ctx.runsGate) { setView('swap', { offer: urlParams.offer, new: urlParams.new }); urlParams.view = urlParams.offer = null; urlParams.new = false; }
   if (urlParams.view === 'prefs' && !ctx.runsGate) { setView('prefs'); urlParams.view = null; }
+  if (urlParams.view === 'vacation' && !ctx.runsGate) { urlParams.view = null; window.dispatchEvent(new CustomEvent('pa:open-account', { detail: { edit: 'vacation' } })); }
   // Phone alerts live in the Account window (deen, Dec 28).
   if (urlParams.view === 'alerts' && !ctx.runsGate) { urlParams.view = null; window.dispatchEvent(new CustomEvent('pa:open-account', { detail: { edit: 'alerts' } })); }
   swap.watch();
@@ -689,7 +691,7 @@ function requireRuns() {
 }
 
 // ---- setup (new account: no depot / driver type yet) ----------------------
-// The wizard asks for the depot, the driver type, vacation weeks and runs,
+// The wizard asks for the depot, the driver type, runs and then vacation,
 // and writes the profile last. Once it reports back, the account is complete
 // and the normal screens take over.
 
@@ -1583,10 +1585,7 @@ function renderSchedule() {
   if (!ctx.profile) return;
   const form = $('sch-form'); form.textContent = '';
   if (ctx.profile.driverType === 'regular') renderRegularForm(form); else renderWeekForm(form);
-  const vacCard = () => SU.renderVacationCard($('sch-vacation'), { onChange: () => { resetUserAlt(); renderSchedule(); } });
-  vacCard();
-  // Alternate-schedule days on the user's own routes, once the runs are looked up.
-  if (!userAltBusy) loadUserAlt().then(() => { if (ctx.view === 'bulk' && [...userAlt.values()].some(Boolean)) vacCard(); });
+  SU.renderVacationCard($('sch-vacation'), { onEdit: () => SE.openVacation() });
   renderUpcoming();
 }
 

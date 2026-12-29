@@ -558,8 +558,9 @@ export async function saveVacation(weeks, allowance) {
  * Replace the vacation weeks (like saveVacation) and, in the same write,
  * delete the explicit days listed in `clearDates` - the days entered by hand
  * in a week that is now vacation, so the week is just the 44 hours.
+ * `allowance`: weeks a year they confirmed having; null leaves it alone.
  */
-export async function saveVacationWeeks(weeks, clearDates) {
+export async function saveVacationWeeks(weeks, clearDates, allowance = null) {
   if (!db) throw new Error('not signed in');
   const want = new Set((weeks || []).map(w => addDays(w, -dowOf(w))));
   const batch = writeBatch(db);
@@ -573,6 +574,7 @@ export async function saveVacationWeeks(weeks, clearDates) {
     if (w === VACATION_ALLOWANCE_ID || want.has(w)) continue;
     batch.delete(vacRef(w)); n++;
   }
+  if (allowance != null) { batch.set(vacRef(VACATION_ALLOWANCE_ID), { weeks: allowance, updatedAt: serverTimestamp() }); n++; }
   let m = 0;
   for (const d of clearDates || []) { batch.delete(asgRef(d)); m++; }
   if (n) await confirmed(batch.commit(), 'vacations');

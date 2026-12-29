@@ -182,6 +182,13 @@ export async function hasRunsOnServer() {
   return !pat.empty || !day.empty;
 }
 
+/** The vacation weeks on the account (their Sundays), for pages that do not
+ *  keep the whole schedule loaded. */
+export async function loadVacationWeeks() {
+  const snap = await getDocs(collection(db, 'users', uid, 'vacations'));
+  return snap.docs.map(d => d.id).filter(id => /^\d{4}-\d{2}-\d{2}$/.test(id)).sort();
+}
+
 function profilePayload(fields) {
   // Keys here must stay inside the hasOnly() allowlist in firestore.rules,
   // or the write is rejected server-side.

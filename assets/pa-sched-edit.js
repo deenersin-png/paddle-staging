@@ -7,7 +7,8 @@
 //   openBulk()            a whole picking: add, change, split or remove runs
 //                         (Regular operators; holddown / slate keep their
 //                         week-by-week page, cfg.openBulkPage)
-//   openVacation()        this work year or next: add, move, remove weeks;
+//   openVacation()        vacation weeks, this work year and next (vacationIn:
+//                         the same inside the Account window);
 //                         a week with days entered by hand asks first
 //
 // Every window is the same compact card as Edit this day (pa-edit-sheet.js):
@@ -19,7 +20,7 @@ import * as S from './pa-schedule.js';
 import * as A from './pa-assignments.js';
 import * as E from './pa-edit-sheet.js';
 import * as SR from './pa-short-runs.js';
-import { weekCalendar } from './pa-setup.js';
+import { weekPicker, vacationYears } from './pa-setup.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const btn = (cls, text, on) => { const b = el('button', cls, text); b.type = 'button'; if (on) b.addEventListener('click', on); return b; };
@@ -94,7 +95,7 @@ async function write(w, promise, okText) {
     await E.confirmWrite(promise, () => w.say(E.WAITING_FOR_SIGNAL, 'warn'));
     w.say(okText, 'ok');
     cfg.onSaved();
-    setTimeout(closeAll, 700);
+    setTimeout(() => w.close(true), 700);
     return true;
   } catch (err) {
     w.say(err && err.code === 'permission-denied' ? 'That change was rejected by the security rules.' : 'Could not save: ' + ((err && (err.code || err.message)) || 'unknown error'), 'err');
@@ -570,93 +571,51 @@ function handDays(ws) {
   return out;
 }
 
-export async function openVacation() {
-  const w = popup('Vacation edit');
+/** Schedule -> Edit -> Vacation edit: the editor in its own window. */
+export function openVacation() { return vacationEditor(popup('Vacation')); }
+
+/** The same editor inside the Account window. done(saved) goes back to it. */
+export function vacationIn(box, done) {
+  css();
+  const main = el('div'), msg = el('div', 'pa-msg'), foot = el('div', 'se-foot');
+  msg.hidden = true;
+  box.append(el('h2', 'k', 'My vacation'), main, msg, foot);
+  return vacationEditor({
+    main, foot, back: () => done(false),
+    page() { main.textContent = ''; foot.textContent = ''; msg.hidden = true; },
+    say(text, kind) { msg.className = 'pa-msg ' + (kind === 'ok' ? 'pa-ok' : kind === 'warn' ? 'pa-warn' : 'pa-err'); msg.textContent = text; msg.hidden = !text; },
+    close: saved => { if (box.isConnected) done(!!saved); }
+  });
+}
+
+async function vacationEditor(w) {
   w.main.appendChild(el('div', 'se-sub', 'Loading…'));
   const today = S.todayIso();
-  let years = [];
-  try { await S.loadSeasons(); years = window.PaPicks && window.PaPicks.loadYears ? await window.PaPicks.loadYears() : []; } catch (_) {}
+  const years = await vacationYears(today);
   try { if (cfg.loadUserAlt) await cfg.loadUserAlt(); } catch (_) {}
-  if (current == null) return;
-  const P = window.PaPicks;
-  const calYear = y => ({ start: y + '-01-01', last: y + '-12-31', label: String(y), calendar: true });
-  const thisY = years.length ? P.workYearFor(years, today) : calYear(+today.slice(0, 4));
-  const nextY = years.length ? P.workYearNext(years, thisY, 1) : calYear(+today.slice(0, 4) + 1);
+  if (!w.main.isConnected) return;
 
   const original = new Set(A.vacationWeeks());
   const staged = new Set(original);
-  const allowance = A.getState().vacationAllowance;
-  const inYear = (y, ws) => ws >= y.start && ws <= y.last;
-  const countIn = (set, y) => [...set].filter(ws => inYear(y, ws)).length;
+  const had = A.getState().vacationAllowance;
+  let allowance = had;
 
-  function stepYear() {
-    w.page(); w.title('Vacation edit');
-    w.main.appendChild(el('div', 'se-q', 'Which year?'));
-    const list = el('div', 'se-opts');
-    [[thisY, 'This year'], [nextY, 'Next year']].forEach(([y, name]) => {
-      const n = countIn(staged, y);
-      list.appendChild(option(name + ' · ' + y.label, rangeY(y.start, y.last) + ' · ' + n + (n === 1 ? ' week' : ' weeks')
-        + (allowance != null ? ' of ' + allowance : ''), () => stepWeeks(y)));
-    });
-    w.main.appendChild(list);
-    if (!years.length) w.main.appendChild(el('div', 'hint', 'The work year start is not in the pick sheet yet, so calendar years are used.'));
-    footer(w, null, null);
-    w.foot.appendChild(btn('pa-ghost', 'Cancel', closeAll));
+  function pick() {
+    w.page();
+    w.main.appendChild(el('div', 'hint', 'Tap a week to add it, tap it again to take it off. Each vacation week pays 44 hours and clears your runs for that week.'));
+    const box = el('div'); box.style.marginTop = '10px';
+    w.main.appendChild(box);
+    weekPicker(box, { today, years, staged, original, allowance, hand: ws => handDays(ws).length, onChange: n => { allowance = n; } });
+    w.foot.append(btn('pa-ghost', w.back ? 'Back' : 'Cancel', w.back || w.close), btn('pa-submit', 'Save', () => save()));
   }
 
-  function stepWeeks(y, moving) {
-    w.page(); w.title('Vacation ' + y.label);
-    w.main.appendChild(el('div', 'se-sub', rangeY(y.start, y.last)));
-    const n = countIn(staged, y);
-    w.main.appendChild(el('div', 'se-count', n + (n === 1 ? ' vacation week' : ' vacation weeks')
-      + (allowance != null ? ' of ' + allowance + (allowance - n > 0 ? ' · ' + (allowance - n) + ' still to place' : allowance - n < 0 ? ' · ' + (n - allowance) + ' more than you have' : ' · all placed') : '')
-      + ' · 44 h each'));
-
-    const weeks = [...staged].filter(ws => inYear(y, ws)).sort();
-    if (weeks.length) {
-      const list = el('div', 'wins');
-      weeks.forEach(ws => {
-        const row = el('div', 'win' + (moving === ws ? ' se-moving' : ''));
-        const dd = el('div', 'win-d', weekText(ws));
-        const hd = handDays(ws).length;
-        dd.appendChild(el('small', null, (original.has(ws) ? '' : 'new · ') + (ws < S.weekStartOf(today) ? 'taken' : ws === S.weekStartOf(today) ? 'this week' : 'coming')
-          + (hd && !original.has(ws) ? ' · has days entered by hand' : '')));
-        const acts = el('div', 'win-acts');
-        acts.append(
-          btn('rowbtn', moving === ws ? 'CANCEL' : 'CHANGE', () => stepWeeks(y, moving === ws ? null : ws)),
-          btn('rowbtn rm', 'REMOVE', () => { staged.delete(ws); stepWeeks(y); })
-        );
-        row.append(dd, acts);
-        list.appendChild(row);
-      });
-      w.main.appendChild(list);
-    }
-    w.main.appendChild(el('div', 'se-q', moving ? 'Tap the Sunday of the new week for ' + S.fmtDate(moving) + '.' : 'Tap a Sunday to add a week.'));
-    const cal = el('div', 'se-cal');
-    w.main.appendChild(cal);
-    weekCalendar(cal, {
-      today, from: y.start, to: y.last,
-      start: moving || y.month || (inYear(y, today) ? today : y.start),
-      selected: () => [...staged],
-      marks: ws => (!staged.has(ws) && handDays(ws).length ? 'se-hand' : ''),
-      onToggle: ws => {
-        y.month = ws;                       // stay on this month after the redraw
-        if (moving) { if (!staged.has(ws)) { staged.delete(moving); staged.add(ws); } stepWeeks(y); return; }
-        staged.has(ws) ? staged.delete(ws) : staged.add(ws);
-        stepWeeks(y);
-      }
-    });
-    w.main.appendChild(el('div', 'hint', 'A vacation week pays 44 hours and clears your runs for that week. A red line under a Sunday means that week has days you entered by hand.'));
-    footer(w, stepYear, 'Save', () => save(y));
-  }
-
-  async function save(y, confirmed) {
+  async function save(confirmed) {
     const added = [...staged].filter(ws => !original.has(ws));
     const removed = [...original].filter(ws => !staged.has(ws));
-    if (!added.length && !removed.length) { closeAll(); return; }
+    if (!added.length && !removed.length && allowance === had) { w.close(); return; }
     const clash = added.map(ws => ({ ws, days: handDays(ws) })).filter(c => c.days.length);
     if (clash.length && !confirmed) {
-      w.page(); w.title('Vacation ' + y.label);
+      w.page();
       w.main.appendChild(el('div', 'se-warn', clash.length === 1 ? 'This week already has scheduled work. Replace it with vacation?' : 'These weeks already have scheduled work. Replace them with vacation?'));
       clash.forEach(c => {
         const box = el('div', 'se-clash');
@@ -665,18 +624,18 @@ export async function openVacation() {
         w.main.appendChild(box);
       });
       w.main.appendChild(el('div', 'hint', 'Confirm deletes those days, so each week is just the 44 hours of vacation.'));
-      w.foot.appendChild(btn('pa-ghost', 'Cancel', () => stepWeeks(y)));
-      w.foot.appendChild(btn('pa-submit', 'Confirm', () => save(y, true)));
+      w.foot.appendChild(btn('pa-ghost', 'Cancel', pick));
+      w.foot.appendChild(btn('pa-submit', 'Confirm', () => save(true)));
       return;
     }
     const clear = clash.flatMap(c => c.days.map(d => d.date));
     w.foot.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    const ok = await write(w, A.saveVacationWeeks([...staged], clear),
-      'Saved: ' + (added.length ? added.length + ' added' : '') + (added.length && removed.length ? ', ' : '') + (removed.length ? removed.length + ' removed' : '') + '.');
+    const ok = await write(w, A.saveVacationWeeks([...staged], clear, allowance === had ? null : allowance),
+      'Saved.');
     if (!ok) w.foot.querySelectorAll('button').forEach(b => { b.disabled = false; });
   }
 
-  stepYear();
+  pick();
 }
 
 // ---- styles ----------------------------------------------------------------
@@ -720,8 +679,6 @@ function css() {
   .se-clash{border:1px solid var(--pa-line2);border-left:4px solid var(--pa-red);border-radius:8px;padding:8px 12px;margin-bottom:8px;
     font-family:var(--pa-mono);font-size:12px;color:var(--pa-text);line-height:1.6}
   .se-count{font-family:var(--pa-mono);font-size:12px;font-weight:600;color:var(--pa-amber);margin-bottom:10px}
-  .se-moving{background:var(--pa-amber-dim)!important}
-  .se-cal .pa-cal-row.se-hand .pa-cal-sun{box-shadow:inset 0 -3px 0 var(--pa-red)}
   .se-note{font-family:var(--pa-sans);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:6px;margin-bottom:10px;
     border:1px solid var(--pa-line2);border-left:4px solid var(--pa-amber);background:var(--pa-amber-dim);color:var(--pa-text)}
   .se-note.alt{border-left-color:var(--pa-red);background:var(--pa-red-dim)}

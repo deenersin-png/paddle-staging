@@ -148,6 +148,8 @@ async function openAccount(btn) {
     }
     return;
   }
+  // Setup just finished on this page: its profile is newer than ours.
+  if (incomplete(profile)) profile = store.savedProfile(user.uid) || profile;
   openModal();
 }
 
@@ -413,6 +415,17 @@ function buildSignedIn(body) {
     b.addEventListener('click', () => editAlerts(body));
     body.append(al, b);
     showAlerts(al, b, user.uid);
+
+    // Vacation, the same way (deen, Dec 28).
+    const vl = el('div', 'pf-acct');
+    vl.hidden = true;
+    const v = el('button', 'pa-ghost');
+    v.type = 'button';
+    v.textContent = 'Edit vacation';
+    v.style.marginBottom = '20px';
+    v.addEventListener('click', () => editVacation(body));
+    body.append(vl, v);
+    showVacation(vl, v);
   }
 
   const stack = el('div', 'pa-stack');
@@ -535,6 +548,55 @@ function editAlerts(body) {
   window.PaAlertsEdit(box, saved => {
     renderModal();
     if (saved) showMsg('Phone alerts saved.', 'ok');
+  });
+  if (overlay) overlay.querySelector('.pa-card').scrollTop = 0;
+}
+
+// The vacation weeks on the account that are not over yet, one line each.
+async function showVacation(box, btn) {
+  try {
+    listCss();
+    const day = (iso, n) => {
+      const d = new Date(iso + 'T12:00:00');
+      d.setDate(d.getDate() + n);
+      return d;
+    };
+    const text = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const draw = weeks => {
+      const now = new Date();
+      const left = weeks.filter(ws => day(ws, 7) > now);
+      box.textContent = '';
+      const k = el('div', 'pa-cell-k'); k.textContent = 'My vacation';
+      const list = el('div', 'pf-list'), dl = el('dl');
+      (left.length ? left.map(ws => [String(day(ws, 6).getFullYear()), text(day(ws, 0)) + ' – ' + text(day(ws, 6))])
+        : [['Weeks', 'None added']]).forEach(([t, v]) => {
+        const dt = el('dt'), dd = el('dd');
+        dt.textContent = t; dd.textContent = v;
+        dl.append(dt, dd);
+      });
+      list.appendChild(dl);
+      box.append(k, list);
+      box.hidden = false;
+      btn.textContent = left.length ? 'Edit vacation' : 'Add vacation';
+    };
+    if (onSetupPage()) {                     // My Run keeps the schedule loaded
+      const A = await import('./pa-assignments.js');
+      draw(A.vacationWeeks());
+      const stop = A.onChange(() => { if (box.isConnected) draw(A.vacationWeeks()); else stop(); });
+    } else draw(await store.loadVacationWeeks());
+  } catch (err) { console.warn('[pa] vacation list', err.message); }
+}
+
+// The editor is My Run's (assets/pa-sched-edit.js); any other page goes there.
+function editVacation(body) {
+  if (!onSetupPage()) { location.href = 'home.html?view=vacation'; return; }
+  if (!window.PaVacationEdit) { showMsg('Your schedule is still loading. Try again in a moment.', 'err'); return; }
+  body.textContent = '';
+  const box = el('div');
+  body.appendChild(box);
+  window.PaVacationEdit(box, saved => {
+    renderModal();
+    if (saved) showMsg('Vacation saved.', 'ok');
   });
   if (overlay) overlay.querySelector('.pa-card').scrollTop = 0;
 }
@@ -818,11 +880,13 @@ function googleMark() {
 
 function mount() {
   // The menu's Account / Sign in item asks for the window with this event.
-  // detail.edit 'alerts' (home.html?view=alerts) goes on to the alert editor.
+  // detail.edit 'alerts' / 'vacation' (home.html?view=...) goes on to that editor.
   window.addEventListener('pa:open-account', async e => {
     await openAccount(slot && slot.querySelector('.pa-btn'));
-    const body = user && e.detail && e.detail.edit === 'alerts' && overlay.querySelector('.pa-card-body');
-    if (body) editAlerts(body);
+    const edit = user && e.detail && e.detail.edit;
+    const body = edit && overlay.querySelector('.pa-card-body');
+    if (body && edit === 'alerts') editAlerts(body);
+    if (body && edit === 'vacation') editVacation(body);
   });
   slot = document.getElementById('pa-slot');
   if (!slot) return;                       // page not wired; do nothing
