@@ -5,9 +5,11 @@
 // two in step when the Paddles card changes. Styles: pa-paddle-card.css.
 // Needs pa-tags.js (window.PaTags).
 //
-//   paddleCardHtml(run, { miles, paddleUrl, printUrl })  the card's HTML
+//   paddleCardHtml(run, { miles, paddleUrl, printUrl, fit, why })  the card's HTML
 //       paddleUrl = SEPTA's PDF (the PADDLE button); printUrl = our printable
 //       paddle, print-paddle.html (the run tag; without it the tag opens the PDF)
+//       fit = the run's rank and match (PaPrefs.rank): shows the rank and colors the
+//       PADDLE button; why = what the rank button carries in data-why
 //       run = a paddle CSV row (runno, r1, b1, pot1 ...) with .day set
 //       ('Weekday' / 'Saturday' / 'Sunday'); miles = data/<depot>/miles.json
 //   SORTS                                       [[value, label]] for the dropdown
@@ -175,7 +177,8 @@ function milesTotalHtml(run, miles) {
 export function paddleCardHtml(run, opts) {
   const o = opts || {}, miles = o.miles || null, link = o.paddleUrl || '', print = o.printUrl || '';
   const T = window.PaTags;
-  const paddleBtn = link ? `<a class="btn-paddle show" href="${esc(link)}" target="_blank" rel="noopener">PADDLE</a>` : '';
+  const fit = o.fit || null;
+  const paddleBtn = link ? `<a class="btn-paddle show${fit ? ' pf-' + fit.color : ''}" href="${esc(link)}" target="_blank" rel="noopener">PADDLE</a>` : '';
   const routes = [];
   for (let i = 1; i <= 10; i++) { const r = String(run['r' + i] || '').trim(); if (r) routes.push(r); }
   let segs = '';
@@ -212,7 +215,7 @@ export function paddleCardHtml(run, opts) {
       <div class="card-head">
         <div class="card-head-top">
           ${T.runTag(run.runno, run.day, print || link, print ? { cls: 'pa-print' } : null)}
-          <div class="run-actions">${paddleBtn}</div>
+          <div class="run-actions">${fit ? `<button type="button" class="pf-rank ${fit.color}" data-why="${esc(o.why)}" aria-label="Number ${fit.n}, ${fit.pct}% match. Why?">#${fit.n}<small>${fit.pct}%</small></button>` : ''}${paddleBtn}</div>
         </div>
         <div class="card-head-bottom">
           <div class="run-routes">${esc([...new Set(routes)].join(' | ')) || '&mdash;'}</div>
