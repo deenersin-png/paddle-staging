@@ -761,7 +761,7 @@ function onPaddleTimes(list, day, date) {
   const kind = e && e.alt && day === 'weekday' ? 'alternate' : day;
   const str = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00';
   return list.map(t => {
-    const o = officialTrips[[kind, t.block_id, t.direction, timeStrToMin(t.start)].join('|')];
+    const o = officialTrips[[kind, t.block_id, t.direction, timeStrToMin(t.start), timeStrToMin(t.end), t.first, t.last].join('|')];
     if (!o) return t;
     return { ...t, start: str(o[0]), end: str(o[1]), first: o[2], last: o[3],
       diff: o[4] ? { s: timeStrToMin(t.start), e: timeStrToMin(t.end), first: t.first, last: t.last } : null };

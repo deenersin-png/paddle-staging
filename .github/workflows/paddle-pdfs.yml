@@ -33,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # the newest, not the commit that started a job that waited
 
       - name: Install pdftotext and pdfplumber
         run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils && sudo python3 -m pip install -q --break-system-packages pdfplumber

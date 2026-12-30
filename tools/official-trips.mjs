@@ -72,8 +72,9 @@ async function compare(iso, kind) {
           if (t.diff && t.diff.kind === 'missing') r.missing++;
           if (t.pubS == null) continue;
           const d = t.diff && t.diff.kind === 'time', sh = t.dayShift || 0;
-          if (!d && t.pubS === t.s && t.pubE === t.e) continue;
-          r.trips[[kind, t.block, t.dir, t.pubS - sh].join('|')] = [t.s - sh, t.e - sh, t.first, t.last, d ? 1 : 0];
+          // Same as the paddle: noted as 0, to see a trip that differs on some dates only.
+          const key = [kind, t.block, t.dir, t.pubS - sh, t.pubE - sh, d ? t.diff.first : t.first, d ? t.diff.last : t.last].join('|');
+          (r.trips[key] = r.trips[key] || []).push(!d && t.pubS === t.s && t.pubE === t.e ? 0 : [t.s - sh, t.e - sh, t.first, t.last, d ? 1 : 0]);
         }
       }
     }
@@ -90,10 +91,18 @@ if (!isMainThread) {
     const w = new Worker(fileURLToPath(import.meta.url), { workerData: { local: LOCAL } });
     const next = () => { const d = queue.shift(); if (d) w.postMessage(d); else { w.terminate(); done(); } };
     w.on('error', fail);
-    w.on('message', r => { Object.assign(trips, r.trips); for (const k in sum) sum[k] += r[k]; next(); });
+    w.on('message', r => { for (const k in r.trips) (trips[k] = trips[k] || []).push(...r.trips[k]); for (const k in sum) sum[k] += r[k]; next(); });
     next();
   })));
-  write(trips, sum);
+  // A trip whose paddle times depend on the date can't be told by this key: it
+  // keeps the public times. Sorted, so the same data gives the same file.
+  const out = {};
+  for (const k of Object.keys(trips).sort()) {
+    const v = new Set(trips[k].map(x => JSON.stringify(x)));
+    if (v.size > 1) console.log('depends on the date, left out:', k, [...v].join(' '));
+    else if (trips[k][0]) out[k] = trips[k][0];
+  }
+  write(out, sum);
 }
 
 function write(trips, { runs, compared, failed, missing }) {
@@ -102,7 +111,7 @@ if (failed > runs * 0.02 || compared < 1000) { console.log('::warning::Too much 
 const old = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
 const sorted = Object.fromEntries(Object.entries(trips).sort(([a], [b]) => (a < b ? -1 : 1)));
 if (JSON.stringify(old.trips) === JSON.stringify(sorted)) { console.log('No change.'); process.exit(0); }
-fs.writeFileSync(OUT, '{\n"note": "Trips the public schedule times differently than SEPTA\'s official paddle: <day>|<block>|<direction>|<public start> -> [start, end, first stop, last stop, mark] on the paddle. Written by tools/official-trips.mjs.",\n"trips": {\n' +
+fs.writeFileSync(OUT, '{\n"note": "Trips the public schedule times differently than SEPTA\'s official paddle: <day>|<block>|<direction>|<public start>|<public end>|<public first stop>|<public last stop> -> [start, end, first stop, last stop, mark] on the paddle. Written by tools/official-trips.mjs.",\n"trips": {\n' +
   Object.entries(sorted).map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}\n}\n');
 console.log('Written.');
 }

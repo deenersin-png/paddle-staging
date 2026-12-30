@@ -23,9 +23,9 @@ assert.match(S.diffText({ kind: 'time', s: 600, e: 640, first: 'Broad St & Olney
 const trips = await S.loadOfficialTrips(), keys = Object.keys(trips);
 assert.ok(keys.length > 100);
 for (const k of keys) {
-  const [day, block, dir, s] = k.split('|'), o = trips[k];
+  const [day, block, dir, s, e, first, last] = k.split('|'), o = trips[k];
   if (day === 'weekday') continue;
-  const t = await S.officialTrip({ block, dir, s: +s, e: 0 }, day, null);
+  const t = await S.officialTrip({ block, dir, s: +s, e: +e, first, last }, day, null);
   assert.deepEqual([t.s, t.e, t.first, t.last], o.slice(0, 4));
 }
 const same = { block: '1', dir: 0, s: 1, e: 2 };

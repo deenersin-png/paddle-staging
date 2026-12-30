@@ -500,7 +500,8 @@ export function paddleVersion(vers, starts, ends) {
   return best;
 }
 async function septaRows(src) {
-  const key = src.slug + '|' + src.dayType + '|' + src.runNo;
+  // The pieces too: a run can have another paddle on one weekday.
+  const key = [src.slug, src.dayType, src.runNo, src.starts, src.ends].join('|');
   if (sepRun.has(key)) return sepRun.get(key);
   const p = (async () => {
     let slug = src.slug;
@@ -914,7 +915,7 @@ export async function loadOfficialTrips() {
 export async function officialTrip(t, dayType, iso) {
   if (!t) return t;
   const kind = dayType === 'weekday' && iso && await isAlternateWeekday(iso) ? 'alternate' : dayType;
-  const o = (await loadOfficialTrips())[[kind, t.block, t.dir, t.s].join('|')];
+  const o = (await loadOfficialTrips())[[kind, t.block, t.dir, t.s, t.e, t.first, t.last].join('|')];
   return o ? { ...t, s: o[0], e: o[1], first: o[2], last: o[3] } : t;
 }
 
