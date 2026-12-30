@@ -15,6 +15,13 @@ const A = { pieces: [[0, 0, 300, 0, 500]] }, B = { pieces: [[0, 0, 300, 0, 560]]
 assert.equal(S.paddleVersion([A, B], [300], [560]), B);
 assert.equal(S.paddleVersion([A, B], [300 + 720], [500 + 720]), A);
 
+// School trips get no "!", other missing trips do.
+for (const l of ['HRS', 'WCS', 'WPS', 'AFG', 'AFL', '88S', 'WR3-4']) assert.ok(S.isSchoolLabel(l), l);
+for (const l of ['14', '20-50', '88', 'K', 'M1', 'L1 OWL', 'BLVDDIR', 'D1-D2B', '47']) assert.ok(!S.isSchoolLabel(l), l);
+const row = [{ o: false, block: '1057', d: 0, s: 457, e: 483, first: 'A', last: 'B' }];
+assert.equal(S.officialTrips(row, [], { routeLabel: 'WR3-4' })[0].diff, undefined);
+assert.equal(S.officialTrips(row, [], { routeLabel: 'K' })[0].diff.kind, 'missing');
+
 assert.equal(S.diffText(null), '');
 assert.match(S.diffText({ kind: 'missing' }), /Not in SEPTA.s live schedule/);
 assert.match(S.diffText({ kind: 'time', s: 600, e: 640, first: 'Broad St & Olney Av - FS', last: 'X' }), /10:00 AM from Broad St & Olney Av, arrives 10:40 AM at X/);

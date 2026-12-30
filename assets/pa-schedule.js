@@ -851,6 +851,11 @@ function otherPlace(a, b) {
 }
 const placeOf = n => String(n || '').replace(/^(Lv|Arr)\s+/i, '').replace(/\bMarkt\b/, 'Market').trim();
 
+/** School work on a paddle: SEPTA prints a letter code there for its
+ *  400-series school routes (HRS = high schools, WR3-4 = 475, AFG = 426,
+ *  88S = 484 ...). Weekday paddles only, never on an alternate one. */
+export const isSchoolLabel = l => /^(HRS|WCS|WPS|AFG|AFL|88S|WR\d-\d|4\d\d)$/i.test(String(l || '').trim());
+
 /**
  * One piece's trips as SEPTA's official paddle has them. `rows` are the
  * paddle's (septaRows), `pub` the public schedule's trips on the piece. Each
@@ -859,6 +864,7 @@ const placeOf = n => String(n || '').replace(/^(Lv|Arr)\s+/i, '').replace(/\bMar
  *   { kind: 'time', s, e, first, last, was }  the public schedule leaves at
  *       another minute, arrives 2+ minutes off or ends at another place
  *   { kind: 'missing' }   not in the public schedule (no live data for it)
+ *       - but a school trip never gets a diff
  *   { kind: 'extra' }     only in the public schedule
  */
 export function officialTrips(rows, pub, piece) {
@@ -898,6 +904,8 @@ export function officialTrips(rows, pub, piece) {
       dir: d == null ? r.d : Number(d), headsign: '', s: r.s, e: r.e, first: r.first, last: r.last, septa: true, diff: { kind: 'missing' } });
   }
   for (const t of left) out.push({ ...t, diff: { kind: 'extra' } });
+  // School trips get no "!" (deen, Dec 30).
+  if (isSchoolLabel(piece.routeLabel)) for (const t of out) delete t.diff;
   return out.sort((a, b) => a.s - b.s);
 }
 
