@@ -40,7 +40,21 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev{margin-bottom:0;scroll-margin-top:calc(68px + var(--po-hh,190px))}
 .po-time{display:flex;align-items:center;gap:8px;padding:7px 12px;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;color:#fff;background:#0b4ea2}
 .po-time .po-kind{font-size:11px;letter-spacing:.08em;padding:2px 6px;border-radius:3px;background:rgba(255,255,255,.2)}
-.po-time .po-clock{font-size:16px}
+.po-time .po-clock{font-size:16px;white-space:nowrap}
+.po-time .po-kind,.po-time .po-due{flex:none}
+/* Always one line (deen): a narrow phone gets smaller text, never a second line. */
+@media (max-width:380px){
+  .po-ev .prc-stack .po-time.prc-top{gap:5px;padding-left:9px;padding-right:7px}
+  .po-time .po-kind{font-size:10px;letter-spacing:.03em;padding:2px 4px}
+  .po-time .po-clock{font-size:14px}
+  .po-time .pa-blk{font-size:12px;padding:2px 5px}
+  .po-time .po-due{font-size:12px;padding:2px 6px}
+}
+@media (max-width:340px){
+  .po-ev .prc-stack .po-time.prc-top{gap:4px}
+  .po-time .po-clock{font-size:13px}
+  .po-time .pa-blk,.po-time .po-due{font-size:11px;padding:2px 4px}
+}
 .po-time .po-where{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .po-time .pa-blk{box-shadow:0 0 0 1px rgba(255,255,255,.55)}
 .po-time .po-due{margin-left:auto;white-space:nowrap;font-size:13px;padding:2px 7px;border-radius:10px;background:#fff;color:#0b4ea2}
@@ -235,7 +249,7 @@ function fillPlaces() {
   sel.value = placeSel;
 }
 // The line's text; e.place: undefined = still loading, null = not in the schedule.
-const placeHtml = e => '<span class="po-place-k">' + (view === 'out' ? 'First departure' : 'Last terminal') + '</span>' +
+const placeHtml = e => '<span class="po-place-k">' + (view === 'out' ? 'To' : 'From') + '</span>' +
   '<span class="po-place-n">' + (e.place ? esc(e.place.name) : e.place === undefined ? '…' : 'Not known') + '</span>' +
   (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at)) + '</span>' : '');
 // A new list: shown at once; the places are filled in when the timetables are
@@ -509,8 +523,7 @@ function render(scroll) {
     top.innerHTML = '<span class="po-kind">' + (view === 'out' ? 'OUT' : 'IN') + '</span>' +
       '<span class="po-clock">' + esc(fmtClock(e.min)) + '</span>' +
       // Block tag: the route the block runs at that moment ("21/9140").
-      '<span class="po-where">' + PaTags.blockTag(e.rt, e.block) +
-      (other ? '' : e.lastNight ? ' last night' : e.tonight || e.min >= 1440 ? ' tonight' : '') + '</span>' +
+      '<span class="po-where">' + PaTags.blockTag(e.rt, e.block) + '</span>' +
       (other || allDone ? '' : '<span class="po-due" data-min="' + e.min + '">' + esc(dueText(e.min, now)) + '</span>');
     const c = card(modelFromRun(r), { paddleUrl: e.url });
     const seg = c.querySelectorAll('.prc-seg')[e.piece];
