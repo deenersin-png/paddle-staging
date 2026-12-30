@@ -77,10 +77,8 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-day-h.done{background:#d5dce8;color:#56627a;font-size:15px}
 .po-ev .prc-seg.po-hit{background:rgba(255,212,0,.22)}
 .po-ev .prc-stack{border-radius:8px;overflow:hidden}
-/* Route | location side by side, so the band stays as tall as it was. */
-.po-two{display:flex;gap:8px;margin-top:8px}
-.po-two .po-select-wrap{flex:1;min-width:0;margin-top:0}
-.po-two .po-select{text-overflow:ellipsis}
+.po-place-wrap{margin-top:8px}
+.po-place-wrap .po-select{text-overflow:ellipsis}
 /* Bottom of the card: where the bus goes first / the terminal it pulls in from. */
 .po-place{display:flex;align-items:baseline;gap:8px;padding:9px 12px 9px 16px;border-top:1px solid #d5dce8;background:#eef4fd;font-size:15px;line-height:1.25;color:#08122b}
 .po-ev.in .po-place{background:#f3eefc}
@@ -113,21 +111,15 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 
 <div class="po-head">
   <h1 class="po-title">Pull Outs &amp; Pull Ins</h1>
-  <!-- Depot, then Route (where the search field was): the route narrows the
-       list ("All routes" = all). -->
+  <!-- Depot, then the location: where the bus goes first (To, pull outs) or
+       comes from (From, pull ins). No route filter (deen). -->
   <div class="po-select-wrap">
     <select id="depotSelect" class="po-select" aria-label="Depot" autocomplete="off"><option value="">Loading depots…</option></select>
     <span class="po-arrow">▾</span>
   </div>
-  <div class="po-two">
-    <div class="po-select-wrap">
-      <select id="routeSelect" class="po-select" aria-label="Route" autocomplete="off"><option value="">All routes</option></select>
-      <span class="po-arrow">▾</span>
-    </div>
-    <div class="po-select-wrap">
-      <select id="placeSelect" class="po-select" aria-label="First departure location" autocomplete="off"><option value="">All locations</option></select>
-      <span class="po-arrow">▾</span>
-    </div>
+  <div class="po-select-wrap po-place-wrap">
+    <select id="placeSelect" class="po-select" aria-label="To: first departure location" autocomplete="off"><option value="">To: all locations</option></select>
+    <span class="po-arrow">▾</span>
   </div>
   <div id="poDays" class="pa-days" role="group" aria-label="Day"></div>
 </div>
@@ -178,14 +170,10 @@ const keyFor = now => todayIso() + '|' + (now < Math.max(OWL_END, leftoverEnd) ?
 let todayAlt = false;               // today's list is off the alternate paddles
 let selDay = '';                    // '' = today
 let doneShown = false;              // the "all of today's ... are complete" banner is up
-// Route dropdown: '' = all routes. An event's route (e.rt) is the one its
-// block runs at that pull-out / pull-in (a "21-42" piece: the trip then, else the next).
-let routeSel = lsGet('po_route');
 // Location dropdown: '' = all. A pull out's place is its first departure's stop,
 // a pull in's the last terminal it arrives at (addPlaces).
 let placeSel = '';
-const inRoute = () => events[view].filter(e => !routeSel || e.rt === routeSel);
-const inView = () => inRoute().filter(e => !placeSel || (e.place && e.place.group === placeSel));
+const inView = () => events[view].filter(e => !placeSel || (e.place && e.place.group === placeSel));
 const todayName = () => dayLabel(dayTypeFor(todayIso(), overrides));
 const curDist = () => districts.find(d => (d.label || d.name) === $('depotSelect').value);
 const otherDay = () => !!selDay && selDay !== todayName();
@@ -213,7 +201,7 @@ async function runsOf(slug, dayType, iso) {
 // worked and where SEPTA's own paddle is.
 function withTrips(run, slug, dayType, iso) {
   if (!run) return run;
-  const septa = { slug, dayType, runNo: run.runNo, starts: run.pieces.map(p => p.startMin), ends: run.pieces.map(p => p.endMin), blocks: run.pieces.map(p => String(p.block)) };
+  const septa = { slug, dayType, runNo: run.runNo, starts: run.pieces.map(p => p.startMin), ends: run.pieces.map(p => p.endMin), blocks: run.pieces.map(p => String(p.block)), labels: run.pieces.map(p => p.routeLabel), iso: iso || '' };
   run.pieces.forEach(p => { p.iso = iso; p.septa = septa; });
   return run;
 }
@@ -247,11 +235,12 @@ async function placeOf(run, i, kind) {
 const addPlaces = ev => Promise.all(['out', 'in'].flatMap(kind => ev[kind].map(async e => { e.place = await placeOf(e.x.run, e.piece, kind); })));
 // The dropdown: the places of the pull outs (pull ins) shown.
 function fillPlaces() {
-  const places = [...new Set(inRoute().map(e => e.place && e.place.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const places = [...new Set(events[view].map(e => e.place && e.place.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   if (placeSel && !places.includes(placeSel)) placeSel = '';
   const sel = $('placeSelect');
-  sel.setAttribute('aria-label', view === 'out' ? 'First departure location' : 'Last terminal');
-  sel.innerHTML = '<option value="">All locations</option>' + places.map(p => '<option value="' + esc(p) + '">' + esc(p) + '</option>').join('');
+  sel.setAttribute('aria-label', view === 'out' ? 'To: first departure location' : 'From: last terminal');
+  const word = view === 'out' ? 'To' : 'From';
+  sel.innerHTML = '<option value="">' + word + ': all locations</option>' + places.map(p => '<option value="' + esc(p) + '">' + word + ' ' + esc(p) + '</option>').join('');
   sel.value = placeSel;
 }
 // The line's text; e.place: undefined = still loading, null = not in the schedule.
@@ -264,7 +253,7 @@ async function show(ev, my) {
   if (placeSel) await addPlaces(ev);
   if (my !== loadSeq) return;
   events = ev;
-  fillRoutes(); fillPlaces();
+  fillPlaces();
   dayKey = keyFor(nowMin());
   render(true);
   await addPlaces(ev);
@@ -384,29 +373,19 @@ async function addRoutes(ev) {
     e.rt = await PaTags.resolveRoute(e.route, e.block, e.x.dayType, e.at, e.p.startMin, e.p.endMin);
   }));
 }
-// The Route dropdown: every route with a pull-out or pull-in on the day shown.
-function fillRoutes() {
-  const rank = r => { const n = parseInt(r, 10); return isNaN(n) ? [1, 0, r] : [0, n, r]; };
-  const routes = [...new Set([...events.out, ...events.in].map(e => e.rt).filter(Boolean))]
-    .sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || String(x[2]).localeCompare(String(y[2])); });
-  if (routeSel && !routes.includes(routeSel)) routeSel = '';
-  const sel = $('routeSelect');
-  sel.innerHTML = '<option value="">All routes</option>' + routes.map(r => '<option value="' + esc(r) + '">Route ' + esc(r) + '</option>').join('');
-  sel.value = routeSel;
-}
 
 // ---- After the last one of today: the next one ------------------------------
 // The first pull out (pull in) of the next day this depot runs, from that
 // day's own schedule - its day type by the calendar (a Friday night looks at
-// Saturday's, a holiday at its override) - and the Route dropdown's route.
+// Saturday's, a holiday at its override) - and the location picked.
 // Returns that day's whole list, as events for evCard: { iso, k (days ahead),
-// dt, list } or null; cached per depot / day / route / location.
+// dt, list } or null; cached per depot / day / location.
 const nextCache = new Map();
 async function nextDay(kind) {
   const dist = curDist();
   if (!dist) return null;
-  const today = todayIso(), route = routeSel, place = placeSel;
-  const key = [dist.name, today, kind, routeSel, placeSel].join('|');
+  const today = todayIso(), place = placeSel;
+  const key = [dist.name, today, kind, placeSel].join('|');
   if (nextCache.has(key)) return nextCache.get(key);
   const job = (async () => {
     const has = t => t === 'alternate' || (dist.days || []).includes(dayLabel(t));
@@ -430,7 +409,7 @@ async function nextDay(kind) {
         });
       }
       await addRoutes({ out: cand, in: [] });
-      let hits = cand.filter(c => !route || c.rt === route);
+      let hits = cand;
       if (place) {
         await Promise.all(hits.map(async c => { c.place = await placeOf(c.x.run, c.piece, kind); }));
         hits = hits.filter(c => c.place && c.place.group === place);
@@ -460,8 +439,8 @@ function countdown(ms) {
   if (m) return 'in ' + pl(m, 'minute');
   return 'in ' + pl(sec, 'second');
 }
-// " on Route 21" / " to Wycombe Loop": what the dropdowns narrow the list to.
-const onlyText = () => (routeSel ? ' on Route ' + routeSel : '') + (placeSel ? (view === 'out' ? ' to ' : ' from ') + placeSel : '');
+// " to Wycombe Loop" / " from Wycombe Loop": the location picked.
+const onlyText = () => (placeSel ? (view === 'out' ? ' to ' : ' from ') + placeSel : '');
 // The banner (all of today's done, or none today) and, once found, the next one.
 function doneBannerHtml(none) {
   const word = view === 'out' ? 'pull outs' : 'pull ins';
@@ -557,7 +536,7 @@ function render(scroll) {
   const label = $('depotSelect').value;
   const word = view === 'out' ? 'Pull Outs' : 'Pull Ins';
   const dayName = other ? selDay : todayAlt ? 'Alternate' : todayName();
-  $('poLabel').innerHTML = esc(word) + ' · ' + list.length + '<span class="po-sub">' + esc(label) + (routeSel ? ' · Route ' + esc(routeSel) : '') + (placeSel ? ' · ' + esc(placeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
+  $('poLabel').innerHTML = esc(word) + ' · ' + list.length + '<span class="po-sub">' + esc(label) + (placeSel ? ' · ' + esc(placeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
   const box = $('poList');
   if (!list.length) {
     // Today, nothing at all (the depot doesn't run today): the next one.
@@ -614,12 +593,6 @@ document.querySelector('.po-bar').addEventListener('click', e => {
   render(true);
 });
 
-// Route dropdown: narrows the list to that route (remembered).
-$('routeSelect').addEventListener('change', () => {
-  routeSel = $('routeSelect').value; lsSet('po_route', routeSel);
-  fillPlaces();
-  render(true);
-});
 // Location dropdown: only the pull outs going there first (pull ins from there).
 $('placeSelect').addEventListener('change', () => { placeSel = $('placeSelect').value; render(true); });
 // Day tags: today = the live list; another day = that day's schedule.
