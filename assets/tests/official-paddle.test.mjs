@@ -1,0 +1,35 @@
+// node assets/tests/official-paddle.test.mjs
+// The official paddle wins: version pick, what the "!" says, public <-> paddle times.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+globalThis.PaPicks = { load: async () => [], forDate: () => null, current: () => null };
+const root = new URL('../../data/', import.meta.url);
+globalThis.fetch = async u => {
+  const f = new URL(String(u).split('/data/').pop(), root);
+  return fs.existsSync(f) ? { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(f)), text: async () => fs.readFileSync(f, 'utf8') } : { ok: false, status: 404 };
+};
+const S = await import('../pa-schedule.js');
+
+// A run printed twice (most weekdays / one weekday): the version with this run's pieces.
+const A = { pieces: [[0, 0, 300, 0, 500]] }, B = { pieces: [[0, 0, 300, 0, 560]] };
+assert.equal(S.paddleVersion([A, B], [300], [560]), B);
+assert.equal(S.paddleVersion([A, B], [300 + 720], [500 + 720]), A);
+
+assert.equal(S.diffText(null), '');
+assert.match(S.diffText({ kind: 'missing' }), /Not in SEPTA.s live schedule/);
+assert.match(S.diffText({ kind: 'time', s: 600, e: 640, first: 'Broad St & Olney Av - FS', last: 'X' }), /10:00 AM from Broad St & Olney Av, arrives 10:40 AM at X/);
+
+// Every trip in official-trips.json comes back with the paddle's times.
+const trips = await S.loadOfficialTrips(), keys = Object.keys(trips);
+assert.ok(keys.length > 100);
+for (const k of keys) {
+  const [day, block, dir, s] = k.split('|'), o = trips[k];
+  if (day === 'weekday') continue;
+  const t = await S.officialTrip({ block, dir, s: +s, e: 0 }, day, null);
+  assert.deepEqual([t.s, t.e, t.first, t.last], o.slice(0, 4));
+}
+const same = { block: '1', dir: 0, s: 1, e: 2 };
+assert.equal(await S.officialTrip(same, 'sunday', null), same);
+const t = { s: 600, e: 640, first: 'a', last: 'b', pubS: 605, pubE: 644, diff: { kind: 'time', first: 'c', last: 'd' } };
+assert.deepEqual((({ s, e, first, last }) => [s, e, first, last])(S.publicTrip(t)), [605, 644, 'c', 'd']);
+console.log('official paddle: ok');

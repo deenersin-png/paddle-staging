@@ -2169,10 +2169,21 @@ function render() {
           <div class="stat"><div class="stat-label">Pay hrs</div><div class="stat-val pay">${run.pay || '&mdash;'}${vMarkField(run, 'Pay hours', v => v.pay)}</div></div>
         </div>
         ${swingHtml}
+        ${differsHtml(run)}
         ${segsHtml ? `<div class="timeline">${segsHtml}${milesTotalHtml(run)}</div>` : ''}
       </div>`;
   }).join('');
   PaTags.resolveBlockTags(grid);
+}
+
+// SEPTA's run list has other times than the official paddle: a "!" with what
+// it says (data/official-differs.json, tools/official-paddles.py).
+let DIFFERS = null;
+Promise.all([import('./assets/pa-schedule.js'), fetch('data/official-differs.json').then(r => r.json())])
+  .then(([S, j]) => { DIFFERS = { text: S.runListText, runs: j.runs || {} }; if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
+function differsHtml(run) {
+  const d = DIFFERS && DIFFERS.runs[[STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')];
+  return d ? `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${DIFFERS.text(d)}</div>` : '';
 }
 
 // ---- scheduled miles (data/<depot>/miles.json, tools/run-miles.py) ---------

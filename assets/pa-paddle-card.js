@@ -10,6 +10,7 @@
 //       paddle, print-paddle.html (the run tag; without it the tag opens the PDF)
 //       fit = the run's rank and match (PaPrefs.rank): shows the rank and colors the
 //       PADDLE button; why = what the rank button carries in data-why
+//       differs = text of the "!" line (SEPTA's run list has other times)
 //       run = a paddle CSV row (runno, r1, b1, pot1 ...) with .day set
 //       ('Weekday' / 'Saturday' / 'Sunday'); miles = data/<depot>/miles.json
 //   SORTS                                       [[value, label]] for the dropdown
@@ -227,6 +228,7 @@ export function paddleCardHtml(run, opts) {
         <div class="stat"><div class="stat-label">Pay hrs</div><div class="stat-val pay">${esc(run.pay) || '&mdash;'}</div></div>
       </div>
       ${swing}
+      ${o.differs ? `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${esc(o.differs)}</div>` : ''}
       ${segs ? `<div class="timeline">${segs}${milesTotalHtml(run, miles)}</div>` : ''}
     </div>`;
 }

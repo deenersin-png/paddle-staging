@@ -9,7 +9,7 @@
 //
 // Pure: card models in (pa-my-trips myTripCards + tripLeaders), HTML out.
 // ==========================================================================
-import { fmtClock, fmtDur } from './pa-schedule.js';
+import { fmtClock, fmtDur, diffText } from './pa-schedule.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Stop names without SEPTA's stop codes ("- MBNS", "- FS"), as on the printed paddle.
@@ -37,10 +37,13 @@ function lateHtml(lv) {
   return '<span class="dl-live"><span class="dl-live-n">➜ ' + esc(lv.next_stop_name) + '</span><span class="late-tag ' + cls + '">' + txt + '</span></span>';
 }
 
-function tripHtml(c, lead, same, manyRoutes) {
+// "!": this trip on the official paddle is not the one in SEPTA's live schedule.
+const diffHtml = d => '<span class="dl-diff"><b class="pa-warn" aria-label="Attention">!</b> ' + esc(diffText(d)) + '</span>';
+
+function tripHtml(c, lead, same, manyRoutes, mark) {
   const TS = globalThis.PaTripStops;
   const open = TS.open.has(c.key);
-  const body = '<span class="dl-loc">' + stop(c.first) + '</span><span class="dl-lead">' + leaderHtml(lead, same) + '</span>' + (c.done ? '' : lateHtml(c.live));
+  const body = '<span class="dl-loc">' + stop(c.first) + '</span><span class="dl-lead">' + leaderHtml(lead, same) + '</span>' + (c.done ? '' : lateHtml(c.live)) + (mark && c.diff ? diffHtml(c.diff) : '');
   const tail = '<span class="dl-dir">' + esc((manyRoutes ? c.route + ' ' : '') + (c.dirShort === '—' ? '' : c.dirShort || '')) + '</span><span class="st-chev">▾</span>';
   return '<div class="dl-row' + (c.inService ? ' dl-now' : '') + (c.done ? ' dl-done' : '') + TS.openCls(c.key) + '" data-stops="' + esc(c.key) + '">' +
     '<button type="button" class="dl-main" data-k="main" data-exp="loc" aria-expanded="' + open + '">' + row(c.s, body, tail) + '</button>' +
@@ -58,6 +61,9 @@ function arriveHtml(c, endPiece) {
 //   leaders  Map card key -> leader (see leaderHtml), null while loading
 export function dayListHtml(cards, leaders) {
   const manyRoutes = new Set(cards.map(c => c.route)).size > 1;
+  // A run whose every trip is missing from the live schedule says so once, under
+  // the scorecard (home.html paintDiffer), not on every row.
+  const mark = !cards.every(c => c.diff && c.diff.kind === 'missing');
   let above = null, h = '';               // above: the leader's block on the row above
   cards.forEach((c, i) => {
     const nx = cards[i + 1];
@@ -65,7 +71,7 @@ export function dayListHtml(cards, leaders) {
     // The first trip not finished names its leader again: the grayed rows are not
     // where the operator looks for it.
     if (!c.done && i && cards[i - 1].done) above = null;
-    h += tripHtml(c, lead, !!block && block === above, manyRoutes);
+    h += tripHtml(c, lead, !!block && block === above, manyRoutes, mark);
     above = block;
     // A route change (CG) keeps the same bus: no break in the list.
     const breaks = !nx || nx.runNo !== c.runNo || (nx.piece !== c.piece && c.piece.endType !== 'CG');

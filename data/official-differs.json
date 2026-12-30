@@ -1,0 +1,54 @@
+{
+ "note": "Runs whose SEPTA run list (runcut) says something else than SEPTA's official paddle. The app shows the paddle's times and a \"!\" with this. Key: <depot folder in data/>|<day>|<run>; value: [what, on the paddle, on the run list]. Written by tools/official-paddles.py.",
+ "since": "2026-12-30",
+ "runs": {
+  "allegheny-fall-2026|weekday|968": [
+   [
+    "Route change",
+    "8:51 AM",
+    "8:57 AM"
+   ]
+  ],
+  "comly-alt-fall-2026|alternate|13": [
+   [
+    "Start",
+    "9:32 AM",
+    "9:31 AM"
+   ],
+   [
+    "Pull out",
+    "9:46 AM",
+    "9:45 AM"
+   ]
+  ],
+  "comly-alt-fall-2026|alternate|404": [
+   [
+    "Relief",
+    "11:25 AM",
+    "11:20 AM"
+   ],
+   [
+    "Pay hrs",
+    "8.1",
+    "8.0"
+   ]
+  ],
+  "comly-alt-fall-2026|alternate|411": [
+   [
+    "Start",
+    "11:09 AM",
+    "11:04 AM"
+   ],
+   [
+    "Relief",
+    "11:25 AM",
+    "11:20 AM"
+   ],
+   [
+    "Pay hrs",
+    "10.0",
+    "10.2"
+   ]
+  ]
+ }
+}

@@ -99,3 +99,8 @@ a.pa-note:active{filter:brightness(.95)}
 .pa-rt-cur{padding:0 4px;border-radius:3px;font-weight:800}
 .pa-rt-cur.live{background:#1f8a4c;color:#fff}
 .pa-rt-cur.sched{background:#f2b705;color:#1a1300}
+
+/* "!": SEPTA's live schedule or run list says something else than the paddle. */
+.at-diff{padding:8px 12px;font-size:12.5px;line-height:17px;color:#7a4600}
+.pa-warn:not(.pa-msg){display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#d98200;color:#fff;font-weight:800;font-size:12px;line-height:1;vertical-align:1px}
+.at-start + .at-diff{padding-top:0}

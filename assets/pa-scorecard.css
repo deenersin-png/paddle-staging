@@ -216,6 +216,7 @@ button.dl-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .dl-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .dl-loc{font-size:15px;font-weight:700;line-height:20px;color:var(--bright);overflow-wrap:anywhere}
 .dl-lead{font-size:13px;line-height:20px;color:var(--mid);margin-right:-28px} /* runs on under the direction */
+.dl-diff{display:block;margin-right:-28px;font-size:12.5px;line-height:17px;color:#7a4600}
 .dl-lead b{white-space:nowrap;font-family:var(--mono);color:var(--text)}
 .dl-dir{flex-shrink:0;font-family:var(--mono);font-size:12px;font-weight:700;line-height:20px;color:var(--mid)}
 .dl-main .st-chev{flex-shrink:0;font-size:12px;line-height:20px;color:var(--blue)}

@@ -1,7 +1,9 @@
 # Copies of SEPTA's paddle PDFs (data/paddle-pdfs/), used by paddle.html to
 # show and print one run. Checks SEPTA's site every morning, and right after a
 # pdfs.csv or a pick's manifest changes. Commits only when a file changed.
-# What it does is at the top of tools/paddle-pdfs.py.
+# Then the app's runs are corrected from those PDFs and compared with SEPTA's
+# run lists and live schedule (tools/official-paddles.py, official-trips.mjs).
+# What each does is at the top of its file.
 
 name: Paddle PDFs
 
@@ -15,6 +17,8 @@ on:
       - 'data/manifest-*.json'
       - 'tools/paddle-pdfs.py'
       - 'tools/paddle-trips.py'
+      - 'tools/official-paddles.py'
+      - 'tools/official-trips.mjs'
   workflow_dispatch:
 
 permissions:
@@ -30,8 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install pdftotext
-        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+      - name: Install pdftotext and pdfplumber
+        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils && pip install -q pdfplumber
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Copy the PDFs
         run: python3 -I tools/paddle-pdfs.py .
@@ -39,11 +47,18 @@ jobs:
       - name: Read each run's trips out of the PDFs (print-paddle.html)
         run: python3 -I tools/paddle-trips.py .
 
+      # The official paddle PDF is what the app follows (deen, Dec 30).
+      - name: Correct the runs from the official paddles, list where SEPTA's run list differs
+        run: python3 -I tools/official-paddles.py .
+
+      - name: List the trips SEPTA's live schedule times differently
+        run: node tools/official-trips.mjs
+
       - name: Commit if changed
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/paddle-pdfs
+          git add data/paddle-pdfs data/*/*.csv data/official-differs.json data/official-trips.json
           if git diff --staged --quiet; then
             echo "Paddle PDFs unchanged."
           else

@@ -103,7 +103,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
   let buses = [];
   if (live) { try { buses = await liveBuses(pieces.flatMap(x => x.p.routes || [])); } catch (_) {} }
   const names = Object.fromEntries(await Promise.all([...new Set(trips.map(t => t.route))].map(async r => [r, await dirNames(r)])));
-  const nums = await Promise.all(trips.map(t => tripNumbers(t.route, tripDate(date, t), t.dayType, pullIns, !t.dayShift, t.block, t.s - (t.dayShift || 0))));
+  const nums = await Promise.all(trips.map(t => tripNumbers(t.route, tripDate(date, t), t.dayType, pullIns, !t.dayShift, t.block, S.publicTrip(t).s - (t.dayShift || 0))));
 
   // Per block: the trip its live bus is on; trips before it are done.
   const busOf = blk => buses.find(b => String(b.BlockID || '') === String(blk));
@@ -143,7 +143,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
       key, piece: t.piece, dayType: t.dayType, dir: t.dir, dayShift: t.dayShift || 0, stateCls, runNo: t.runNo, runLink: t.runNo === runNo ? runLink : '',
       num: nums[i].num, pos: nums[i].pos, runOrd: runOrd[i], runRoutes: runRoutes.get(t.runNo) || [],
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
-      first: t.first, last: t.last, inService, done, live: onThis && !done ? b : null,
+      first: t.first, last: t.last, diff: t.diff || null, pub: S.publicTrip(t), inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,
       item: { route: t.route, ids: t.ids, s: t.s, live: onThis && !done ? b : null, done, date: tripDate(date, t), liveOk: live && !done },
     };
@@ -160,10 +160,11 @@ export async function tripLeaders(cards, date, pullIns) {
     let all = [];
     try { all = await S.routeTrips(S.gtfsRoutesOfLabel(c.piece.routeLabel), c.dayType, c.piece.iso || date); } catch (_) {}
     if (!all.length) { out.set(c.key, { unknown: true }); return; }
-    const l = C.leaderForTrip(all, c.blk, { route: c.route, dir: c.dir, first: c.first, s: c.s - c.dayShift }, pullIns);
+    const l = C.leaderForTrip(all, c.blk, { route: c.route, dir: c.dir, first: c.pub.first, s: c.pub.s - c.dayShift }, pullIns);
+    const o = l && await S.officialTrip(l, c.dayType, c.piece.iso || date);      // its times as on the official paddle
     // In the first hours the bus ahead can be on the service day before, which
     // isn't in this list: not known, never "no bus ahead".
-    out.set(c.key, l ? { block: l.block, route: l.route, s: l.s + c.dayShift, from: l.first && c.first && l.first !== c.first ? l.first : '' }
+    out.set(c.key, l ? { block: l.block, route: l.route, s: o.s + c.dayShift, from: o.first && c.first && o.first !== c.first ? o.first : '' }
       : c.dayShift || c.s < S.SERVICE_DAY_START_HR * 60 ? { unknown: true } : null);
   }));
   return out;

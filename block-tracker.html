@@ -647,12 +647,14 @@ function dayTypeOfDate(date) {
 // = each date's services (tripsOfDate) and whether an alternate timetable
 // runs (its paddles: paddleOf); calendar-overrides.json = the older Sunday-holiday map.
 async function loadCalendarOverrides() {
+  const official = fetch('data/official-trips.json').then(r => r.ok ? r.json() : null).catch(() => null);
   try {
     const d = await PaHoliday.load();
     calendarOverrides = d.ov || {};
     calendarDays = d.days || {};
     holidayData = d;
   } catch(e) {}
+  officialTrips = ((await official) || {}).trips || {};
   renderHolidayLive();
 }
 // The banner under the header: today's holiday / alternate schedule for the
@@ -737,6 +739,9 @@ function parseCSV(text) {
 // With a `date`, SEPTA's exact timetable for that date when septa-gtfs has it
 // (tripsOfDate): what really runs on a holiday or an alternate schedule day.
 function dayTrips(data, day, date) {
+  return onPaddleTimes(publicTrips(data, day, date), day, date);
+}
+function publicTrips(data, day, date) {
   const exact = date ? tripsOfDate(data, date) : null;
   if (exact) return exact;
   const list = withoutOldSchedule((data && data[day]) || []);
@@ -744,6 +749,23 @@ function dayTrips(data, day, date) {
   const weekend = new Set([...(data.saturday || []), ...(data.sunday || [])].map(t => String(t.trip_id)));
   const own = list.filter(t => !weekend.has(String(t.trip_id)));
   return own.length ? own : list;
+}
+
+// The official paddle's times (deen, Dec 30): where the public schedule times
+// a trip differently than SEPTA's paddle, the trip gets the paddle's times and
+// ends, and `diff` = the public ones for the "!" on its card.
+// data/official-trips.json is written daily by tools/official-trips.mjs.
+let officialTrips = {};
+function onPaddleTimes(list, day, date) {
+  const e = date && calendarDays[isoOfDate(date)];
+  const kind = e && e.alt && day === 'weekday' ? 'alternate' : day;
+  const str = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00';
+  return list.map(t => {
+    const o = officialTrips[[kind, t.block_id, t.direction, timeStrToMin(t.start)].join('|')];
+    if (!o) return t;
+    return { ...t, start: str(o[0]), end: str(o[1]), first: o[2], last: o[3],
+      diff: o[4] ? { s: timeStrToMin(t.start), e: timeStrToMin(t.end), first: t.first, last: t.last } : null };
+  });
 }
 
 // The trips that run on one date. septa-gtfs's calendar-days.json lists the
@@ -3456,6 +3478,9 @@ function allTripsCardHtml(it, anim, idx) {
     const endAt = (it.t && it.t.last) || '';
     if (startAt) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(it.s) + '</span><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
     if (endAt) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span></div>';
+    const df = it.t && it.t.diff;
+    const at = n => String(n || '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
+    if (df) h += '<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> SEPTA’s live schedule: ' + fmtClock(df.s) + ' from ' + esc(at(df.first)) + ', arrives ' + fmtClock(df.e) + ' at ' + esc(at(df.last)) + '. The times above are from the official paddle.</div>';
   }
   // Third line: where the bus is now (only while it is live). On a sheet
   // card it is the line that opens the stops / connections panel.

@@ -467,10 +467,9 @@ export async function getRun(slug, dayType, runNo, iso) {
   const run = normalizeRun(m.get(String(runNo)), dayType);
   // Trips are found by the date's own services (routeTrips), alternate days included.
   if (run && iso) run.pieces.forEach(p => { p.iso = iso; });
-  // Where SEPTA's own paddle for this run is, so pieceTrips can add the trips
-  // the public schedule lacks (septaRows).
+  // Where SEPTA's own paddle for this run is: pieceTrips follows it (septaRows).
   if (run) {
-    const src = { slug, dayType, runNo: String(runNo), starts: run.pieces.map(p => p.startMin), blocks: run.pieces.map(p => String(p.block)) };
+    const src = { slug, dayType, runNo: String(runNo), starts: run.pieces.map(p => p.startMin), ends: run.pieces.map(p => p.endMin), blocks: run.pieces.map(p => String(p.block)) };
     run.pieces.forEach(p => { p.septa = src; });
   }
   return run;
@@ -478,12 +477,28 @@ export async function getRun(slug, dayType, runNo, iso) {
 
 // ---- SEPTA's own paddle trips (data/paddle-pdfs/*-trips.json) -------------
 // tools/paddle-trips.py reads every run's trips out of our copies of SEPTA's
-// paddle PDFs. The public schedule misses some of them: routes it doesn't
-// carry (Victory D1-D2 bus, WR3-4, HRS, AFG / AFL, 88S) and trips it files
-// under another block (Victory M1 run 804's returns under 4016). pieceTrips
-// adds those, so My Run's trip list matches SEPTA's paddle (Dec 27).
+// paddle PDFs (weekday, Saturday, Sunday and alternate). The official paddle
+// decides (deen, Dec 30): pieceTrips gives ITS trips and times; the public
+// schedule, which the live data follows, adds the trip id (live bus, stops,
+// leader). Where the two differ the trip carries `diff` and the page shows "!".
 const sepFile = new Map(), sepRun = new Map();
 const titleCase = x => String(x || '').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+/** Of a run's versions on SEPTA's paddle, the one with this run's pieces (a
+ *  run printed once for most weekdays and again for "Wednesday only"). SEPTA
+ *  can list the pieces in another order, and a layover split as one piece. */
+export function paddleVersion(vers, starts, ends) {
+  const on = x => ((x % 720) + 720) % 720;
+  const have = new Set([...starts.map(x => 's' + on(x)), ...ends.map(x => 'e' + on(x))]);
+  let best = vers[0], top = -Infinity;
+  for (const v of vers) {
+    const marks = new Set(v.pieces.flatMap(p => ['s' + p[2], 'e' + p[4]]));
+    let n = 0;
+    for (const m of marks) n += have.has(m) ? 1 : -1;
+    for (const m of have) if (!marks.has(m)) n--;
+    if (n > top) { top = n; best = v; }
+  }
+  return best;
+}
 async function septaRows(src) {
   const key = src.slug + '|' + src.dayType + '|' + src.runNo;
   if (sepRun.has(key)) return sepRun.get(key);
@@ -498,8 +513,7 @@ async function septaRows(src) {
     const vers = ((await sepFile.get(url)) || {})[m[2]];
     if (!vers || !vers.length) return [];
     // The version whose piece table is this run's (a run can be printed twice).
-    const want = src.starts.map(x => ((x % 720) + 720) % 720);
-    const ver = vers.find(v => v.pieces.length === want.length && v.pieces.every((x, i) => x[2] === want[i])) || vers[0];
+    const ver = paddleVersion(vers, src.starts, src.ends);
     const out = [], last = new Map();
     for (const sec of ver.secs) {
       // SEPTA prints a 12-hour clock: unwrap along the grid from 90 minutes
@@ -514,8 +528,9 @@ async function septaRows(src) {
         const tm = [];
         for (const [c, v] of seq) { let u = v; while (u < prev) u += 720; prev = u; tm.push({ c, u }); }
         if (first == null && tm.length) first = tm[0].u;
-        if (!tm.length || row.o) continue;
-        out.push({ block: String(sec.b), d: row.d, s: tm[0].u, e: tm[tm.length - 1].u,
+        if (!tm.length) continue;
+        // o: the other operator's trip at a street relief (or the one boarded half way)
+        out.push({ o: !!row.o, block: String(sec.b), d: row.d, s: tm[0].u, e: tm[tm.length - 1].u,
           first: titleCase(sec.cols[tm[0].c]), last: titleCase(sec.cols[tm[tm.length - 1].c]) });
       }
       if (first != null) last.set(String(sec.b), first);
@@ -795,6 +810,9 @@ export function gtfsRoutesOfLabel(label) {
  * whole days onto the piece and kept only if it starts inside it, so two
  * pieces on one block (run 51 Callowhill: L1 OWL, then 21-42 on 9901) never
  * see each other's trips.
+ *
+ * With `piece.septa` (getRun sets it) the trips and times are the official
+ * paddle's (officialTrips); `pubS` is the public schedule's start.
  */
 export async function pieceTrips(piece, dayType) {
   // A route the public schedule doesn't carry throws: SEPTA's paddle can
@@ -817,28 +835,106 @@ export async function pieceTrips(piece, dayType) {
     seen.add(key);
     out.push(d ? { ...t, s: t.s + d, e: t.e + d, dayShift: d } : t);
   }
-  // SEPTA's own paddle: its trips on this piece that the public schedule
-  // doesn't have (within 3 minutes), on the run's clock.
-  if (piece.septa) {
-    const rows = (await septaRows(piece.septa)).filter(r => r.block === String(piece.block) && r.s >= piece.startMin - SLACK && r.s < piece.endMin);
-    const near = r => out.find(t => !t.septa && Math.abs(t.s - r.s) <= 3);
-    const dirOf = new Map();                  // SEPTA's >> / << -> the schedule's direction
-    for (const r of rows) { const t = near(r); if (t && !dirOf.has(r.d)) dirOf.set(r.d, t); }
-    const label = routesOfLabel(piece.routeLabel);
-    // Same direction within 10 minutes: the public schedule's version of the
-    // trip (a newer timetable, e.g. the T1 night trains turning at 40th St),
-    // not a second trip - don't show both.
-    const sameDir = r => { const t = dirOf.get(r.d); if (t) return String(t.dir); const o = dirOf.get(1 - r.d); return o ? String(1 - Number(o.dir)) : null; };
-    const closeBy = r => { const dir = sameDir(r); return dir != null && out.some(t => !t.septa && String(t.dir) === dir && Math.abs(t.s - r.s) <= 10); };
-    for (const r of rows) {
-      if (near(r) || closeBy(r)) continue;
-      const like = dirOf.get(r.d) || out.find(t => !t.septa);
-      out.push({ tripId: 'septa:' + r.block + ':' + r.s, block: r.block, route: like ? like.route : (label[0] || piece.routeLabel),
-        dir: dirOf.has(r.d) ? dirOf.get(r.d).dir : dirOf.has(1 - r.d) ? 1 - Number(dirOf.get(1 - r.d).dir) : r.d, headsign: '', s: r.s, e: r.e, first: r.first, last: r.last, septa: true });
+  if (!piece.septa) return out.sort((a, b) => a.s - b.s);
+  const rows = (await septaRows(piece.septa)).filter(r => r.block === String(piece.block) && r.s >= piece.startMin - SLACK && r.s < piece.endMin);
+  // No copy of this run's paddle (or no signal): the public schedule as it is.
+  return rows.some(r => !r.o) ? officialTrips(rows, out, piece) : out.sort((a, b) => a.s - b.s);
+}
+
+// "13th Markt" and "40th St & Market St" are two places: both name numbered
+// streets, none the same. Any other pair of names counts as one place.
+function otherPlace(a, b) {
+  const st = n => String(n || '').toLowerCase().match(/\b\d+(?=(?:st|nd|rd|th)\b)/g) || [];
+  const x = st(a), y = st(b);
+  return x.length > 0 && y.length > 0 && !x.some(n => y.includes(n));
+}
+const placeOf = n => String(n || '').replace(/^(Lv|Arr)\s+/i, '').replace(/\bMarkt\b/, 'Market').trim();
+
+/**
+ * One piece's trips as SEPTA's official paddle has them. `rows` are the
+ * paddle's (septaRows), `pub` the public schedule's trips on the piece. Each
+ * paddle trip takes the public trip it is (same moment, else the same direction
+ * within 12 minutes) for its trip id, and keeps the paddle's own times. diff:
+ *   { kind: 'time', s, e, first, last, was }  the public schedule leaves at
+ *       another minute, arrives 2+ minutes off or ends at another place
+ *   { kind: 'missing' }   not in the public schedule (no live data for it)
+ *   { kind: 'extra' }     only in the public schedule
+ */
+export function officialTrips(rows, pub, piece) {
+  const left = pub.slice(), pair = new Map(), dirOf = new Map();
+  const nearest = (r, max, ok) => left.filter(t => Math.abs(t.s - r.s) <= max && ok(t))
+    .sort((a, b) => Math.abs(a.s - r.s) - Math.abs(b.s - r.s) || Math.abs(a.e - r.e) - Math.abs(b.e - r.e))[0];
+  const take = (r, t) => {
+    pair.set(r, t); left.splice(left.indexOf(t), 1);
+    if (!dirOf.has(r.d)) dirOf.set(r.d, t);
+  };
+  const mine = rows.filter(r => !r.o);
+  for (const r of mine) { const t = nearest(r, 3, () => true); if (t) take(r, t); }
+  const dir = d => (dirOf.has(d) ? String(dirOf.get(d).dir) : dirOf.has(1 - d) ? String(1 - Number(dirOf.get(1 - d).dir)) : null);
+  for (const r of mine) if (!pair.has(r)) { const d = dir(r.d), t = d == null ? null : nearest(r, 12, x => String(x.dir) === d); if (t) take(r, t); }
+  // A trip boarded half way at a street relief: only when the public schedule
+  // puts it on this piece.
+  for (const r of rows) if (r.o) { const t = nearest(r, 3, () => true); if (t) take(r, t); }
+
+  const out = [];
+  for (const [r, t] of pair) {
+    const first = otherPlace(r.first, t.first) ? placeOf(r.first) : t.first, last = otherPlace(r.last, t.last) ? placeOf(r.last) : t.last;
+    const o = { ...t, s: r.s, e: r.e, first, last, pubS: t.s, pubE: t.e };
+    if (t.s !== r.s || Math.abs(t.e - r.e) >= 2 || first !== t.first || last !== t.last)
+      o.diff = { kind: 'time', s: t.s, e: t.e, first: t.first, last: t.last };
+    out.push(o);
+    // The same trip filed twice (two trip ids): the live bus can report either.
+    for (const x of left.filter(x => String(x.dir) === String(t.dir) && x.route === t.route && Math.abs(x.s - t.s) <= 2)) {
+      left.splice(left.indexOf(x), 1);
+      out.push({ ...o, tripId: x.tripId });
     }
   }
+  const label = routesOfLabel(piece.routeLabel);
+  for (const r of mine) {
+    if (pair.has(r)) continue;
+    const like = dirOf.get(r.d) || pub[0], d = dir(r.d);
+    out.push({ tripId: 'septa:' + r.block + ':' + r.s, block: r.block, route: like ? like.route : (label[0] || piece.routeLabel),
+      dir: d == null ? r.d : Number(d), headsign: '', s: r.s, e: r.e, first: r.first, last: r.last, septa: true, diff: { kind: 'missing' } });
+  }
+  for (const t of left) out.push({ ...t, diff: { kind: 'extra' } });
   return out.sort((a, b) => a.s - b.s);
 }
+
+/** A trip of pieceTrips as the public schedule has it (leaders, trip numbers
+ *  and live buses go by that schedule). */
+export const publicTrip = t => (t.pubS == null ? t : { ...t, s: t.pubS, e: t.pubE, ...(t.diff && t.diff.kind === 'time' ? { first: t.diff.first, last: t.diff.last } : {}) });
+
+/** data/official-trips.json (tools/official-trips.mjs): the public schedule's
+ *  trips the official paddle times differently. */
+export async function loadOfficialTrips() {
+  const j = await fetchJson(PADDLE_BASE + 'official-trips.json');
+  return (j && j.trips) || {};
+}
+/** A leader's (public) trip with the paddle's times. */
+export async function officialTrip(t, dayType, iso) {
+  if (!t) return t;
+  const kind = dayType === 'weekday' && iso && await isAlternateWeekday(iso) ? 'alternate' : dayType;
+  const o = (await loadOfficialTrips())[[kind, t.block, t.dir, t.s].join('|')];
+  return o ? { ...t, s: o[0], e: o[1], first: o[2], last: o[3] } : t;
+}
+
+/** What the "!" on a trip says, or ''. */
+export function diffText(d) {
+  if (!d) return '';
+  if (d.kind === 'missing') return 'Not in SEPTA’s live schedule: no live bus or leader for it.';
+  if (d.kind === 'extra') return 'Only in SEPTA’s live schedule, not on the official paddle.';
+  return 'SEPTA’s live schedule: ' + fmtClock(d.s) + ' from ' + shortPlace(d.first) + ', arrives ' + fmtClock(d.e) + ' at ' + shortPlace(d.last) + '.';
+}
+const shortPlace = n => String(n || '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
+
+/** What SEPTA's run list (runcut) says else than the paddle for a run:
+ *  [[what, on the paddle, on the run list], ...] (tools/official-paddles.py). */
+export async function runListDiffers(slug, dayType, runNo) {
+  if (dayType === 'alternate' && !/-alt-/.test(slug)) slug = await alternateSlug(slug);
+  const j = await fetchJson(PADDLE_BASE + 'official-differs.json');
+  return (j && j.runs && j.runs[[slug, dayType, runNo].join('|')]) || null;
+}
+export const runListText = d => (d && d.length ? 'SEPTA’s run list has other times: ' + d.map(x => x[0] + ' ' + x[2] + ' (paddle ' + x[1] + ')').join(', ') + '. The app shows the official paddle. Check with your dispatcher.' : '');
 
 /**
  * What leaderBlock() needs for one piece: every trip on its GTFS routes and
