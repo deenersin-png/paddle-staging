@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install pdftotext and pdfplumber
-        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils && pip install -q pdfplumber
+        run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils && sudo python3 -m pip install -q --break-system-packages pdfplumber
 
       - uses: actions/setup-node@v4
         with:
