@@ -85,7 +85,7 @@ a.chip{text-decoration:none}
 .al-lead .pa-input{width:64px;text-align:center;padding:8px 6px;margin:0}
 .al-row.off .al-lead{opacity:.45}
 .al-lead span{display:inline-block;width:150px}
-@media (max-width:480px){.al-row{flex-wrap:wrap}.al-lead{flex:1 0 100%}.al-lead span{width:auto}}
+@media (max-width:480px), screen and (min-width:769px) and (min-height:500px){.al-row{flex-wrap:wrap}.al-lead{flex:1 0 100%}.al-lead span{width:auto}}
 .al-foot{display:flex;gap:8px;margin-top:12px}
 .al-foot > *{flex:1 1 0;margin:0}
 
@@ -166,7 +166,7 @@ h2.k{margin-bottom:10px}
 .net-missed-h{color:var(--amber);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px}
 .net-missed ul{margin:0 0 10px;padding-left:18px;line-height:1.7}
 
-@media (max-width:640px){
+@media (max-width:640px), screen and (min-width:769px) and (min-height:500px){
   .tab{padding:9px 5px;flex:1 1 auto;letter-spacing:0;white-space:nowrap}
   .tabs{gap:4px}
   .stats{grid-template-columns:repeat(2,1fr)}

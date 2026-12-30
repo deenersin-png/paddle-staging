@@ -3778,9 +3778,9 @@ function ghostBusTip(blk, vid) {
   const show = el => {
     if (!box) { box = document.createElement('div'); box.className = 'bus-tip'; document.body.appendChild(box); }
     cur = el; box.textContent = el.dataset.tip; box.hidden = false;
-    const r = el.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 24);
+    const r = el.getBoundingClientRect(), page = document.body.getBoundingClientRect(), w = Math.min(300, page.width - 24);
     box.style.width = w + 'px';
-    box.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + 'px';
+    box.style.left = Math.max(page.left + 12, Math.min(r.left, page.right - w - 12)) + 'px';
     const h = box.offsetHeight;
     box.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8) + 'px';
   };

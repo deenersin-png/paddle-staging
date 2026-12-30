@@ -258,7 +258,7 @@ button.dl-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ts-blk-btn[aria-expanded="true"] .ts-more{background:var(--line2)}
 .ts-blk-btn[aria-expanded="true"] .st-chev{transform:rotate(180deg)}
 /* Phones: with "+2" and a load tag on one line, the load says "Few", not "Few Seats". */
-@media (max-width:480px){.at-trips:has(.ts-blk-btn) .at-load .ld-x{display:none}
+@media (max-width:480px), screen and (min-width:769px) and (min-height:500px){.at-trips:has(.ts-blk-btn) .at-load .ld-x{display:none}
   /* ...and a line with "+2" or "Bus# pending" (no icon) stays one line. */
   .at-trips:has(.ts-blk-btn),.prc:has(.at-start) .at-trips:has(.at-bus.unknown){gap:5px;padding-left:10px;padding-right:10px}
   .at-trips:has(.ts-blk-btn) .at-bus,.at-trips:has(.ts-blk-btn) .at-dir,
