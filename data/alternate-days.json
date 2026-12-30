@@ -1,0 +1,13 @@
+{
+ "note": "SEPTA alternate weekdays, past ones included. tools/run-miles.py adds new ones each week.",
+ "weekday": [
+  "2026-12-23",
+  "2026-12-24",
+  "2026-12-28",
+  "2026-12-29",
+  "2026-12-30",
+  "2026-12-31",
+  "2027-01-18",
+  "2027-02-15"
+ ]
+}

@@ -219,7 +219,42 @@ export async function alternateSlug(slug) {
 /** True when SEPTA runs its alternate WEEKDAY timetable on `iso`. */
 export async function isAlternateWeekday(iso) {
   const e = (await loadCalendarDays())[iso];
-  return !!(e && e.alt && e.day === 'weekday');
+  if (e) return !!(e.alt && e.day === 'weekday');
+  // SEPTA's calendar only covers the schedule in effect. The days it has
+  // dropped stay in data/alternate-days.json (kept by tools/run-miles.py), so
+  // a past day's hours and pay don't go back to the regular paddle.
+  const past = await fetchJson(PADDLE_BASE + 'alternate-days.json');
+  return !!(past && Array.isArray(past.weekday) && past.weekday.includes(iso));
+}
+
+/**
+ * The paddle a depot works on `iso` for a day type: 'alternate' instead of
+ * 'weekday' on an alternate weekday, when the depot has alternate paddles
+ * (run numbers are the same in both). Any other day type is returned as it is.
+ */
+export async function dayOnDate(slug, iso, dayType) {
+  return dayType === 'weekday' && iso && await isAlternateWeekday(iso) && await alternateSlug(slug) ? 'alternate' : dayType;
+}
+
+/** The alternate weekdays a depot has alternate paddles for, `from` to `to`
+ *  (null = no end), as far as SEPTA's calendar goes. */
+export async function alternateDaysAhead(slug, from, to) {
+  if (!slug || !(await alternateSlug(slug))) return [];
+  const cal = await loadCalendarDays();
+  return Object.keys(cal).filter(d => cal[d] && cal[d].alt && cal[d].day === 'weekday' && d >= from && (!to || d <= to)).sort();
+}
+
+/**
+ * The regular weekday paddle, picked by hand in Edit this day (saved with
+ * runDayPicked), stays. Any other saved 'weekday' was only the default, so a
+ * run number entered for an alternate day is that day's alternate run (deen).
+ */
+export const keptRegular = r => !!r && r.runDayType === 'weekday' && !!r.assignment && r.assignment.source === 'edit' && r.assignment.runDayPicked === true;
+
+/** The paddle a resolved day's run comes from (pa-resolve resolvePure). */
+export async function runDay(r, slug, iso) {
+  const dt = r.runDayType || r.dayType;
+  return keptRegular(r) ? dt : dayOnDate(slug, iso, dt);
 }
 
 /**

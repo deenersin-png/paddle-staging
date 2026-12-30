@@ -483,18 +483,27 @@ function dayNotes(r) {
   if (r.holidayDate || (inf && inf.changed)) {
     out.push(SE.note((inf && inf.name ? inf.name + ': ' : 'Holiday: ') + (inf ? inf.dayLabel : 'Sunday') + ' schedule. Check the run and the holiday pay.'));
   }
-  if (inf && inf.alt && !r.off && !r.unregistered && r.runDayType !== 'alternate') {
+  if (inf && inf.alt && !r.off && !r.unregistered) {
     // Only when this day's run is on one of the alternate routes; filled in
     // once the run's routes are known.
     const slot = document.createElement('div');
     out.push(slot);
     const altPaddle = slugForDate(r.depotKey || ctx.profile.depotKey, r.date).then(({ slug }) => S.alternateSlug(slug)).catch(() => null);
-    Promise.all([runFor(r, r.date).catch(() => null), altPaddle]).then(([run, hasAlt]) => {
+    const gone = E.notOnAlternate(r, r.date, ctx.profile.depotKey).catch(() => false);
+    Promise.all([runFor(r, r.date).catch(() => null), altPaddle, gone]).then(([run, hasAlt, notRunning]) => {
+      if (slot.isConnected && notRunning) {
+        slot.replaceWith(SE.note('SEPTA runs its alternate schedule this day and run ' + r.runNo + ' is not on it. Enter the run your dispatcher gave you.', 'alt'));
+        return;
+      }
+      if (slot.isConnected && run && run.dayType === 'alternate') {
+        slot.replaceWith(SE.note('SEPTA runs its alternate schedule this day, so run ' + r.runNo + ' is read from the alternate paddle.', 'alt'));
+        return;
+      }
       const mine = run ? holidayInfo(r.date, runRoutes(run)) : null;
       if (!mine || !mine.alt || !slot.isConnected) { slot.remove(); return; }
       slot.replaceWith(SE.note((mine.name ? mine.name + ': ' : '') + 'SEPTA runs an alternate ' + mine.dayLabel.toLowerCase()
         + ' schedule on your route' + (mine.altRoutes.length === 1 ? ' ' : 's ') + mine.altRoutes.join(', ')
-        + (hasAlt && mine.dayLabel === 'Weekday' ? '. If you work an alternate run, enter it as Run # and choose Alternate schedule under “Run is from”.'
+        + (hasAlt && mine.dayLabel === 'Weekday' ? '. This day is set to the regular paddle. If you work the alternate run, choose Alternate schedule under “Run is from”.'
           : '. There is no paddle for it, so check the run and the hours.'), 'alt'));
     });
   }
@@ -735,7 +744,7 @@ async function refreshToday() {
     const r = A.resolve(date, ctx.overrides);
     if (r.off || !r.runNo) continue;
     const run = await runFor(r, date);
-    if (!run) { if (off === 0) { chosen = { mode: 'unknown', date, r }; break; } continue; }
+    if (!run) { if (off === 0) { chosen = { mode: 'unknown', date, r, notRunning: await E.notOnAlternate(r, date, ctx.profile.depotKey).catch(() => false) }; break; } continue; }
     const nowMin = nowM - off * 1440;
     const st = computeState({ run, nowMin, tripsByBlock: tripsFor(date) });
     if (st.phase === 'done') { if (off === 0) doneToday = { date, r, run }; continue; }
@@ -754,6 +763,7 @@ async function refreshToday() {
       : { mode: 'none', date: today, r: A.resolve(today, ctx.overrides), doneToday };
   }
 
+  if (chosen.mode === 'next' && !chosen.run) chosen.notRunning = await E.notOnAlternate(chosen.r, chosen.date, ctx.profile.depotKey).catch(() => false);
   ctx.current = chosen;
   renderToday();
   startTicker();
@@ -1040,6 +1050,15 @@ function renderToday() {
   $('hd-run').textContent = '';
   if (!c) return;
 
+  if (c.notRunning) {
+    const g = el('div', 'gate'), day = c.mode === 'next' ? S.fmtDate(c.date) : 'Today';
+    g.append((c.doneToday ? 'Done for today. ' : '') + day + ' is on SEPTA’s alternate schedule, and run ' + c.r.runNo + ' does not run on it.', el('br'),
+      'Ask your dispatcher which run you have, then enter it here.');
+    const b = el('button', 'pa-submit', c.mode === 'next' ? 'Edit ' + day : 'Edit today'); b.type = 'button'; b.style.marginTop = '14px';
+    b.addEventListener('click', () => openEdit(c.r));
+    g.appendChild(b); body.appendChild(g);
+    $('meta').textContent = metaLine(); wakeLock(false); return;
+  }
   if (c.mode === 'unknown') {
     const g = el('div', 'gate');
     g.append('Run ' + c.r.runNo + ' is registered for today but is not in the ' + (ctx.profile.depotLabel || ctx.profile.depotKey) + ' ' + (c.r.runDayType || c.r.dayType) + ' paddle.', el('br'), 'Add a report time to get a countdown.');
@@ -1320,11 +1339,15 @@ async function blockPaddle(block, c) {
   const { season, district } = await slugForDate(ctx.profile.depotKey, c.date);
   if (!season) return null;
   const entry = paddleEntry(season, c);
-  if (!entry.own && district) entry.own = await S.loadBlockPaddles([district], c.run.dayType, c.date);
+  if (!entry.own && district) entry.own = await S.loadBlockPaddles([district], await tableDay(c), c.date);
   if (entry.own && entry.own.has(String(block))) return entry.own.get(String(block));
   const all = await allBlockPaddles(c);
   return (all && all.get(String(block))) || null;
 }
+
+// What the buses around this run work that day: on an alternate weekday every
+// depot's alternate paddles, also when this run's own depot has none.
+const tableDay = async c => (c.run.dayType === 'weekday' && await S.isAlternateWeekday(c.date) ? 'alternate' : c.run.dayType);
 
 function paddleEntry(season, c) {
   const key = season.id + '|' + c.run.dayType + '|' + c.date;   // per date: a run's version can differ by weekday
@@ -1341,7 +1364,7 @@ async function allBlockPaddles(c) {
   if (!season) return null;
   const entry = paddleEntry(season, c);
   if (!entry.allP) {
-    entry.allP = S.loadManifest(season).then(ds => S.loadBlockPaddles(ds, c.run.dayType, c.date));
+    entry.allP = Promise.all([S.loadManifest(season), tableDay(c)]).then(([ds, day]) => S.loadBlockPaddles(ds, day, c.date));
     entry.allP.catch(() => { entry.allP = null; });   // retry next time instead of caching a failure
   }
   return entry.allP;
@@ -1418,7 +1441,7 @@ function attachPrintLink(cardEl, r, iso, day) {
   if (!acts || !depot || acts.querySelector('.prc-print')) return;
   const a = document.createElement('a');
   a.className = 'prc-paddle prc-print'; a.textContent = 'PADDLE';
-  a.href = 'print-paddle.html?' + new URLSearchParams({ depot, run: r.runNo, date: iso, ...(day === 'alternate' ? { day } : {}) });
+  a.href = 'print-paddle.html?' + new URLSearchParams({ depot, run: r.runNo, date: iso, ...(day ? { day } : {}) });
   acts.prepend(a);
   RC.setPaddleUrl(cardEl, a.href);
 }
@@ -1589,8 +1612,8 @@ function renderSchedule() {
   renderUpcoming();
 }
 
-function lookupLine(node, dayType, runNo, iso) {
-  return E.lookupLine(node, dayType, runNo, iso, ctx.profile && ctx.profile.depotKey);
+function lookupLine(node, dayType, runNo, iso, byDate) {
+  return E.lookupLine(node, dayType, runNo, iso, ctx.profile && ctx.profile.depotKey, byDate);
 }
 
 function renderRegularForm(form) {
@@ -1882,7 +1905,10 @@ function renderWeekForm(form) {
   const inputs = [];
   // A day set to another schedule (Alternate, Sunday...) keeps it while its run
   // stays; a new run number is the day's own schedule again.
-  const dtOf = (r, no) => (!r.off && r.runDayType && no === String(r.runNo) ? r.runDayType : r.dayType);
+  // (on an alternate weekday, the alternate one: byDate / runDayType null).
+  const keeps = (r, no) => !r.off && !!r.runDayType && no === String(r.runNo);
+  const dtOf = (r, no) => (keeps(r, no) ? r.runDayType : r.dayType);
+  const byDate = (r, no) => !(keeps(r, no) && S.keptRegular(r));
   for (let i = 0; i < 7; i++) {
     const date = S.addDays(ws, i);
     const r = A.resolve(date, ctx.overrides);
@@ -1892,8 +1918,8 @@ function renderWeekForm(form) {
     const inp = el('input', 'pa-input'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 4; inp.placeholder = r.holidayDate ? 'Sunday schedule' : 'off';
     if (!r.off && r.runNo) inp.value = r.runNo;
     const lk = el('div', 'lookup');
-    let t; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => lookupLine(lk, dtOf(r, inp.value.trim()), inp.value.trim(), date), 350); });
-    if (inp.value) lookupLine(lk, dtOf(r, inp.value), inp.value, date);
+    let t; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => lookupLine(lk, dtOf(r, inp.value.trim()), inp.value.trim(), date, byDate(r, inp.value.trim())), 350); });
+    if (inp.value) lookupLine(lk, dtOf(r, inp.value), inp.value, date, byDate(r, inp.value));
     f.append(inp, lk); row.append(d, f); form.appendChild(row);
     inputs.push({ date, inp, r });
   }
@@ -1937,8 +1963,9 @@ function renderWeekForm(form) {
       } else {
         const ops = [];
         entries.forEach(e => {
-          if (e.runNo) ops.push({ date: e.date, runNo: e.runNo, status: 'scheduled', source: 'manual',
-                                  depotKey: ctx.profile.depotKey, dayType: e.r.dayType, runDayType: dtOf(e.r, e.runNo) });
+          if (e.runNo) ops.push({ date: e.date, runNo: e.runNo, status: 'scheduled', source: byDate(e.r, e.runNo) ? 'manual' : 'edit',
+                                  depotKey: ctx.profile.depotKey, dayType: e.r.dayType,
+                                  runDayType: byDate(e.r, e.runNo) && dtOf(e.r, e.runNo) === 'weekday' && e.r.dayType === 'weekday' ? null : dtOf(e.r, e.runNo) });
           else if (e.r.source === 'assignment') ops.push({ date: e.date, remove: true });
         });
         if (!ops.length) throw new Error('Nothing to save.');
@@ -1985,7 +2012,10 @@ async function renderUpcoming() {
       runCell.textContent = 'RUN ' + r.runNo + (r.flags && r.flags.overtime ? ' · OT' : '');
       runFor(r, r.date).then(run => {
         if (run) { t.textContent = S.fmtClock(run.reportMin) + ' – ' + S.fmtClock(run.finishMin) + (A.extrasMin(r.extras) ? ' +' + A.fmtHours(A.extrasMin(r.extras)) : ''); if (run.pieces[0]) runCell.textContent += ' · ' + run.pieces.map(p => p.routeLabel).join(' / '); }
-        else t.textContent = 'not in paddle';
+        else {
+          t.textContent = 'not in paddle';
+          E.notOnAlternate(r, r.date, ctx.profile.depotKey).then(x => { if (x) t.textContent = 'not on the alternate schedule'; }).catch(() => {});
+        }
         // The additional short run: its own line under the regular run.
         if (r.shortRun) runCell.appendChild(el('div', 'short-run', '+ SHORT RUN · ' + E.shortRunText(r.shortRun, run && run.shortRun).replace(/^RUN /, '')));
       }).catch(() => {});

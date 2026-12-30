@@ -74,7 +74,7 @@ export async function runFor(r, iso, depotKey) {
   if (!r || r.off || !r.runNo) return null;
   const depot = r.depotKey || depotKey || (cfg.profile && cfg.profile.depotKey);
   const { slug } = await slugForDate(depot, iso);
-  const dt = r.runDayType || r.dayType;
+  const dt = slug ? await S.runDay(r, slug, iso) : r.runDayType || r.dayType;
   let run = slug ? await S.getRun(slug, dt, r.runNo, iso) : null;
   if (run) run = { ...run, slug };
   // Keep the paddle's start: the Slate report time is paid against it.
@@ -89,10 +89,35 @@ export async function runFor(r, iso, depotKey) {
   // The additional short run rides on the main run: dayHours() adds its
   // hours from run.shortRun, the schedule views show it from there.
   if (run && r.shortRun && r.shortRun.runNo) {
-    const sr = slug ? await S.getRun(slug, r.shortRun.runDayType || dt, r.shortRun.runNo, iso).catch(() => null) : null;
+    // Both runs come from the same paddle: a pick's weekday short run is the
+    // alternate one on an alternate day.
+    const sdt = dt === 'alternate' && r.shortRun.runDayType === 'weekday' ? dt : r.shortRun.runDayType || dt;
+    const sr = slug ? await S.getRun(slug, sdt, r.shortRun.runNo, iso).catch(() => null) : null;
     run = { ...run, shortRun: sr && { ...sr, slug } };
   }
   return run;
+}
+
+/** Under a pick's weekday run: on an alternate day the number in the driver's
+ *  hand may be today's alternate run, which belongs to today only. */
+export function regularRunHint(parent, depotKey, where) {
+  const n = el('div', 'hint'); parent.appendChild(n);
+  const today = S.todayIso();
+  slugForDate(depotKey, today).then(async ({ slug }) => {
+    if (slug && await S.dayOnDate(slug, today, 'weekday') === 'alternate')
+      n.textContent = 'Today is an alternate day. Enter your regular run here. If you have a different run today, ' + where;
+    else n.remove();
+  }).catch(() => n.remove());
+}
+
+/** True when a day's run is not in the depot's alternate paddles on an
+ *  alternate weekday: SEPTA doesn't run it that day. Ask when runFor gave null. */
+export async function notOnAlternate(r, iso, depotKey) {
+  if (!r || r.off || !r.runNo) return false;
+  const { slug } = await slugForDate(r.depotKey || depotKey || (cfg.profile && cfg.profile.depotKey), iso);
+  if (!slug || await S.runDay(r, slug, iso) !== 'alternate') return false;
+  const m = await S.loadPaddle(slug, 'alternate', iso);
+  return m.size > 0 && !m.has(String(r.runNo));       // an empty paddle is a failed download
 }
 
 /** "RUN 512 · 2.35 h · 6:10 AM – 8:45 AM · 23" for the additional short run. */
@@ -107,14 +132,17 @@ export function shortRunText(sr, run) {
   return bits.join(' · ');
 }
 
-/** Fill `node` with what the paddle knows about a run. Resolves to the run. */
-export function lookupLine(node, dayType, runNo, iso, depotKey) {
+/** Fill `node` with what the paddle knows about a run. Resolves to the run.
+ *  byDate: `iso` is the day it is worked, so an alternate weekday reads the
+ *  alternate paddle. */
+export function lookupLine(node, dayType, runNo, iso, depotKey, byDate) {
   node.className = 'lookup'; node.textContent = '';
   if (!runNo) return Promise.resolve(null);
   node.textContent = 'Looking up run ' + runNo + '…';
   const depot = depotKey || (cfg.profile && cfg.profile.depotKey);
-  return slugForDate(depot, iso || S.todayIso()).then(({ slug, district }) => {
+  return slugForDate(depot, iso || S.todayIso()).then(async ({ slug, district }) => {
     if (!slug) { node.textContent = 'No paddle data for your depot this season.'; node.className = 'lookup warn'; return null; }
+    if (byDate) dayType = await S.dayOnDate(slug, iso, dayType);
     return S.getRun(slug, dayType, runNo, iso || S.todayIso()).then(run => {
       if (!run) {
         node.textContent = 'Run ' + runNo + ' is not in the ' + ((district && district.label) || slug) + ' ' + dayType + ' paddle.';
@@ -333,6 +361,7 @@ export function dayForm(r, opts = {}) {
     // The additional short run (districts with allowsShortRuns).
     shortRun: r.shortRun && r.shortRun.runNo ? { runNo: r.shortRun.runNo, runDayType: r.shortRun.runDayType || null } : null,
     shortObj: null,                             // its paddle run
+    dayPicked: S.keptRegular(r),                // "Run is from" chosen by hand
     rules: null                                 // this district's short-run rules, once loaded
   };
   let shortEl = null, shortToken = 0;
@@ -409,7 +438,7 @@ export function dayForm(r, opts = {}) {
       const fDt = el('div', 'pa-field'); fDt.appendChild(el('label', 'pa-label', 'Run is from'));
       const sDt = el('select', 'pa-select');
       DAY_TYPES.forEach(([v, l]) => { const oo = el('option', null, l + (v === r.dayType ? ' (this day)' : '')); oo.value = v; if (v === st.runDayType) oo.selected = true; sDt.appendChild(oo); });
-      sDt.addEventListener('change', () => { st.runDayType = sDt.value; doLookup(); });
+      sDt.addEventListener('change', () => { st.dayPicked = true; st.runDayType = sDt.value; doLookup(); });
       fDt.appendChild(sDt); row.appendChild(fDt);
       addAlternate(sDt);
       fields.appendChild(row);
@@ -490,7 +519,8 @@ export function dayForm(r, opts = {}) {
 
   // "Alternate schedule": a weekday can be worked from the depot's alternate
   // paddle. Added once the app knows the depot has one; on SEPTA's alternate
-  // days it is the one marked "(this day)". A day saved as alternate shows it
+  // days it is the one marked "(this day)" and the one used, unless the driver
+  // chose the regular paddle by hand. A day saved as alternate shows it
   // at once, so opening the day never changes it.
   async function addAlternate(sel) {
     const add = () => {
@@ -509,6 +539,7 @@ export function dayForm(r, opts = {}) {
         o.textContent = ALT_TYPE[1] + ' (this day)';
         const wk = [...sel.options].find(x => x.value === 'weekday');
         if (wk) wk.textContent = 'Weekday schedule (regular)';
+        if (!st.dayPicked && st.runDayType === 'weekday') { st.runDayType = 'alternate'; sel.value = 'alternate'; doLookup(); }
       }
     } catch (_) {}
   }
@@ -757,7 +788,7 @@ export function dayForm(r, opts = {}) {
     if (b.personal && !b.personalMin) return { error: st.run || st.hoursMin != null ? 'Enter the hours paid for the personal holiday.' : 'Run ' + st.runNo + ' is not in the paddle (or still loading). Enter the hours.' };
     // The day's runs must be an allowed combination (checked again, from
     // the paddle, by A.saveAssignment / A.saveDays before anything is written).
-    const shortRun = b.working && st.shortRun ? { runNo: String(st.shortRun.runNo), runDayType: st.shortRun.runDayType || shortDay() } : null;
+    const shortRun = b.working && st.shortRun ? { runNo: String(st.shortRun.runNo), runDayType: st.runDayType === 'alternate' ? 'alternate' : st.shortRun.runDayType || shortDay() } : null;
     // A short run whose paddle run is not in hand yet is left to that check.
     if (b.working && st.rules && st.rules.loaded && (shortRun ? !!st.shortObj : !!st.run)) {
       const msg = A.checkDayRuns({
@@ -769,7 +800,10 @@ export function dayForm(r, opts = {}) {
     return { data: {
       kind: st.kind,
       runNo: b.working ? st.runNo : null,
-      runDayType: b.working ? st.runDayType : null,
+      // A weekday nobody chose is saved as "the day's own" (null), so an
+      // alternate day keeps reading the alternate paddle.
+      runDayType: !b.working || (st.runDayType === 'weekday' && r.dayType === 'weekday' && !st.dayPicked) ? null : st.runDayType,
+      runDayPicked: b.working && st.dayPicked && st.runDayType === 'weekday',
       shortRun,
       // The run a personal holiday is paid for (not worked, so not runNo).
       paidRun: b.personal ? { runNo: String(st.runNo), runDayType: st.runDayType || r.dayType } : null,

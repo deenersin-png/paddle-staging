@@ -410,7 +410,8 @@ async function main() {
       if (S.dayTypeFor(d, overrides) === wantDay) { iso = d; break; }
     }
   }
-  const dayType = wantDay || S.dayTypeFor(iso, overrides);
+  // A date alone: that date's own paddles, the alternate ones on an alternate weekday.
+  const dayType = wantDay || await S.dayOnDate((await S.slugFor(depotKey, iso)).slug, iso, S.dayTypeFor(iso, overrides));
   // Runs whose paddle didn't match SEPTA's own in the last full check (deen,
   // Dec 27): only SEPTA's page shows and prints for them.
   if (NOT_VERIFIED.has(depotKey + '|' + dayType + '|' + runNo)) { window.HIDE_OURS = true; document.body.classList.add('hide-ours'); }
@@ -420,7 +421,9 @@ async function main() {
   if (!run) return showForm('Run ' + runNo + ' is not on the ' + S.dayLabel(dayType) + ' paddle at ' + (district.label || depotKey) + '.');
 
   const districts = await S.loadManifest(season);
-  const [idx, table] = await Promise.all([blockIndex(districts, dayType, iso), S.loadBlockPaddles(districts, dayType, iso).catch(() => null)]);
+  // The other runs that day: every depot's alternate paddles on an alternate weekday.
+  const around = dayType === 'weekday' && await S.isAlternateWeekday(iso) ? 'alternate' : dayType;
+  const [idx, table] = await Promise.all([blockIndex(districts, around, iso), S.loadBlockPaddles(districts, around, iso).catch(() => null)]);
   const pullIns = S.pullInMap(table);
 
   const pieces = [];

@@ -211,6 +211,15 @@ def main(gtfs, manifests):
 
     day_keys = {**DAY_WEEKDAYS, ALT_DAY: [k for k in rep if str(k).startswith(ALT_DAY)]}
     print('alternate dates:', ', '.join(map(str, alt_dates)) or 'none')
+    # Kept for good: SEPTA's calendar drops past days, and My Run still needs
+    # to know that a past day was worked from the alternate paddle.
+    path = os.path.join(data_dir, 'alternate-days.json')
+    kept = json.load(open(path)) if os.path.exists(path) else {}
+    past = [x for x in kept.get('weekday', []) if x < str(ymd(feed['feed_start_date']))]
+    kept['weekday'] = sorted(set(past) | {str(x) for x in alt_dates})
+    with open(path, 'w') as f:
+        json.dump(kept, f, indent=1)
+        f.write('\n')
 
     # ---- trips, stops, shapes ------------------------------------------
     rname = {r['route_id']: r['route_short_name'] for r in read(G('routes.txt'))}

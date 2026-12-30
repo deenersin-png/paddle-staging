@@ -92,14 +92,16 @@ export async function assertDayRuns(date, next) {
   }
   const rules = shortRunRules(s, d.depotKey);
   if (!rules.allowsShortRuns && !sr) return;
-  const dt = d.runDayType || d.dayType;
+  const { slug } = await S.slugFor(d.depotKey, date).catch(() => ({}));
+  const dt = await S.runDay({ ...d, assignment: d }, slug, date);
+  const sdt = sr ? (dt === 'alternate' && sr.runDayType === 'weekday' ? dt : sr.runDayType || dt) : null;
   const [main, short] = await Promise.all([
     paddleRun(d.depotKey, dt, d.runNo, date).catch(() => null),
-    sr ? paddleRun(d.depotKey, sr.runDayType || dt, sr.runNo, date).catch(() => null) : null
+    sr ? paddleRun(d.depotKey, sdt, sr.runNo, date).catch(() => null) : null
   ]);
   const msg = checkDayRuns({
-    runNo: d.runNo, payHours: main ? main.payHours : null, run: main, dayType: d.runDayType === 'alternate' ? 'alternate' : d.dayType || null,
-    shortRun: sr ? { runNo: sr.runNo, payHours: short ? short.payHours : null, run: short, runDayType: sr.runDayType || dt } : null
+    runNo: d.runNo, payHours: main ? main.payHours : null, run: main, dayType: dt === 'alternate' ? dt : d.dayType || null,
+    shortRun: sr ? { runNo: sr.runNo, payHours: short ? short.payHours : null, run: short, runDayType: sdt } : null
   }, rules);
   if (msg) throw dayError(msg);
 }

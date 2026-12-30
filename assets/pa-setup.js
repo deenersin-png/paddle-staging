@@ -150,9 +150,9 @@ function loadDraft(uid) {
 function saveDraft(uid, w) {
   try {
     // The answers only — the season and the depot list are reloaded, not kept.
-    const { depotKey, depotLabel, driverType, vacAllowance, vacWeeks, runs, perDay, scope, slate, shortRuns } = w;
+    const { depotKey, depotLabel, driverType, vacAllowance, vacWeeks, runs, perDay, scope, slate, shortRuns, alt } = w;
     localStorage.setItem(DRAFT_PREFIX + uid, JSON.stringify({
-      depotKey, depotLabel, driverType, vacAllowance, vacWeeks, runs, perDay, scope, slate, shortRuns,
+      depotKey, depotLabel, driverType, vacAllowance, vacWeeks, runs, perDay, scope, slate, shortRuns, alt,
       offDays: [...w.offDays]
     }));
   } catch (_) {}
@@ -190,6 +190,8 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     // goes with every weekday run, a Saturday / Sunday one with that run.
     shortRuns:  { weekday: draft.shortRun || '', saturday: '', sunday: '', ...(draft.shortRuns || {}) },
     scope:      draft.scope || null,
+    // A different run on SEPTA's alternate weekdays: has null = not answered.
+    alt:        draft.alt || { has: null, run: '' },
     slate:      draft.slate || { today: '', todayRun: '', tomorrow: '', tomorrowRun: '', week: 'none' },
     // Filled in from the pick sheet; the runs step needs the pick it is filling.
     season: null, depots: []
@@ -320,7 +322,8 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     parent.appendChild(el('div', 'hint', 'Tap the days you do not work.'));
 
     const runsWrap = el('div'); runsWrap.style.marginTop = '14px';
-    parent.appendChild(runsWrap);
+    const altWrap = el('div'); altWrap.style.marginTop = '14px';
+    parent.append(runsWrap, altWrap);
 
     function drawDays() {
       days.textContent = '';
@@ -337,7 +340,41 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
       }
     }
 
+    // "Do you have a different run on alternate days?" Asked only while the
+    // depot has alternate days ahead that these answers cover.
+    let altToken = 0;
+    async function drawAlt() {
+      const my = ++altToken;
+      let dates = [];
+      try { dates = await altDatesFor(w, today); } catch (_) {}
+      if (my !== altToken) return;
+      w.altDates = dates;
+      altWrap.textContent = '';
+      if (!dates.length) return;
+      altWrap.appendChild(el('label', 'pa-label', 'Do you have a different run on alternate days?'));
+      altWrap.appendChild(el('div', 'hint', 'Days SEPTA runs its alternate weekday schedule. Still to come: ' + dates.map(d => S.fmtDate(d)).join(', ') + '.'));
+      const seg = el('div', 'pa-seg'), more = el('div'); more.style.marginTop = '10px';
+      [[false, 'NO, SAME RUN'], [true, 'YES']].forEach(([v, lab]) => {
+        const b = el('button', 'pa-seg-btn' + (w.alt.has === v ? ' pa-on' : ''), lab); b.type = 'button';
+        b.addEventListener('click', () => {
+          w.alt.has = v;
+          [...seg.children].forEach(c => c.classList.remove('pa-on'));
+          b.classList.add('pa-on');
+          drawAltRun(); saveDraft(user.uid, w);
+        });
+        seg.appendChild(b);
+      });
+      altWrap.append(seg, more);
+      function drawAltRun() {
+        more.textContent = '';
+        if (w.alt.has === true) runField(more, { label: 'Alternate run #', dayType: 'weekday', date: dates[0], get: () => w.alt.run, set: v => { w.alt.run = v; } });
+        else if (w.alt.has === false) more.appendChild(el('div', 'hint', 'Your weekday run number is used, with its alternate paddle.'));
+      }
+      drawAltRun();
+    }
+
     function drawRuns() {
+      drawAlt();
       runsWrap.textContent = '';
       const weekdays = [1, 2, 3, 4, 5].filter(i => !w.offDays.has(i));
       // A Regular pick has ONE weekday run for every weekday worked; a swap
@@ -456,6 +493,7 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
         b.append(el('b', null, label), el('span', null, blurb));
         b.addEventListener('click', () => {
           w.scope = id;
+          drawAlt();
           [...opts.children].forEach(c => c.classList.remove('on'));
           b.classList.add('on');
           saveDraft(user.uid, w);
@@ -546,7 +584,7 @@ export async function openSetup(node, { user, profile, overrides, onDone, runsOn
     if (label) inp.setAttribute('aria-label', label);
     const look = el('div', 'lookup');
     let t;
-    const lookup = () => E.lookupLine(look, dayType, (get() || '').trim(), date || today, w.depotKey);
+    const lookup = () => E.lookupLine(look, dayType, (get() || '').trim(), date || today, w.depotKey, !!date);   // date: one real day
     inp.addEventListener('input', () => {
       set(inp.value.trim());
       saveDraft(user.uid, w);
@@ -934,7 +972,19 @@ export function validate(w, _msg) {
   }
   if (!w.offDays.has(6) && !w.runs.saturday) missing.push('Saturday');
   if (!w.offDays.has(0) && !w.runs.sunday) missing.push('Sunday');
-  return missing.length ? 'Enter the run number for: ' + missing.join(', ') + '.' : '';
+  if (missing.length) return 'Enter the run number for: ' + missing.join(', ') + '.';
+  return w.altDates && w.altDates.length && w.alt.has === true && !String(w.alt.run || '').trim()
+    ? 'Enter your alternate run number, or choose No, same run.' : '';
+}
+
+/** The alternate weekdays still to come that the answers cover: inside the
+ *  window, not a day off, not in a vacation week. */
+async function altDatesFor(w, today) {
+  const win = windowFor(w, today);
+  const { slug } = await E.slugForDate(w.depotKey, today);
+  const vac = new Set(pickedWeeks(w));
+  return (await S.alternateDaysAhead(slug, today > win.from ? today : win.from, win.to))
+    .filter(d => !w.offDays.has(S.dowOf(d)) && !vac.has(S.weekStartOf(d)));
 }
 
 /** The pattern days/runByDayType the answers describe. */
@@ -998,6 +1048,7 @@ function summaryHtml(w, today, runsOnly) {
     const { days } = patternFrom(w);
     const runs = Object.keys(days).map(Number).sort((a, b) => a - b).map(i => S.DAY_SHORT[i] + ' ' + days[i].runNo);
     rows.push(['Runs', runs.join(' · ') || '—']);
+    if (w.alt.has === true && w.alt.run && (w.altDates || []).length) rows.push(['Alternate days', 'Run ' + w.alt.run]);
     const win = windowFor(w, today);
     rows.push(['Covers', S.fmtDate(win.from) + (win.to ? ' – ' + S.fmtDate(win.to) : ' onwards')]);
   }
@@ -1050,6 +1101,19 @@ async function commit(w, user, profile, today, ov, say, runsOnly) {
       effectiveFrom: win.from, effectiveTo: win.to, preset: win.preset,
       label: win.preset === 'pick' && w.season ? w.season.label + ' pick' : 'week of ' + win.from
     }), slow('saving runs'));
+
+    // A different run on alternate days: saved on those days alone, so the
+    // pick keeps the regular run. A day already changed by hand stays.
+    const altRun = w.alt.has === true ? String(w.alt.run || '').trim() : '';
+    if (altRun) {
+      const byHand = d => { const a = A.getState().assignments.get(d); return !!a && a.source !== 'manual'; };
+      const dates = (await altDatesFor(w, today)).filter(d => !byHand(d) && !A.isVacationWeek(d));
+      if (dates.length) {
+        say('Saving your alternate run…');
+        await E.confirmWrite(A.saveDays(dates.map(date => ({ date, runNo: altRun, runDayType: 'alternate', status: 'scheduled', kind: 'normal',
+          source: 'manual', depotKey: w.depotKey, dayType: 'weekday' }))), slow('saving your alternate run'));
+      }
+    }
   }
 
   if (w.driverType === 'slate') {

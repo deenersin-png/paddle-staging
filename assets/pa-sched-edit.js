@@ -310,6 +310,7 @@ function runsEditor(seed, from) {
     if (wk.length) {
       const f = field('Weekday run # · ' + wk.map(i => S.DAY_SHORT[i]).join(' '), () => v.wk, x => { v.wk = x; }, 'weekday', wk[0]);
       f.appendChild(el('div', 'hint', 'The same run on all ' + wk.length + ' weekday' + (wk.length === 1 ? '' : 's') + ' you work. A swap or a run on an off day: change that day on its own (tap the day).'));
+      E.regularRunHint(f, depotKey(), 'tap today on the Schedule and enter it there.');
       if (mixedWk) f.appendChild(el('div', 'lookup warn', 'Saved before with different weekday runs (' + mixedWk + '). Saving uses run ' + (v.wk || '…') + ' on every weekday.'));
     }
     if (v.days.has(6)) field('Saturday run #', () => v.runs[6], x => { v.runs[6] = x; }, 'saturday', 6);

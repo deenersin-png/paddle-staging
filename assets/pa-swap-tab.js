@@ -77,7 +77,7 @@ export function mount(root, deps) {
   async function lookupCard(date, runNo) {
     const { slug } = await E.slugForDate(profile().depotKey, date);
     if (!slug) return null;
-    const run = await S.getRun(slug, S.dayTypeFor(date, overrides()), String(runNo).trim(), date);
+    const run = await S.getRun(slug, await S.dayOnDate(slug, date, S.dayTypeFor(date, overrides())), String(runNo).trim(), date);
     return run ? W.runCard(run, date) : null;
   }
 
@@ -97,6 +97,8 @@ export function mount(root, deps) {
     if (r.status === 'vacation') return { known: true, card: null, away: true };
     if (r.off || !r.runNo) return { known: true, card: null };
     let run = null; try { run = await E.runFor(r, date, profile().depotKey); } catch (_) {}
+    // An alternate day SEPTA doesn't run this run on: nothing to swap.
+    if (!run && await E.notOnAlternate(r, date, profile().depotKey).catch(() => false)) return { known: true, card: null, notRunning: r.runNo };
     return { known: true, card: W.runCard(run, date) || bareCard(date, r.runNo, r.dayType) };
   }
 
@@ -753,7 +755,7 @@ export function mount(root, deps) {
       inp.focus();
     }), button('pa-ghost', 'No', () => sheet.close()));
     body.append(U.verdict('mine', 'No run assigned for this day', [
-      info.away ? 'You are on vacation.' : info.known ? 'Your schedule says you are off.' : 'Your schedule has nothing for this day.',
+      info.notRunning ? 'Run ' + info.notRunning + ' does not run on this day’s alternate schedule.' : info.away ? 'You are on vacation.' : info.known ? 'Your schedule says you are off.' : 'Your schedule has nothing for this day.',
       'Are you working on this day?']), acts);
   }
 

@@ -51,9 +51,10 @@ const miBox = (a, b) => { const w = el('div', 'hv-mi'); w.append(a, b); return w
 const fmtMi = x => (x ? (Math.round(x * 10) / 10).toFixed(1) : '—');
 const fmtHpm = (h, mi) => (mi ? (h / mi).toFixed(2) : '—');
 
-function statusLabel(r) {
+function statusLabel(r, run) {
   if (r.unregistered) return '—';
-  if (!r.off) return 'RUN ' + r.runNo + (r.runDayType && r.runDayType !== r.dayType ? ' (' + r.runDayType + ')' : '');
+  const dt = (run && run.dayType) || r.runDayType;     // the paddle really used, 'alternate' on an alternate day
+  if (!r.off) return 'RUN ' + r.runNo + (dt && dt !== r.dayType ? ' (' + dt + ')' : '');
   if (r.kind && A.KIND_LABELS[r.kind]) return A.KIND_LABELS[r.kind].toUpperCase();
   return ({ off: 'OFF', sick: 'SICK', vacation: 'EARNED PAID OFF DAY', holiday: 'HOLIDAY' })[r.status] || r.status.toUpperCase();
 }
@@ -205,6 +206,7 @@ export function mount(root, opts = {}) {
     const days = await Promise.all(resolved.map(async r => {
       const run = r.off ? null : await E.runFor(r, r.date, profile.depotKey).catch(() => null);
       const d = { r, run, hours: A.dayHours(r, run, today) };
+      if (!run && d.hours.working) d.notRunning = await E.notOnAlternate(r, r.date, profile.depotKey).catch(() => false);
       return wp ? withMiles(afterWork(d, nowMs, today)) : d;
     }));
     if (myToken !== st.token) return;      // a newer render superseded this one
@@ -219,15 +221,16 @@ export function mount(root, opts = {}) {
       dc.appendChild(el('small', null, S.fmtDate(r.date).slice(4) + (r.date === today ? ' · today' : '')));
 
       const rc = el('div', 'run' + (r.off ? ' off' : ''));
-      rc.appendChild(document.createTextNode(statusLabel(r)));
+      rc.appendChild(document.createTextNode(statusLabel(r, run)));
       if (!r.off && run && run.pieces[0]) rc.appendChild(document.createTextNode(' · ' + run.pieces.map(p => p.routeLabel).join(' / ')));
       if (r.extraShift) rc.appendChild(el('span', 'tag green', 'extra shift'));
       else if (r.source === 'assignment' && !r.off && r.patternRunNo && r.runNo !== r.patternRunNo) rc.appendChild(el('span', 'tag violet', 'swapped'));
       else if (r.source === 'assignment' && r.off && r.patternRunNo) rc.appendChild(el('span', 'tag red', 'override'));
       if (r.holidayDate && !r.unregistered) rc.appendChild(el('span', 'tag amber', 'holiday'));
-      if (hours.unknownRun) rc.appendChild(el('span', 'tag amber', 'not in paddle'));
+      if (d.notRunning) rc.appendChild(el('span', 'tag red', 'not on the alternate schedule'));
+      else if (hours.unknownRun) rc.appendChild(el('span', 'tag amber', 'not in paddle'));
       if (r.vacationWeek && r.source === 'assignment') rc.appendChild(el('span', 'tag amber', 'in vacation week'));
-      if (opts.dayInfo && hours.working && r.runDayType !== 'alternate') {   // already on the alternate paddle
+      if (opts.dayInfo && hours.working && !d.notRunning && !(run && run.dayType === 'alternate')) {   // already on the alternate paddle
         const inf = opts.dayInfo(r.date, run && run.pieces ? run.pieces.concat(run.shortRun && run.shortRun.pieces || []).map(p => p.routeLabel) : null);
         if (inf && inf.alt) rc.appendChild(el('span', 'tag red', 'alt schedule · check'));
       }
