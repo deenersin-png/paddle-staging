@@ -24,7 +24,6 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-head{position:sticky;top:60px;z-index:200;background:#0b4ea2;padding:8px 16px 12px;border-bottom:3px solid #c8102e}
 .po-title{color:#fff;font-size:19px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;text-align:center;margin:0 0 8px}
 .po-select-wrap{position:relative}
-.po-route-wrap{margin-top:8px}
 .po-select{width:100%;appearance:none;-webkit-appearance:none;background:#fff;color:#0b4ea2;border:0;border-bottom:3px solid #c8102e;border-radius:8px;
   font:inherit;font-size:17px;font-weight:700;padding:10px 36px 9px 12px;box-shadow:0 2px 6px rgba(8,18,43,.25)}
 .po-arrow{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#c8102e;pointer-events:none;font-size:14px}
@@ -60,6 +59,16 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-done-sub{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:13px;color:#56627a}
 .po-ev .prc-seg.po-hit{background:rgba(255,212,0,.22)}
 .po-ev .prc-stack{border-radius:8px;overflow:hidden}
+/* Route | location side by side, so the band stays as tall as it was. */
+.po-two{display:flex;gap:8px;margin-top:8px}
+.po-two .po-select-wrap{flex:1;min-width:0;margin-top:0}
+.po-two .po-select{text-overflow:ellipsis}
+/* Bottom of the card: where the bus goes first / the terminal it pulls in from. */
+.po-place{display:flex;align-items:baseline;gap:8px;padding:9px 12px 9px 16px;border-top:1px solid #d5dce8;background:#eef4fd;font-size:15px;line-height:1.25;color:#08122b}
+.po-ev.in .po-place{background:#f3eefc}
+.po-place-k{flex:none;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#56627a}
+.po-place-n{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
+.po-place-t{flex:none;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;white-space:nowrap}
 
 /* Pull Outs (left) | Pull Ins (right), always at the bottom. */
 .po-bar{position:fixed;left:0;right:0;bottom:0;z-index:300;display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
@@ -92,9 +101,15 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
     <select id="depotSelect" class="po-select" aria-label="Depot" autocomplete="off"><option value="">Loading depots…</option></select>
     <span class="po-arrow">▾</span>
   </div>
-  <div class="po-select-wrap po-route-wrap">
-    <select id="routeSelect" class="po-select" aria-label="Route" autocomplete="off"><option value="">All routes</option></select>
-    <span class="po-arrow">▾</span>
+  <div class="po-two">
+    <div class="po-select-wrap">
+      <select id="routeSelect" class="po-select" aria-label="Route" autocomplete="off"><option value="">All routes</option></select>
+      <span class="po-arrow">▾</span>
+    </div>
+    <div class="po-select-wrap">
+      <select id="placeSelect" class="po-select" aria-label="First departure location" autocomplete="off"><option value="">All locations</option></select>
+      <span class="po-arrow">▾</span>
+    </div>
   </div>
   <div id="poDays" class="pa-days" role="group" aria-label="Day"></div>
 </div>
@@ -121,7 +136,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // ==========================================================================
 import {
   loadSeasons, seasonFor, loadManifest, loadCalendarOverrides, dayTypeFor, dayLabel,
-  loadPaddle, normalizeRun, loadPaddleLinks, todayIso, addDays, fmtClock, minToMs,
+  loadPaddle, normalizeRun, loadPaddleLinks, pieceTrips, todayIso, addDays, fmtClock, minToMs,
   isAlternateWeekday, alternateSlug
 } from './assets/pa-schedule.js';
 import { modelFromRun, card, stack } from './assets/pa-run-card.js';
@@ -148,7 +163,11 @@ let doneShown = false;              // the "all of today's ... are complete" ban
 // Route dropdown: '' = all routes. An event's route (e.rt) is the one its
 // block runs at that pull-out / pull-in (a "21-42" piece: the trip then, else the next).
 let routeSel = lsGet('po_route');
-const inView = () => events[view].filter(e => !routeSel || e.rt === routeSel);
+// Location dropdown: '' = all. A pull out's place is its first departure's stop,
+// a pull in's the last terminal it arrives at (addPlaces).
+let placeSel = '';
+const inRoute = () => events[view].filter(e => !routeSel || e.rt === routeSel);
+const inView = () => inRoute().filter(e => !placeSel || (e.place && e.place.group === placeSel));
 const todayName = () => dayLabel(dayTypeFor(todayIso(), overrides));
 const curDist = () => districts.find(d => (d.label || d.name) === $('depotSelect').value);
 const otherDay = () => !!selDay && selDay !== todayName();
@@ -168,7 +187,71 @@ async function workType(dist, iso) {
 // `iso` picks the version worked that date of a run listed twice (Mon–Thu / Fri).
 async function runsOf(slug, dayType, iso) {
   const rows = await loadPaddle(slug, dayType, iso);
-  return [...rows.values()].map(row => ({ row, run: normalizeRun(row, dayType), dayType }));
+  return [...rows.values()].map(row => ({ row, run: withTrips(normalizeRun(row, dayType), slug, dayType, iso), dayType }));
+}
+
+// ---- where the bus goes first / pulls in from ------------------------------
+// What pieceTrips needs to find a run's trips, as getRun sets it: the date
+// worked and where SEPTA's own paddle is.
+function withTrips(run, slug, dayType, iso) {
+  if (!run) return run;
+  const septa = { slug, dayType, runNo: run.runNo, starts: run.pieces.map(p => p.startMin), blocks: run.pieces.map(p => String(p.block)) };
+  run.pieces.forEach(p => { p.iso = iso; p.septa = septa; });
+  return run;
+}
+// Stop names without SEPTA's stop codes (as on My Run) and, for the names off
+// SEPTA's paddle, without its "Rt428 Lv" in front.
+const placeName = n => String(n || '').replace(/^Rt\d+\s+/i, '').replace(/^Lv\s+/i, '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '')
+  .replace(/Trans(it|portation) Center/i, 'TC').replace(/\bTc\b/, 'TC').trim();
+// One entry per transportation center in the dropdown, not one per berth.
+const placeGroup = n => { const m = /^(?:.*& )?([^&()]*?\bTC)\b/.exec(n); return m ? m[1] : n; };
+// The first trip of the bus from this pull out, or the last one before this
+// pull in: { name, group, at } or null. A route change (CG) keeps the same
+// bus, so a piece without trips of its own looks at the next (previous) one.
+async function placeOf(run, i, kind) {
+  const P = run.pieces, out = kind === 'out';
+  for (let k = i; P[k]; k += out ? 1 : -1) {
+    if (k !== i && (P[k].block !== P[i].block || String(P[out ? k - 1 : k].endType).toUpperCase() !== 'CG')) break;
+    let trips = await pieceTrips(P[k], run.dayType).catch(() => []);
+    // Relieved on the street during the block's last trip: that trip, which left
+    // before this piece began (Midvale 506, 557).
+    if (!trips.length && !out && P[k].startMin != null)
+      trips = (await pieceTrips({ ...P[k], startMin: P[k].startMin - 90 }, run.dayType).catch(() => [])).filter(t => t.e > P[k].startMin);
+    if (!trips.length) continue;
+    const t = out ? trips[0] : trips.reduce((a, x) => (x.e > a.e ? x : a));
+    const name = placeName(out ? t.first : t.last);
+    return name ? { name, group: placeGroup(name), at: out ? t.s : t.e } : null;
+  }
+  return null;
+}
+const addPlaces = ev => Promise.all(['out', 'in'].flatMap(kind => ev[kind].map(async e => { e.place = await placeOf(e.x.run, e.piece, kind); })));
+// The dropdown: the places of the pull outs (pull ins) shown.
+function fillPlaces() {
+  const places = [...new Set(inRoute().map(e => e.place && e.place.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  if (placeSel && !places.includes(placeSel)) placeSel = '';
+  const sel = $('placeSelect');
+  sel.setAttribute('aria-label', view === 'out' ? 'First departure location' : 'Last terminal');
+  sel.innerHTML = '<option value="">All locations</option>' + places.map(p => '<option value="' + esc(p) + '">' + esc(p) + '</option>').join('');
+  sel.value = placeSel;
+}
+// The line's text; e.place: undefined = still loading, null = not in the schedule.
+const placeHtml = e => '<span class="po-place-k">' + (view === 'out' ? 'First departure' : 'Last terminal') + '</span>' +
+  '<span class="po-place-n">' + (e.place ? esc(e.place.name) : e.place === undefined ? '…' : 'Not known') + '</span>' +
+  (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at)) + '</span>' : '');
+// A new list: shown at once; the places are filled in when the timetables are
+// here (first, when a location is picked: the list depends on them).
+async function show(ev, my) {
+  if (placeSel) await addPlaces(ev);
+  if (my !== loadSeq) return;
+  events = ev;
+  fillRoutes(); fillPlaces();
+  dayKey = keyFor(nowMin());
+  render(true);
+  await addPlaces(ev);
+  if (my !== loadSeq) return;
+  fillPlaces();
+  const list = inView();
+  document.querySelectorAll('#poList .po-place').forEach((el, i) => { if (list[i]) el.innerHTML = placeHtml(list[i]); });
 }
 
 async function build() {
@@ -186,11 +269,17 @@ async function build() {
     // A run listed in two versions: the one worked on this day's next date.
     let on = addDays(today, 1);
     for (let i = 1; i <= 7 && dayLabel(dayTypeFor(on, overrides)) !== selDay; i++) on = addDays(today, i + 1);
+    // Its trips: the next such date on the regular timetable, as these paddles are.
+    let tripsOn = on;
+    for (let i = 1; i <= 21; i++) {
+      const iso = addDays(today, i);
+      if (dayLabel(dayTypeFor(iso, overrides)) === selDay && !(dt === 'weekday' && await isAlternateWeekday(iso))) { tripsOn = iso; break; }
+    }
     const rows = await loadPaddle(dist.name, encodeURIComponent(selDay.toLowerCase()), on).catch(() => new Map());
     if (my !== loadSeq) return;
     const out = [], inn = [];
     for (const row of rows.values()) {
-      const run = normalizeRun(row, dt);
+      const run = withTrips(normalizeRun(row, dt), dist.name, dt, tripsOn);
       if (!run) continue;
       const link = links.get(selDay + '-' + run.runNo) || links.get(dayLabel(dt) + '-' + run.runNo);
       const url = link ? ((window.innerWidth <= 768 ? link.moblink || link.pclink : link.pclink || link.moblink) || '') : '';
@@ -205,10 +294,7 @@ async function build() {
     const ev = { out: out.sort(byTime), in: inn.sort(byTime) };
     await addRoutes(ev);
     if (my !== loadSeq) return;
-    events = ev;
-    fillRoutes();
-    dayKey = keyFor(now);
-    render(true);
+    await show(ev, my);
     return;
   }
   const tType = await workType(dist, today);
@@ -261,11 +347,8 @@ async function build() {
   const ev = { out: out.filter(e => !e.lastNight).sort(byTime), in: inn.filter(e => !e.tonight).sort(byTime) };
   await addRoutes(ev);
   if (my !== loadSeq) return;
-  events = ev;
   todayAlt = tType === 'alternate';
-  fillRoutes();
-  dayKey = keyFor(now);
-  render(true);
+  await show(ev, my);
 }
 
 // Each event's route at that moment (two-route pieces looked up in the timetable).
@@ -295,7 +378,7 @@ async function nextEvent(kind) {
   const dist = curDist();
   if (!dist) return null;
   const today = todayIso();
-  const key = [dist.name, today, kind, routeSel].join('|');
+  const key = [dist.name, today, kind, routeSel, placeSel].join('|');
   if (nextCache.has(key)) return nextCache.get(key);
   const job = (async () => {
     const has = t => t === 'alternate' || (dist.days || []).includes(dayLabel(t));
@@ -306,7 +389,7 @@ async function nextEvent(kind) {
       const cand = [];
       for (const x of list) {
         if (!x.run) continue;
-        x.run.pieces.forEach(pc => {
+        x.run.pieces.forEach((pc, i) => {
           const isOut = kind === 'out';
           const type = String(isOut ? pc.startType : pc.endType).toUpperCase();
           const min = isOut ? pc.startMin : pc.endMin;
@@ -314,13 +397,15 @@ async function nextEvent(kind) {
           const ms = minToMs(iso, min);
           // Already on today's list (a night liner pulling out after 11 PM).
           if (ms <= Date.now()) return;
-          cand.push({ ms, min, iso, dt, run: x.run.runNo, block: pc.block, route: pc.routeLabel, pc });
+          cand.push({ ms, min, iso, dt, run: x.run.runNo, block: pc.block, route: pc.routeLabel, pc, full: x.run, i });
         });
       }
       cand.sort((a, b) => a.ms - b.ms || Number(a.run) - Number(b.run));
       for (const c of cand) {
         c.rt = await PaTags.resolveRoute(c.route, c.block, c.dt, c.min, c.pc.startMin, c.pc.endMin);
-        if (!routeSel || c.rt === routeSel) return c;
+        if (routeSel && c.rt !== routeSel) continue;
+        if (placeSel) { const pl = await placeOf(c.full, c.i, kind); if (!pl || pl.group !== placeSel) continue; }
+        return c;
       }
     }
     return null;
@@ -346,11 +431,13 @@ function countdown(ms) {
   if (m) return 'in ' + pl(m, 'minute');
   return 'in ' + pl(sec, 'second');
 }
+// " on Route 21" / " to Wycombe Loop": what the dropdowns narrow the list to.
+const onlyText = () => (routeSel ? ' on Route ' + routeSel : '') + (placeSel ? (view === 'out' ? ' to ' : ' from ') + placeSel : '');
 // The banner (all of today's done, or none today) and, once found, the next one.
 function doneBannerHtml(none) {
   const word = view === 'out' ? 'pull outs' : 'pull ins';
-  const head = none ? 'No ' + word + (routeSel ? ' on Route ' + esc(routeSel) : '') + ' today.'
-                    : 'All of today’s ' + word + (routeSel ? ' on Route ' + esc(routeSel) : '') + ' are complete.';
+  const head = none ? 'No ' + word + esc(onlyText()) + ' today.'
+                    : 'All of today’s ' + word + esc(onlyText()) + ' are complete.';
   return '<div class="po-done' + (view === 'in' ? ' in' : '') + '"><div class="po-done-t">' + (none ? '' : '✓ ') + head + '</div>' +
          '<div class="po-done-next" id="poNext">Finding the next ' + (view === 'out' ? 'pull out' : 'pull in') + '…</div></div>';
 }
@@ -360,7 +447,7 @@ async function fillNext() {
   const box = $('poNext');
   if (!box || kind !== view || seq !== loadSeq) return;
   const what = kind === 'out' ? 'Next pull out' : 'Next pull in';
-  if (!nx) { box.textContent = 'No ' + (kind === 'out' ? 'pull out' : 'pull in') + (routeSel ? ' on Route ' + routeSel : '') + ' in the next week.'; return; }
+  if (!nx) { box.textContent = 'No ' + (kind === 'out' ? 'pull out' : 'pull in') + onlyText() + ' in the next week.'; return; }
   box.innerHTML = what + ': <b>' + esc(dayWord(nx.ms)) + ' at ' + esc(fmtClock(nx.min)) + '</b>, ' +
     '<span class="po-cd" data-ms="' + nx.ms + '">' + esc(countdown(nx.ms)) + '</span>.' +
     '<div class="po-done-sub">Run ' + esc(nx.run) + ' · ' + PaTags.blockTag(nx.rt, nx.block) + ' · ' + esc(dayLabel(nx.dt)) + ' schedule</div>';
@@ -400,12 +487,12 @@ function render(scroll) {
   const label = $('depotSelect').value;
   const word = view === 'out' ? 'Pull Outs' : 'Pull Ins';
   const dayName = other ? selDay : todayAlt ? 'Alternate' : todayName();
-  $('poLabel').innerHTML = esc(word) + ' · ' + list.length + '<span class="po-sub">' + esc(label) + (routeSel ? ' · Route ' + esc(routeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
+  $('poLabel').innerHTML = esc(word) + ' · ' + list.length + '<span class="po-sub">' + esc(label) + (routeSel ? ' · Route ' + esc(routeSel) : '') + (placeSel ? ' · ' + esc(placeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
   const box = $('poList');
   if (!list.length) {
     // Today, nothing at all (the depot doesn't run today): the next one.
     if (!other) { box.innerHTML = doneBannerHtml(true); doneShown = true; fillNext(); return; }
-    box.innerHTML = '<div class="po-msg">No ' + esc(word.toLowerCase()) + (routeSel ? ' on Route ' + esc(routeSel) : '') + ' on ' + esc(selDay) + '</div>';
+    box.innerHTML = '<div class="po-msg">No ' + esc(word.toLowerCase()) + esc(onlyText()) + ' on ' + esc(selDay) + '</div>';
     return;
   }
   box.innerHTML = '';
@@ -431,6 +518,11 @@ function render(scroll) {
     // All the run's routes stay listed; this piece's is marked (yellow: by the schedule).
     const rts = c.querySelector('.prc-routes');
     if (rts) rts.innerHTML = PaTags.routeList([...new Set(r.pieces.map(p => p.routeLabel))], e.route, false, (a, b) => a === b);
+    // Last on the card: where the bus goes first (pull in: the terminal it comes from).
+    const place = document.createElement('div');
+    place.className = 'po-place';
+    place.innerHTML = placeHtml(e);
+    c.appendChild(place);
     const wrap = document.createElement('div');
     wrap.className = 'po-ev' + (view === 'in' ? ' in' : '') + ((nextIdx >= 0 && i < nextIdx) || allDone ? ' past' : '') + (i === nextIdx ? ' next' : '');
     wrap.appendChild(stack(top, c, r.dayType));
@@ -468,14 +560,18 @@ document.querySelector('.po-bar').addEventListener('click', e => {
   const b = e.target.closest('[data-po]');
   if (!b || b.dataset.po === view) return;
   view = b.dataset.po; lsSet('po_view', view);
+  placeSel = ''; fillPlaces();     // a first departure is not a last terminal
   render(true);
 });
 
 // Route dropdown: narrows the list to that route (remembered).
 $('routeSelect').addEventListener('change', () => {
   routeSel = $('routeSelect').value; lsSet('po_route', routeSel);
+  fillPlaces();
   render(true);
 });
+// Location dropdown: only the pull outs going there first (pull ins from there).
+$('placeSelect').addEventListener('change', () => { placeSel = $('placeSelect').value; render(true); });
 // Day tags: today = the live list; another day = that day's schedule.
 $('poDays').addEventListener('click', e => {
   const b = e.target.closest('[data-po-day]');
