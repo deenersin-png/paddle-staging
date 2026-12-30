@@ -734,7 +734,7 @@ html,body{max-width:100%;overflow-x:clip}
 }
 
 /* ===== MOBILE RESPONSIVENESS ===== */
-@media (max-width: 768px) {
+@media (max-width: 768px), screen and (min-width:769px) and (min-height:500px) {
   html { font-size: 16px; }
   
   header {
@@ -884,7 +884,7 @@ html,body{max-width:100%;overflow-x:clip}
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 480px), screen and (min-width:769px) and (min-height:500px) {
   html { font-size: 16px; }
   
   .search-wrap input {
@@ -1102,7 +1102,7 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
 
 .toolbar { gap: 10px !important; }
 .toolbar .tool-end { flex-wrap: nowrap; gap: 8px; }
-@media (max-width: 768px) { .toolbar .tool-end { flex: 0 0 auto; } }
+@media (max-width: 768px), screen and (min-width:769px) and (min-height:500px) { .toolbar .tool-end { flex: 0 0 auto; } }
 </style>
 <script src="assets/pa-picks.js"></script>
 <script src="assets/pa-menu.js" defer></script>
@@ -1976,7 +1976,8 @@ function vDaysBadge(run) {
     tipEl.hidden = false;
     const r = btn.getBoundingClientRect();
     const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
-    const left = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), window.innerWidth - w - 12);
+    const page = document.body.getBoundingClientRect();   // on a computer the app is a column
+    const left = Math.max(page.left + 12, Math.min(r.left + r.width / 2 - w / 2, page.right - w - 12));
     let top = r.bottom + 6;
     if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
     tipEl.style.left = left + 'px';

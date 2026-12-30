@@ -105,3 +105,12 @@ body { background:var(--bg); color:var(--ink); font:16px/1.35 'IBM Plex Sans Con
 .msg { background:#fff; margin:20px 16px; padding:22px 18px; border:1px solid var(--line); border-radius:12px; } .msg h2 { font-size:21px; margin-bottom:6px; } .msg p { color:var(--soft); }
 footer { color:var(--soft); font-size:14px; padding:14px 16px; text-align:center; }
 @media (prefers-reduced-motion:reduce) { .me, .xb, #menu, .scrim { transition:none; } .me.new, .me.here svg { animation:none; } .tag.live i { animation:none; } }
+/* Computers: a phone-shaped column, as in the app (see the end of pa-menu.css). */
+@media screen and (min-width:769px) and (min-height:500px) {
+  :root { --col:clamp(440px,58vh,580px); }
+  html { background:#c5cfde; scrollbar-gutter:stable; }
+  body { width:var(--col); min-height:100vh; margin:0 auto; box-shadow:0 0 28px rgba(8,18,43,.28); }
+  .scrim { width:var(--col); margin:0 auto; }
+  #menu { left:calc(50% - var(--col)/2); transform:none; clip-path:inset(0 100% 0 0); transition:clip-path .22s,visibility .22s; }
+  .open #menu { clip-path:inset(0); }
+}

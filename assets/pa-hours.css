@@ -69,7 +69,7 @@
 .hv-totals.hv-ytd{margin-top:6px}
 .hv-ytd .hv-tot-k{letter-spacing:.06em}
 
-@media (max-width:560px){
+@media (max-width:560px), screen and (min-width:769px) and (min-height:500px){
   .hv-hrow{grid-template-columns:78px 1fr 60px 60px;gap:6px;padding:8px}
   .hv-row{grid-template-columns:78px 1fr 60px 60px;gap:6px;padding:10px 8px;font-size:11px}
   .hv-totals{grid-template-columns:1fr 1fr 1fr}
@@ -80,7 +80,7 @@
 .hv-totals.hv-six{grid-template-columns:repeat(3,1fr)}
 .hv-wp .hv-row .n.paid{color:var(--amber);font-weight:600}
 .hv-totals.hv-four{grid-template-columns:repeat(4,1fr)}
-@media (max-width:560px){
+@media (max-width:560px), screen and (min-width:769px) and (min-height:500px){
   .hv-wp .hv-hrow,.hv-wp .hv-row{grid-template-columns:58px 1fr 46px 46px 48px;gap:5px}
   .hv-wp .hv-row{font-size:10.5px}
   .hv-totals.hv-four{grid-template-columns:1fr 1fr}
@@ -109,7 +109,7 @@
 .hv-hrow,.hv-row{grid-template-columns:calc(var(--hvf)*5.6) 1fr calc(var(--hvf)*3.6) calc(var(--hvf)*3.6);gap:calc(var(--hvf)*.6)}
 .hv-wp .hv-hrow,.hv-wp .hv-row{grid-template-columns:calc(var(--hvf)*5.6) 1fr calc(var(--hvf)*3.4) calc(var(--hvf)*3.4) calc(var(--hvf)*3.4) calc(var(--hvf)*3) calc(var(--hvf)*3)}
 .hv-mi{display:contents}
-@media (max-width:560px){
+@media (max-width:560px), screen and (min-width:769px) and (min-height:500px){
   .hv-hrow,.hv-row{grid-template-columns:calc(var(--hvf)*3.9) 1fr calc(var(--hvf)*3.3) calc(var(--hvf)*3.3);gap:calc(var(--hvf)*.4);padding-left:8px;padding-right:8px}
   .hv-row{font-size:var(--hvf)}
   .hv-wp .hv-hrow,.hv-wp .hv-row{grid-template-columns:calc(var(--hvf)*3.4) 1fr calc(var(--hvf)*3.1) calc(var(--hvf)*3.1) calc(var(--hvf)*3.1);gap:calc(var(--hvf)*.35)}

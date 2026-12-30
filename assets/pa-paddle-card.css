@@ -366,7 +366,7 @@
 .miles-total .mt-more dd { margin:0; min-width:0; overflow-wrap:anywhere; }
 .miles-total .mt-more b { color:var(--bright); }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), screen and (min-width:769px) and (min-height:500px) {
   .card-head { display: flex; flex-direction: column; }
   .card-head-top { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 4px 10px;
     flex-wrap: nowrap; border-bottom: 1px solid var(--line); overflow: hidden; }
@@ -381,7 +381,7 @@
   .stat-val { font-size: 17px; }
   .seg-route { font-size: 13px; }
 }
-@media (max-width: 480px) {
+@media (max-width: 480px), screen and (min-width:769px) and (min-height:500px) {
   .run-num { font-size: 18px; }
   .stat-val { font-size: 16px; }
   .seg-times { font-size: 11px; }

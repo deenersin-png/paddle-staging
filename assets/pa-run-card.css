@@ -84,7 +84,7 @@
 .prc-cd-trip .k{color:var(--mid);text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:600;padding-top:2px}
 .prc-cd-trip .v{color:var(--bright);font-weight:600;min-width:0;overflow-wrap:anywhere}
 
-@media (max-width:768px){
+@media (max-width:768px), screen and (min-width:769px) and (min-height:500px){
   .prc-head{display:flex;flex-direction:column}
   .prc-head-top{gap:8px;padding:4px 10px;flex-wrap:nowrap;overflow:hidden}
   .prc-day{font-size:12px;letter-spacing:.04em}
@@ -97,7 +97,7 @@
   .prc-seg-route{font-size:13px}
   .prc-cd-digits{font-size:42px}
 }
-@media (max-width:480px){
+@media (max-width:480px), screen and (min-width:769px) and (min-height:500px){
   .prc-num{font-size:18px}
   .prc-stat-val{font-size:16px}
   .prc-seg-times{font-size:11px}

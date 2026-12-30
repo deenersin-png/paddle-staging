@@ -105,7 +105,7 @@
   .load-error{text-align:center;padding:50px 20px;color:#c8102e;font-weight:700;font-size:16px;}
   .load-error span{display:block;color:var(--w50);font-weight:500;font-size:14px;margin-top:8px;}
   @keyframes spin{to{transform:rotate(360deg);}}
-  @media(max-width:800px){
+  @media(max-width:800px), screen and (min-width:769px) and (min-height:500px){
     .controls{padding:12px 16px 0;}
     .day-details{margin-left:0;margin-top:6px;}
     .swing-details{margin-left:0;}
@@ -155,7 +155,7 @@
 .dr-pp{overflow:visible}
 /* Phones: the Start/Finish/Duration line and each tag + times line stay on
    one line - full row width, less padding, a touch smaller. */
-@media(max-width:520px){
+@media(max-width:520px), screen and (min-width:769px) and (min-height:500px){
   .main{padding:0 10px 40px}
   .pkg-detail-inner{padding:8px}
   .day-row{padding:10px}
@@ -818,9 +818,9 @@ function openInfo(btn){
   if(p.info) infoPop.querySelector(".info-txt").textContent=p.info;
   infoFor=btn; btn.setAttribute("aria-expanded","true"); infoPop.hidden=false;
   // Under the icon, kept inside the screen; above it when there is no room below.
-  const b=btn.getBoundingClientRect(), w=infoPop.offsetWidth, h=infoPop.offsetHeight, vw=document.documentElement.clientWidth;
+  const b=btn.getBoundingClientRect(), w=infoPop.offsetWidth, h=infoPop.offsetHeight, page=document.body.getBoundingClientRect();
   const top=(b.bottom+6+h>innerHeight && b.top-6-h>0) ? b.top-6-h : b.bottom+6;
-  infoPop.style.left=(Math.max(8,Math.min(b.left-12,vw-w-8))+scrollX)+"px";
+  infoPop.style.left=(Math.max(page.left+8,Math.min(b.left-12,page.right-w-8))+scrollX)+"px";
   infoPop.style.top=(top+scrollY)+"px";
 }
 function wireInfo(btn){

@@ -144,7 +144,7 @@ body.pam-lock { overflow: hidden; }
 }
 @media (max-width: 400px) { .pam-bar-pick { font-size: 11px; } }
 /* Phones: the yellow tag + the page banner say "older"; keep the bar from overflowing. */
-@media (max-width: 480px) { .pam-bar-old { display: none; } }
+@media (max-width: 480px), screen and (min-width:769px) and (min-height:500px) { .pam-bar-old { display: none; } }
 
 /* Smallest phones (under 360 wide, e.g. 320): everything in the top bar fits
    without overlapping - slimmer buttons, a bit smaller text, less spacing; if
@@ -172,4 +172,36 @@ body.pam-lock { overflow: hidden; }
   margin-left: 8px; padding: 1px 7px; border-radius: 999px;
   background: #e6ecf6; color: #0b4ea2; font-size: 11px; font-weight: 700;
   letter-spacing: .03em; text-transform: uppercase; vertical-align: 1px;
+}
+
+/* ===== Computers: the app is a tall phone-shaped column in the middle =====
+   (deen, Dec 30 2026.) Wider than a phone, sized from the window's height so
+   it keeps a phone's proportions. Phones (also held sideways: under 500 high)
+   and small tablets keep the full width. The pages' phone rules carry the
+   same condition next to their max-width, so the column gets the phone
+   layout; a new phone rule of 480px or more needs it too. */
+@media screen and (min-width:769px) and (min-height:500px) {
+  :root { --pa-col: clamp(440px, 58vh, 580px); }
+  html { background: #c5cfde; scrollbar-gutter: stable; }
+  body {
+    box-sizing: border-box; width: var(--pa-col) !important; max-width: none !important;
+    min-height: 100vh; margin-left: auto !important; margin-right: auto !important;
+    box-shadow: 0 0 28px rgba(8,18,43,.28);
+  }
+  /* What is pinned to the screen stays inside the column. */
+  .pam-scrim, .pa-overlay, .pas-overlay, .pf-bg, .fs, .day-pop-bg, .po-bar, .bottom-bar, .sw-sheet::backdrop {
+    box-sizing: border-box; left: 0; right: 0; width: var(--pa-col); margin-left: auto; margin-right: auto;
+  }
+  .fs, .pa-overlay { overflow: hidden; }
+  .sw-sheet { width: var(--pa-col) !important; max-width: none !important; margin-left: auto !important; margin-right: auto !important; }
+  .pas-toast { max-width: calc(var(--pa-col) - 32px); }
+  /* The menu opens from the column's left edge, not across the empty side. */
+  .pam-drawer { left: calc(50% - var(--pa-col) / 2); transform: none; clip-path: inset(0 100% 0 0); transition: clip-path .24s ease; }
+  .pam-open .pam-drawer { clip-path: inset(0 -30px 0 0); }
+  .pam-fixed { left: calc(50% - var(--pa-col) / 2 + 8px); }
+}
+/* The column at its narrowest (low windows): the top line as on a phone that wide. */
+@media screen and (min-width:769px) and (min-height:500px) and (max-height:820px) {
+  .pam-bar-title { font-size: 19px; }
+  .pam-link, .pam-bar .pa-btn { padding: 0 8px !important; font-size: 12px !important; }
 }

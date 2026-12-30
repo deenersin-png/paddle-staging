@@ -240,7 +240,8 @@ function btnArea() {
   const strip = document.querySelector('.bl-ends'), sh = strip ? strip.offsetHeight : 0;
   const top = (hdr && getComputedStyle(hdr).position === 'sticky' ? (parseFloat(getComputedStyle(hdr).top) || 0) + hdr.offsetHeight : 0) + sh;
   const end = (bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight) - sh;
-  return { x0: 6, x1: Math.max(6, document.documentElement.clientWidth - btn.offsetWidth - 6), y0: top + 6, y1: Math.max(top + 6, end - btn.offsetHeight - 8) };
+  const page = document.body.getBoundingClientRect(), x0 = page.left + 6;   // on a computer the app is a column
+  return { x0, x1: Math.max(x0, page.right - btn.offsetWidth - 6), y0: top + 6, y1: Math.max(top + 6, end - btn.offsetHeight - 8) };
 }
 function placeBtn() {
   if (!btn || btn.hidden) return;

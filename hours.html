@@ -57,7 +57,7 @@ header{background:var(--ink2);border-bottom:1px solid var(--line2);padding:12px 
 .extra-u{font-family:var(--mono);font-size:10px;color:var(--dim)}
 .extra-in{padding:8px 9px}.extra-note{padding:8px 9px;font-size:13px}
 
-@media (max-width:560px){
+@media (max-width:560px), screen and (min-width:769px) and (min-height:500px){
   .extra-row{grid-template-columns:auto 70px auto auto;grid-template-areas:"k in u rm" "note note note note"}
   .extra-note{grid-area:note}
 }
