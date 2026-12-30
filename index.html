@@ -1954,7 +1954,11 @@ function vMarkPiece(run, i) {
 }
 // Day badge for the card head: "MON–THU !" (filled red when it is today's).
 function vDaysBadge(run) {
-  if (!run._vers) return '';
+  // Same start, finish and pay, but other trips on one weekday.
+  if (!run._vers) {
+    const d = OTHER_DAY ? OTHER_DAY([STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')) : '';
+    return d ? `<span class="vdays">${PaTags.esc(d)} is different</span>` : '';
+  }
   const others = run._vers.filter(v => v !== run);
   const days = run._var ? run._var.days : null;
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
@@ -2179,10 +2183,10 @@ function render() {
 
 // SEPTA's run list or live schedule differs from the official paddle: a "!"
 // with what it says (data/official-differs.json, data/live-differs.json).
-let DIFFERS = null;
+let DIFFERS = null, OTHER_DAY = null;     // OTHER_DAY: the weekday SEPTA has a separate paddle for
 const differsFile = f => fetch('data/' + f).then(r => r.json()).then(j => j.runs || {}).catch(() => ({}));
-Promise.all([import('./assets/pa-schedule.js'), differsFile('official-differs.json'), differsFile('live-differs.json')])
-  .then(([S, list, live]) => { DIFFERS = k => [S.runListText(list[k]), S.liveListText(live[k])].filter(Boolean); if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
+Promise.all([import('./assets/pa-schedule.js'), differsFile('official-differs.json'), differsFile('live-differs.json'), differsFile('run-versions.json')])
+  .then(([S, list, live, vers]) => { DIFFERS = k => [S.versionText(vers[k]), S.runListText(list[k]), S.liveListText(live[k])].filter(Boolean); OTHER_DAY = k => S.versionDay(vers[k]); if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
 function differsHtml(run) {
   const l = DIFFERS ? DIFFERS([STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')) : [];
   return l.map(t => `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${PaTags.esc(t)}</div>`).join('');

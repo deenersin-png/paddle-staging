@@ -469,7 +469,7 @@ export async function getRun(slug, dayType, runNo, iso) {
   if (run && iso) run.pieces.forEach(p => { p.iso = iso; });
   // Where SEPTA's own paddle for this run is: pieceTrips follows it (septaRows).
   if (run) {
-    const src = { slug, dayType, runNo: String(runNo), starts: run.pieces.map(p => p.startMin), ends: run.pieces.map(p => p.endMin), blocks: run.pieces.map(p => String(p.block)) };
+    const src = { slug, dayType, runNo: String(runNo), starts: run.pieces.map(p => p.startMin), ends: run.pieces.map(p => p.endMin), blocks: run.pieces.map(p => String(p.block)), labels: run.pieces.map(p => p.routeLabel), iso: iso || '' };
     run.pieces.forEach(p => { p.septa = src; });
   }
   return run;
@@ -499,9 +499,53 @@ export function paddleVersion(vers, starts, ends) {
   }
   return best;
 }
+/** Of a run's versions on SEPTA's paddle, the one for the date (src.iso): SEPTA
+ *  marks a second paddle "FRIDAY ONLY" (v.on = 'Fri') or "SURFACE OPERATIONS
+ *  ONLY" (v.on = 'surface', trolleys turning at 40th St). That one has no
+ *  weekday, so the version whose trips SEPTA's schedule has that date is taken. */
+export async function versionFor(vers, src) {
+  if (vers.length < 2) return vers[0];
+  if (!src.iso) return paddleVersion(vers, src.starts, src.ends);
+  const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dowOf(src.iso)];
+  const today = vers.filter(v => v.on === dow);
+  if (today.length) return paddleVersion(today, src.starts, src.ends);
+  const plain = vers.filter(v => !v.on), surface = vers.filter(v => v.on === 'surface');
+  const best = paddleVersion(plain.length ? plain : vers, src.starts, src.ends);
+  if (!surface.length) return best;
+  const pub = (await Promise.all(src.blocks.map((b, i) => blockTrips(b, gtfsRoutesOfLabel(src.labels[i]), src.dayType, src.iso).catch(() => [])))).flat();
+  const on = x => ((x % 720) + 720) % 720, near = (a, b) => Math.min(on(a - b), on(b - a)) <= 1;
+  const hits = v => versionRows(v, src).filter(r => !r.o && pub.some(t => near(t.s, r.s) && near(t.e, r.e) && !otherPlace(r.first, t.first) && !otherPlace(r.last, t.last))).length;
+  return hits(surface[0]) > hits(best) ? surface[0] : best;
+}
+/** One version's trips on the run's clock. */
+export function versionRows(ver, src) {
+  const out = [], last = new Map();
+  for (const sec of ver.secs) {
+    // SEPTA prints a 12-hour clock: unwrap along the grid from 90 minutes
+    // before the run's first piece on that block, and never earlier than the
+    // block's previous grid (an afternoon grid's 3:45 is 3:45 PM; a grid
+    // printed again after a break starts with the same trip).
+    const firsts = src.blocks.map((b, i) => b === String(sec.b) ? src.starts[i] : null).filter(x => x != null);
+    if (!firsts.length) continue;
+    let prev = Math.max(Math.min(...firsts) - 90, last.has(String(sec.b)) ? last.get(String(sec.b)) - 30 : -Infinity), first = null;
+    for (const row of sec.rows) {
+      const seq = row.d ? [...row.t].reverse() : row.t;     // in time order
+      const tm = [];
+      for (const [c, v] of seq) { let u = v; while (u < prev) u += 720; prev = u; tm.push({ c, u }); }
+      if (first == null && tm.length) first = tm[0].u;
+      if (!tm.length) continue;
+      // o: the other operator's trip at a street relief (or the one boarded half way)
+      out.push({ o: !!row.o, block: String(sec.b), d: row.d, s: tm[0].u, e: tm[tm.length - 1].u,
+        first: titleCase(sec.cols[tm[0].c]), last: titleCase(sec.cols[tm[tm.length - 1].c]),
+        times: tm.map(x => x.u).join(' ') });
+    }
+    if (first != null) last.set(String(sec.b), first);
+  }
+  return out;
+}
 async function septaRows(src) {
   // The pieces too: a run can have another paddle on one weekday.
-  const key = [src.slug, src.dayType, src.runNo, src.starts, src.ends].join('|');
+  const key = [src.slug, src.dayType, src.runNo, src.starts, src.ends, src.iso].join('|');
   if (sepRun.has(key)) return sepRun.get(key);
   const p = (async () => {
     let slug = src.slug;
@@ -513,30 +557,7 @@ async function septaRows(src) {
     if (!sepFile.has(url)) sepFile.set(url, fetchJson(url));
     const vers = ((await sepFile.get(url)) || {})[m[2]];
     if (!vers || !vers.length) return [];
-    // The version whose piece table is this run's (a run can be printed twice).
-    const ver = paddleVersion(vers, src.starts, src.ends);
-    const out = [], last = new Map();
-    for (const sec of ver.secs) {
-      // SEPTA prints a 12-hour clock: unwrap along the grid from 90 minutes
-      // before the run's first piece on that block, and never earlier than the
-      // block's previous grid (an afternoon grid's 3:45 is 3:45 PM; a grid
-      // printed again after a break starts with the same trip).
-      const firsts = src.blocks.map((b, i) => b === String(sec.b) ? src.starts[i] : null).filter(x => x != null);
-      if (!firsts.length) continue;
-      let prev = Math.max(Math.min(...firsts) - 90, last.has(String(sec.b)) ? last.get(String(sec.b)) - 30 : -Infinity), first = null;
-      for (const row of sec.rows) {
-        const seq = row.d ? [...row.t].reverse() : row.t;     // in time order
-        const tm = [];
-        for (const [c, v] of seq) { let u = v; while (u < prev) u += 720; prev = u; tm.push({ c, u }); }
-        if (first == null && tm.length) first = tm[0].u;
-        if (!tm.length) continue;
-        // o: the other operator's trip at a street relief (or the one boarded half way)
-        out.push({ o: !!row.o, block: String(sec.b), d: row.d, s: tm[0].u, e: tm[tm.length - 1].u,
-          first: titleCase(sec.cols[tm[0].c]), last: titleCase(sec.cols[tm[tm.length - 1].c]) });
-      }
-      if (first != null) last.set(String(sec.b), first);
-    }
-    return out;
+    return versionRows(await versionFor(vers, src), src);
   })().catch(() => []);
   sepRun.set(key, p);
   return p;
@@ -957,11 +978,32 @@ export function liveListText(d) {
   if (x.length) out.push('Only in SEPTA’s live schedule' + on + ', not on the paddle: ' + list(x) + '.');
   return out.join(' ') + ' The app shows the official paddle.';
 }
-/** Every "!" of a run card: [run list text, live schedule text], without the empty ones. */
+/** A run SEPTA's paddle has two versions of (data/run-versions.json, made by
+ *  tools/official-trips.mjs), as text, or ''. */
+export function versionText(v) {
+  if (!v) return '';
+  const day = DAY_LONG[v.on], usual = day ? 'other weekdays' : 'regular version';
+  const ex = v.a && v.b ? ', for example ' + v.b + ' (' + usual + ': ' + v.a + ')'
+    : v.b ? ', for example ' + v.b + ' (not on the ' + usual + ')' : v.a ? ', for example ' + v.a + ' is only on the ' + usual : '';
+  const n = v.trips ? (v.trips === 1 ? '1 trip is' : v.trips + ' trips are') + ' different' + ex + '.' : '';
+  if (day) return 'Not the same every weekday: SEPTA has a separate ' + day + ' paddle for this run. '
+    + (v.head ? day + ': ' + v.head.map(h => h[0].toLowerCase() + ' ' + (h[2] || 'none') + ' (other weekdays ' + (h[1] || 'none') + ')').join(', ') + '. ' : '') + n;
+  const dates = v.dates || [], few = dates.slice(0, 4).map(fmtDate).join('; ') + (dates.length > 4 ? ' and ' + (dates.length - 4) + ' more' : '');
+  return 'Not the same every night: SEPTA has a second paddle for this run, “surface operations only”, with trolleys turning at 40th St instead of 13th St. ' + n
+    + (dates.length ? ' SEPTA’s live schedule has it on ' + few + '.' : ' SEPTA’s live schedule has it on none of the coming dates.');
+}
+const DAY_LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
+export const versionDay = v => (v && DAY_LONG[v.on]) || '';
+export async function runVersion(slug, dayType, runNo) {
+  if (dayType === 'alternate' && !/-alt-/.test(slug)) slug = await alternateSlug(slug);
+  const j = await fetchJson(PADDLE_BASE + 'run-versions.json').catch(() => null);
+  return (j && j.runs && j.runs[[slug, dayType, runNo].join('|')]) || null;
+}
+/** Every "!" of a run card: [two versions, run list text, live schedule text], without the empty ones. */
 export async function runDiffers(slug, dayType, runNo) {
   if (dayType === 'alternate' && !/-alt-/.test(slug)) slug = await alternateSlug(slug);
   const live = await fetchJson(PADDLE_BASE + 'live-differs.json').catch(() => null);
-  return [runListText(await runListDiffers(slug, dayType, runNo).catch(() => null)),
+  return [versionText(await runVersion(slug, dayType, runNo).catch(() => null)), runListText(await runListDiffers(slug, dayType, runNo).catch(() => null)),
     liveListText(live && live.runs && live.runs[[slug, dayType, runNo].join('|')])].filter(Boolean);
 }
 

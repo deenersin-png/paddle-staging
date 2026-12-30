@@ -12,7 +12,9 @@
  *   "<weekday | saturday | sunday | alternate>|<block>|<direction>|<start minute>":
  *       [start, end, first stop, last stop, 1 = show "!"]   (the paddle's)
  *
- * Also writes data/live-differs.json: per run, what differs (writeRuns below).
+ * Also writes data/live-differs.json: per run, what differs (writeRuns below),
+ * and data/run-versions.json: the runs SEPTA's paddle has two versions of
+ * (writeVersions below).
  *
  * Run by .github/workflows/paddle-pdfs.yml:
  *   node tools/official-trips.mjs [folder with septa-gtfs's data, for a test]
@@ -26,7 +28,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOCAL = (isMainThread ? process.argv[2] : workerData.local) || '';
 const SITE = 'https://site.invalid/', GTFS = 'https://deenersin-png.github.io/septa-gtfs/data/';
-const OUT = path.join(ROOT, 'data', 'official-trips.json'), RUNS_OUT = path.join(ROOT, 'data', 'live-differs.json');
+const OUT = path.join(ROOT, 'data', 'official-trips.json'), RUNS_OUT = path.join(ROOT, 'data', 'live-differs.json'), VERS_OUT = path.join(ROOT, 'data', 'run-versions.json');
 const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 // The site's own files come from this checkout.
@@ -120,6 +122,7 @@ if (!isMainThread) {
   }
   write(out, sum);
   if (sum.failed <= sum.runs * 0.02 && sum.compared >= 1000) writeRuns(coming);
+  await writeVersions();
 }
 
 function write(trips, { runs, compared, failed, missing }) {
@@ -163,4 +166,71 @@ function writeRuns(coming) {
   if (JSON.stringify(old.runs) === JSON.stringify(runs)) return;
   fs.writeFileSync(RUNS_OUT, '{\n"note": "Runs whose trips differ between SEPTA\'s official paddle and SEPTA\'s live schedule. Key: <depot folder in data/>|<day>|<run>. trips: on the paddle; other: [on the paddle, in the live schedule]; missing: not in the live schedule; extra: only there; some: not on all its dates - the weekdays, or 1. Written by tools/official-trips.mjs.",\n"runs": {\n' +
     Object.entries(runs).map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}\n}\n');
+}
+
+// data/run-versions.json: every run SEPTA's paddle prints twice, a second time
+// for one weekday ("FRIDAY ONLY") or for "SURFACE OPERATIONS ONLY". For the
+// note on the run cards (versionText in pa-schedule.js).
+async function writeVersions() {
+  const NUM = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5 }, runs = {}, links = {}, files = {};
+  const noZero = x => String(x || '').replace(/^0/, ''), dow = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
+  const plain = n => n.replace(/^(Arr|Lv|Leave)\s+/, ''), num = n => (n.match(/\d+(?=(st|nd|rd|th)\b)/i) || [''])[0];
+  const text = r => at(r.s, r.first, r.e, r.last), sig = (r, v) => [r.block, r.times, v.on === 'surface' ? num(r.last) + num(r.first) : ''].join('|');
+  const coming = days.filter(iso => iso >= TODAY);
+  const kindOf = iso => (cal[iso].alt && cal[iso].day === 'weekday' ? 'alternate' : cal[iso].day);
+  // Without a coming date: any date with that weekday (only its weekday counts then).
+  const dateOn = ok => { const x = new Date(TODAY + 'T12:00:00Z'); while (!ok(x.getUTCDay())) x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  // One version's own trips, with the stop names of the public schedule where it has the trip.
+  async function rowsOn(run, ver, day) {
+    const named = (await Promise.all(run.pieces.map(p => S.pieceTrips(p, day).catch(() => [])))).flat();
+    return S.versionRows(ver, run.pieces[0].septa).filter(r => !r.o).map(r => {
+      const t = named.find(t => t.block === r.block && t.s === r.s);
+      return { ...r, first: t ? t.first : plain(r.first), last: t ? t.last : plain(r.last) };
+    });
+  }
+  for (const day of ['weekday', 'saturday', 'sunday', 'alternate']) {
+    for (const d of districts) {
+      const slug = day === 'alternate' ? await S.alternateSlug(d.name) : d.name;
+      if (!slug || !fs.existsSync(path.join(ROOT, 'data', slug, day + '.csv'))) continue;
+      links[slug] = links[slug] || await S.loadPaddleLinks(slug);
+      for (const no of (await S.loadPaddle(d.name, day)).keys()) {
+        const l = links[slug].get(S.dayLabel(day) + '-' + no), m = l && /picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(l.moblink || l.pclink || '');
+        const f = m && path.join(ROOT, 'data', 'paddle-pdfs', m[1] + '-trips.json');
+        if (!f || !fs.existsSync(f)) continue;
+        const vers = (files[f] = files[f] || JSON.parse(fs.readFileSync(f, 'utf8')))[m[2]] || [], b = vers.find(v => v.on), a = vers.find(v => !v.on);
+        if (!a || !b) continue;
+        const e = { on: b.on }, mine = coming.filter(iso => kindOf(iso) === day), special = NUM[b.on];
+        let dayA, dayB;
+        if (special) {
+          dayA = mine.find(iso => dow(iso) !== special) || dateOn(x => x !== special && x >= 1 && x <= 5);
+          dayB = mine.find(iso => dow(iso) === special) || dateOn(x => x === special);
+        } else {
+          e.dates = [];
+          for (const iso of mine) if (await S.versionFor(vers, (await S.getRun(d.name, day, no, iso)).pieces[0].septa) === b) e.dates.push(iso);
+          dayA = mine.find(iso => !e.dates.includes(iso)) || mine[0]; dayB = e.dates[0] || mine[0];
+        }
+        const runA = await S.getRun(d.name, day, no, dayA), runB = await S.getRun(d.name, day, no, dayB);
+        const A = await rowsOn(runA, a, day), B = await rowsOn(runB, b, day);
+        const other = B.filter(r => !A.some(x => sig(x, b) === sig(r, b))), gone = A.filter(r => !B.some(x => sig(x, b) === sig(r, b)));
+        e.trips = Math.max(other.length, gone.length);
+        const head = [['Start', 'startText'], ['Finish', 'finishText'], ['Pay', 'payText']].filter(([, k]) => runA[k] !== runB[k]).map(([n, k]) => [n, noZero(runA[k]), noZero(runB[k])]);
+        if (head.length) e.head = head;
+        // One example, best a trip both have at another time or place.
+        const near = r => gone.filter(y => y.block === r.block && (y.first === r.first || y.last === r.last) && Math.abs(y.s - r.s) <= 45).sort((p, q) => Math.abs(p.s - r.s) - Math.abs(q.s - r.s))[0];
+        const both = other.find(r => near(r) && text(near(r)) !== text(r));
+        if (both) { e.a = text(near(both)); e.b = text(both); }
+        else if (other.find(r => !near(r))) e.b = text(other.find(r => !near(r)));
+        else if (gone.length && !other.length) e.a = text(gone[0]);
+        runs[[slug, day, no].join('|')] = e;
+      }
+    }
+  }
+  const n = {};
+  for (const k in runs) n[runs[k].on] = (n[runs[k].on] || 0) + 1;
+  console.log(Object.keys(runs).length + ' runs have two versions on SEPTA\'s paddle:', JSON.stringify(n));
+  const sorted = Object.fromEntries(Object.entries(runs).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const old = fs.existsSync(VERS_OUT) ? JSON.parse(fs.readFileSync(VERS_OUT, 'utf8')) : {};
+  if (JSON.stringify(old.runs) === JSON.stringify(sorted)) return;
+  fs.writeFileSync(VERS_OUT, '{\n"note": "Runs SEPTA\'s official paddle has two versions of. Key: <depot folder in data/>|<day>|<run>. on: the weekday of the second one, or surface (surface operations only); trips: how many differ; head: [what, other weekdays, that day]; a / b: one trip on the usual / the second version; dates: the coming dates SEPTA\'s live schedule has the surface one. Made by tools/official-trips.mjs.",\n"runs": {\n' +
+    Object.entries(sorted).map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}\n}\n');
 }

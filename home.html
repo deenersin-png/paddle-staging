@@ -1204,10 +1204,14 @@ async function paintDiffer() {
   if (!$('differ-note') || !c || !c.run) return;
   const slug = c.run.slug || (await slugForDate(c.r.depotKey || ctx.profile.depotKey, c.date)).slug;
   const list = S.runListText(await S.runListDiffers(slug, String(c.run.dayType).toLowerCase(), c.r.runNo).catch(() => null));
+  const ver = await S.runVersion(slug, String(c.run.dayType).toLowerCase(), c.r.runNo).catch(() => null);
   const n = $('differ-note');
   if (!n || ctx.current !== c) return;
   const cards = (ctx.myTripsKey === myTripsKey(c) && ctx.myCards) || [], off = cards.filter(x => x.diff);
   const lines = [];
+  const vd = S.versionDay(ver);
+  if (vd) lines.push('This run is not the same every weekday. SEPTA has a separate ' + vd + ' paddle. ' + (new Date(c.date + 'T12:00:00Z').getUTCDay() === ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].indexOf(vd) ? 'This is the ' + vd + ' one.' : 'This is the one for the other weekdays.'));
+  else if (ver) lines.push('SEPTA has two paddles for this run: the regular one and “surface operations only”, with trolleys turning at 40th St instead of 13th St. ' + ((ver.dates || []).includes(c.date) ? 'SEPTA’s live schedule has the surface one for this date, so it is shown here.' : 'This is the regular one, as in SEPTA’s live schedule for this date.'));
   if (off.length && off.length === cards.length && off.every(x => x.diff.kind === 'missing'))
     lines.push('SEPTA’s live schedule doesn’t have this run’s trips, so there is no live bus or leader. The times are from the official paddle.');
   else if (off.length)

@@ -492,7 +492,7 @@ async function main() {
   if (!q.get('layout') && run.pieces.filter(x => String(x.startType).toUpperCase() === 'CG').length >= 3) opts.layout = 'tight';
   // SEPTA's run list or live schedule says something else than the paddle: "!" (screen only).
   S.runDiffers(slug, dayType, run.runNo).then(l => { $('differ').replaceChildren(...l.map(t => { const d = document.createElement('div'); d.textContent = '❗ ' + t; return d; })); $('differ').hidden = !l.length; }).catch(() => {});
-  showSepta(slug, dayType, run.runNo);
+  showSepta(slug, dayType, run);
   render();
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
   $('print').disabled = false;
@@ -512,8 +512,10 @@ async function septaTrips(slug, dayType, run) {
   if (!r.ok) return null;
   const vers = (await r.json())[m[2]];
   if (!vers || !vers.length) return null;
-  // The version whose piece table is this run's (a run can be printed twice).
-  const ver = S.paddleVersion(vers, run.pieces.map(p => p.startMin), run.pieces.map(p => p.endMin));
+  // The version for this date (a run can be printed twice, see versionFor).
+  const ver = await S.versionFor(vers, run.pieces[0].septa), on = (vers.find(v => v.on) || {}).on;
+  // Printed on the sheet's title line, so one day's paddle isn't taken for the others'.
+  run.verDays = !on ? '' : on === 'surface' ? (ver.on ? 'Surface operations only' : 'Regular version') : ver.on ? S.versionDay(ver) + ' only' : 'Not ' + S.versionDay({ on });
   const firstOn = b => Math.min(...run.pieces.filter(p => String(p.block) === String(b) && p.startMin != null).map(p => p.startMin));
   const all = [];
   ver.secs.forEach((sec, si) => {
@@ -539,7 +541,8 @@ async function septaTrips(slug, dayType, run) {
 // SEPTA's own paddle, first page of this run: cut from our copy of SEPTA's
 // file (data/paddle-pdfs/, the same copies paddle.html uses) and drawn as a
 // picture, so it prints with this page. No copy: a link to SEPTA's PDF.
-async function showSepta(slug, dayType, runNo) {
+async function showSepta(slug, dayType, run) {
+  const runNo = run.runNo;
   const box = $('septa');
   const link = await S.paddleLinkFor(slug, dayType, runNo).catch(() => '');
   const m = /^https:\/\/www4\.septa\.org\/picking\/pdf\/([\w\/-]+?)(?:\.pdf)?#page=(\d+)/.exec(link || '');
@@ -558,7 +561,10 @@ async function showSepta(slug, dayType, runNo) {
     const pdfjs = await import('./assets/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('assets/pdfjs/pdf.worker.min.mjs', location.href).href;
     const doc = await pdfjs.getDocument({ url: 'data/paddle-pdfs/' + m[1] + '.pdf', disableAutoFetch: true }).promise;
-    const page = await doc.getPage(+m[2]);
+    // The page of this date's version, when the run is printed twice.
+    const vers = await fetch('data/paddle-pdfs/' + m[1] + '-trips.json').then(r => r.json()).then(j => j[m[2]]).catch(() => null);
+    const ver = vers && vers.length > 1 && run.pieces.length ? await S.versionFor(vers, run.pieces[0].septa).catch(() => null) : null;
+    const page = await doc.getPage(+m[2] + ((ver && ver.p) || 0));
     const vp = page.getViewport({ scale: 2.5 });
     const cv = document.createElement('canvas');
     cv.width = vp.width; cv.height = vp.height;
@@ -822,7 +828,7 @@ function renderCompact() {
   // Title, then the day / times line under it, a rule across the page, and
   // under the rule the frame round the pieces (deen).
   sheet.innerHTML = `<div class="cp-wrap">${qrBox()}<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
-    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
+    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}${run.verDays ? ' · ' + esc(run.verDays) : ''}</span>
       ${opts.facts ? `${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}` : ''}</div>
     <div class="cp">${blocks.join('')}</div>
     <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;
@@ -933,7 +939,7 @@ function renderTight() {
   });
   const f = (k, v) => v ? `<span><b>${k}</b> ${esc(v)}</span>` : '';
   sheet.innerHTML = `<div class="cp-wrap">${qrBox()}<div class="cp-title">Run ${esc(run.runNo)} · ${esc(district.label || depotKey)}</div>
-    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}</span>
+    <div class="cp-top"><span class="cp-day">${esc(S.dayLabel(dayType))}${run.verDays ? ' · ' + esc(run.verDays) : ''}</span>
       ${f('Report', cleanTime(run.startText))}${run.pieces.filter(x => x.reportMin != null).map((x, i) => f('Start ' + (i + 2), clk(x.reportMin))).join('')}${f('Finish', run.finishText)}${f('Work', run.workTime)}${f('Pay', run.payText)}${f('Swing', swingText(run.swingDur))}</div>
     <div class="cp">${blocks.join('')}</div>
     <div class="foot">This is an alternate paddle, automatically generated, and might not match the official SEPTA paddle. Please verify. Your SEPTA paddle and dispatcher come first.</div></div>`;

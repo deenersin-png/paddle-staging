@@ -15,6 +15,15 @@ const A = { pieces: [[0, 0, 300, 0, 500]] }, B = { pieces: [[0, 0, 300, 0, 560]]
 assert.equal(S.paddleVersion([A, B], [300], [560]), B);
 assert.equal(S.paddleVersion([A, B], [300 + 720], [500 + 720]), A);
 
+// "FRIDAY ONLY": that version on Fridays, the unmarked one on the other days.
+const F = { on: 'Fri', pieces: A.pieces, secs: [] }, W = { pieces: A.pieces, secs: [] }, src = iso => ({ starts: [300], ends: [500], blocks: ['1'], labels: ['14'], dayType: 'weekday', iso });
+assert.equal(await S.versionFor([W, F], src('2027-01-08')), F);
+assert.equal(await S.versionFor([W, F], src('2027-01-06')), W);
+assert.equal(S.versionText(null), '');
+const seven = await S.runVersion('comly-fall-2026', 'weekday', '7');
+assert.equal(S.versionDay(seven), 'Friday');
+assert.match(S.versionText(seven), /separate Friday paddle.*2 trips are different.*Sesame Place/);
+
 // School trips get no "!", other missing trips do.
 for (const l of ['HRS', 'WCS', 'WPS', 'AFG', 'AFL', '88S', 'WR3-4']) assert.ok(S.isSchoolLabel(l), l);
 for (const l of ['14', '20-50', '88', 'K', 'M1', 'L1 OWL', 'BLVDDIR', 'D1-D2B', '47']) assert.ok(!S.isSchoolLabel(l), l);

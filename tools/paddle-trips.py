@@ -17,8 +17,11 @@ places it on the day from the piece's own times). mark is "L" (meal or
 layover), "R" (relief point) or "". o marks a row SEPTA prints for the block
 past a street relief: the other operator's trip.
 
-A run printed more than once (versions for different weekdays) has one
-version per page that carries its own piece table.
+A run printed more than once has one version per page that carries its own
+piece table. SEPTA marks the second one, and the version then has
+  "on": "Fri"      "FRIDAY ONLY": that weekday; the unmarked one is the others'
+        "surface"  "SURFACE OPERATIONS ONLY": trolleys not going to 13th St
+  "p": 3           its page, counted from the run's first
 
 Run by .github/workflows/paddle-pdfs.yml after the copies:
   python -I tools/paddle-trips.py .
@@ -31,6 +34,7 @@ PIECE = re.compile(r'([0-9A-Z][\w-]*)\s+([A-Z]{1,3})\s*/\s*([A-Z]{1,3})\s+(\d{1,
 ROW = re.compile(r'^(\d{3,5})\s')
 TOK = re.compile(r'\(\s*(\d{1,4})\)|(#?)(\d{1,4})([A-Z]?)')
 RELIEF = re.compile(r'(?:(ARRIVE|LEAVE):\s*\d+\s+)?RELIEF:\s*(\d{1,4})')
+ONLY = re.compile(r'^\s*(?:PULLOUT|PULLIN|RELIEF|LEAVE|ARRIVE)\b.*\b(?:(MON|TUE|WED|THU|FRI)[A-Z]*|(SURFACE) OPERATIONS) ONLY\b', re.M)
 RULE = re.compile(r'^\s*(-{10}|={10})')
 
 
@@ -204,6 +208,15 @@ def one(pdf, index):
             if PIECE.search(p) or not vers: vers.append([p])
             else: vers[-1].append(p)
         res[first] = [parse_version(v) for v in vers]
+        if len(vers) > 1:
+            at = 0
+            for v, d in zip(vers, res[first]):
+                m = ONLY.search('\n'.join(v))
+                if m: d['on'] = m.group(1).title() if m.group(1) else 'surface'
+                if at: d['p'] = at
+                at += len(v)
+            if sum('on' not in d for d in res[first]) != 1:
+                print(f'::warning::{pdf.name} run {runno}: {len(vers)} versions, days not marked as expected')
     return res
 
 
