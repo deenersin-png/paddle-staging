@@ -120,19 +120,6 @@ export async function notOnAlternate(r, iso, depotKey) {
   return m.size > 0 && !m.has(String(r.runNo));       // an empty paddle is a failed download
 }
 
-/** True when the alternate run a driver works on `iso` is not the same work as
- *  their regular run: other times, pay, routes or blocks. */
-export async function alternateDiffers(r, run, iso, depotKey) {
-  if (!run || run.synthetic || run.dayType !== 'alternate') return false;
-  const { slug } = await slugForDate(r.depotKey || depotKey || (cfg.profile && cfg.profile.depotKey), iso);
-  const reg = await S.loadPaddle(slug, 'weekday', iso);
-  if (!reg.size) return false;                          // a failed download says nothing
-  const work = x => JSON.stringify([x.payHours, x.finishMin, x.paddleStartMin != null ? x.paddleStartMin : x.reportMin,
-    x.pieces.map(p => [p.routeLabel, p.block, p.startMin, p.endMin])]);
-  const own = S.normalizeRun(reg.get(String(r.patternRunNo || r.runNo)), 'weekday');
-  return !own || work(own) !== work(run);
-}
-
 /** "RUN 512 · 2.35 h · 6:10 AM – 8:45 AM · 23" for the additional short run. */
 export function shortRunText(sr, run) {
   if (!sr) return '';
