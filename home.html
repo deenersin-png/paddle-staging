@@ -1150,6 +1150,17 @@ function renderToday() {
     dn.id = 'differ-note'; dn.hidden = true;
     body.appendChild(dn);
     paintDiffer();   // only on a run in the list
+    // An alternate day whose run is not the driver's regular work: say which
+    // paddle My Run counts on, only to the drivers it changes something for (deen).
+    if (run.dayType === 'alternate') {
+      const an = el('div', 'differ-note', (c.date === S.todayIso() ? 'Today' : S.fmtDate(c.date)) + ' is an alternate day, and your run is different from your regular weekday run. '
+        + 'My Run now uses your alternate run for the countdown, alerts, hours and pay. Please check your run and times against SEPTA’s paddle.');
+      const key = c.date + '|' + r.runNo + '|' + (r.patternRunNo || '');
+      ctx.altDiff = ctx.altDiff || new Map();
+      an.id = 'alt-note'; an.hidden = !ctx.altDiff.get(key);
+      body.appendChild(an);
+      if (!ctx.altDiff.has(key)) E.alternateDiffers(r, run, c.date, ctx.profile.depotKey).then(x => { ctx.altDiff.set(key, x); an.hidden = !x; }).catch(() => {});
+    }
   }
   // The day's additional short run, named under the regular run's card. The
   // countdown and alerts above follow the regular run only.
