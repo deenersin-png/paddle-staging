@@ -2177,14 +2177,15 @@ function render() {
   PaTags.resolveBlockTags(grid);
 }
 
-// SEPTA's run list has other times than the official paddle: a "!" with what
-// it says (data/official-differs.json, tools/official-paddles.py).
+// SEPTA's run list or live schedule differs from the official paddle: a "!"
+// with what it says (data/official-differs.json, data/live-differs.json).
 let DIFFERS = null;
-Promise.all([import('./assets/pa-schedule.js'), fetch('data/official-differs.json').then(r => r.json())])
-  .then(([S, j]) => { DIFFERS = { text: S.runListText, runs: j.runs || {} }; if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
+const differsFile = f => fetch('data/' + f).then(r => r.json()).then(j => j.runs || {}).catch(() => ({}));
+Promise.all([import('./assets/pa-schedule.js'), differsFile('official-differs.json'), differsFile('live-differs.json')])
+  .then(([S, list, live]) => { DIFFERS = k => [S.runListText(list[k]), S.liveListText(live[k])].filter(Boolean); if (STATE.runs && STATE.runs.length) render(); }).catch(() => {});
 function differsHtml(run) {
-  const d = DIFFERS && DIFFERS.runs[[STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')];
-  return d ? `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${DIFFERS.text(d)}</div>` : '';
+  const l = DIFFERS ? DIFFERS([STATE.currentDistrict, String(run.day || '').toLowerCase(), run.runno].join('|')) : [];
+  return l.map(t => `<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> ${PaTags.esc(t)}</div>`).join('');
 }
 
 // ---- scheduled miles (data/<depot>/miles.json, tools/run-miles.py) ---------

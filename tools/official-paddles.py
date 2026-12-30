@@ -23,6 +23,7 @@ Needs pdftotext (poppler-utils) and pdfplumber.
 import csv, datetime, importlib.util, io, json, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else '.').resolve()
 RUNCUTS = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
@@ -277,6 +278,12 @@ def main():
         tops = dict(ex.map(heads, paths))
         lists = dict(ex.map(runcut, paths))
 
+    # data/official-hold.json {"<folder>|<day>|<run>": "<date>"}: a run whose new
+    # paddle starts later keeps its times until that date.
+    hold = ROOT / 'data' / 'official-hold.json'
+    hold = json.loads(hold.read_text()) if hold.exists() else {}
+    today = datetime.datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+
     runs, fixed, checked = {}, 0, 0
     for slug, day, f, links in files:
         raw = f.read_bytes().decode('utf-8')
@@ -301,6 +308,9 @@ def main():
                 continue
             moves, payoff, v = b
             if not moves and not payoff:
+                continue
+            if today < hold.get('%s|%s|%s' % (slug, day, no), ''):
+                print('%s %s run %s: new paddle from %s, waiting' % (slug, day, no, hold['%s|%s|%s' % (slug, day, no)]))
                 continue
             if count[r['runno']] > 1:
                 warn('%s %s run %s (several versions): differs from SEPTA\'s paddle, check by hand' % (slug, day, no))

@@ -490,8 +490,8 @@ async function main() {
   // Runs with many route changes (3 or more CG) get the tight layout, one grid
   // per bus (deen, Dec 26); ?layout= still picks one.
   if (!q.get('layout') && run.pieces.filter(x => String(x.startType).toUpperCase() === 'CG').length >= 3) opts.layout = 'tight';
-  // SEPTA's run list says something else than the paddle: "!" (screen only).
-  S.runListDiffers(slug, dayType, run.runNo).then(d => { if (d) { $('differ').textContent = '❗ ' + S.runListText(d); $('differ').hidden = false; } }).catch(() => {});
+  // SEPTA's run list or live schedule says something else than the paddle: "!" (screen only).
+  S.runDiffers(slug, dayType, run.runNo).then(l => { $('differ').replaceChildren(...l.map(t => { const d = document.createElement('div'); d.textContent = '❗ ' + t; return d; })); $('differ').hidden = !l.length; }).catch(() => {});
   showSepta(slug, dayType, run.runNo);
   render();
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);

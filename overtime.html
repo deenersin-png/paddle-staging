@@ -136,10 +136,10 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // The pick is the one in force on the holiday. Scheduled times only.
 // ==========================================================================
 import {
-  loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock, depotKeyOf, dayOnDate, alternateSlug, runListDiffers, runListText
+  loadSeasons, seasonFor, loadManifest, loadPaddle, normalizeRun, loadPaddleLinks, dayLabel, fmtClock, depotKeyOf, dayOnDate, alternateSlug, runDiffers
 } from './assets/pa-schedule.js';
 import { loadMiles } from './assets/pa-miles.js';
-import { paddleCardHtml, compareRuns, SORTS, defaultTie } from './assets/pa-paddle-card.js?v=5';   // ?v: a phone may still hold the file from before a deploy; raise it when its exports change
+import { paddleCardHtml, compareRuns, SORTS, defaultTie } from './assets/pa-paddle-card.js?v=6';   // ?v: a phone may still hold the file from before a deploy; raise it when its exports change
 
 const H = window.PaHoliday, OT = window.PaOvertime;
 const PREVIEW = OT.preview();
@@ -208,8 +208,8 @@ async function build() {
     else if (sheetDay) info = { ...info, changed: sheetDay !== info.plain };
     const csvPos = new Map([...rows.keys()].map((k, i) => [k, i]));   // ties keep the paddle file's order, like Paddles
     const own = mine.filter(e => e.iso === iso && e.day === sheetDay);
-    // SEPTA's run list has other times than the paddle: the "!" line on the card.
-    const differs = new Map(await Promise.all(own.map(async e => [e, dist ? runListText(await runListDiffers(dist.name, dayType, e.runNo).catch(() => null)) : ''])));
+    // SEPTA's run list or live schedule differs from the paddle: the "!" lines on the card.
+    const differs = new Map(await Promise.all(own.map(async e => [e, dist ? await runDiffers(dist.name, dayType, e.runNo).catch(() => []) : []])));
     own.forEach(e => {
       const row = rows.get(e.runNo) || null;
       const run = row ? normalizeRun(row, dayType) : null;

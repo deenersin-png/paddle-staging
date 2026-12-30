@@ -926,7 +926,7 @@ export function diffText(d) {
   if (d.kind === 'extra') return 'Only in SEPTA’s live schedule, not on the official paddle.';
   return 'SEPTA’s live schedule: ' + fmtClock(d.s) + ' from ' + shortPlace(d.first) + ', arrives ' + fmtClock(d.e) + ' at ' + shortPlace(d.last) + '.';
 }
-const shortPlace = n => String(n || '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
+export const shortPlace = n => String(n || '').replace(/-\d+-BLVDDIR-\w+$|\s*-\s*Main Dropoff$|\s*-\s*Rts? [\d &]+$/i, '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
 
 /** What SEPTA's run list (runcut) says else than the paddle for a run:
  *  [[what, on the paddle, on the run list], ...] (tools/official-paddles.py). */
@@ -936,6 +936,26 @@ export async function runListDiffers(slug, dayType, runNo) {
   return (j && j.runs && j.runs[[slug, dayType, runNo].join('|')]) || null;
 }
 export const runListText = d => (d && d.length ? 'SEPTA’s run list has other times: ' + d.map(x => x[0] + ' ' + x[2] + ' (paddle ' + x[1] + ')').join(', ') + '. The app shows the official paddle. Check with your dispatcher.' : '');
+
+/** How a run's trips differ in SEPTA's live schedule on the coming days
+ *  (data/live-differs.json, tools/official-trips.mjs), as text, or ''. */
+export function liveListText(d) {
+  if (!d) return '';
+  const o = d.other || [], m = d.missing || [], x = d.extra || [], on = !d.some ? '' : Array.isArray(d.some) ? ' on ' + d.some.map(x => x + 's').join(', ').replace(/, ([^,]*)$/, ' and $1') : ' on some dates', out = [];
+  const list = l => l.slice(0, 3).join(', ') + (l.length > 3 ? ' and ' + (l.length - 3) + ' more' : '');
+  if (o.length) out.push((o.length === 1 ? '1 trip is' : o.length + ' trips are') + ' different in SEPTA’s live schedule' + on + '. Paddle: ' + o[0][0] + '. Live schedule: ' + o[0][1] + '.');
+  if (m.length && m.length >= d.trips) out.push('SEPTA’s live schedule doesn’t have this run’s trips' + on + ', so there is no live bus or leader.');
+  else if (m.length) out.push('Not in SEPTA’s live schedule' + on + ': ' + (m.length === 1 ? 'the trip at ' : 'the trips at ') + list(m) + '. No live bus or leader for ' + (m.length === 1 ? 'it.' : 'them.'));
+  if (x.length) out.push('Only in SEPTA’s live schedule' + on + ', not on the paddle: ' + list(x) + '.');
+  return out.join(' ') + ' The app shows the official paddle.';
+}
+/** Every "!" of a run card: [run list text, live schedule text], without the empty ones. */
+export async function runDiffers(slug, dayType, runNo) {
+  if (dayType === 'alternate' && !/-alt-/.test(slug)) slug = await alternateSlug(slug);
+  const live = await fetchJson(PADDLE_BASE + 'live-differs.json').catch(() => null);
+  return [runListText(await runListDiffers(slug, dayType, runNo).catch(() => null)),
+    liveListText(live && live.runs && live.runs[[slug, dayType, runNo].join('|')])].filter(Boolean);
+}
 
 /**
  * What leaderBlock() needs for one piece: every trip on its GTFS routes and
