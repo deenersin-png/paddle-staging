@@ -45,7 +45,8 @@ export function modelFromRun(run, fallback = {}) {
   };
 }
 
-/** The card element. opts.paddleUrl: the run's official paddle page. */
+/** The card element. opts.paddleUrl: the run's official paddle (PADDLE);
+ *  opts.printUrl: its printed paddle (the run number). */
 // The design system's tags (assets/pa-tags.js, a classic script the page
 // loads); the old look if a page doesn't have it.
 const T = () => window.PaTags || null;
@@ -84,7 +85,7 @@ export function card(m, opts = {}) {
   n.innerHTML = `
     <div class="prc-head">
       <div class="prc-head-top">
-        ${runHtml(m.runNo, day, url)}
+        ${runHtml(m.runNo, day, opts.printUrl || '')}
         <div class="prc-actions">${url ? `<a class="prc-paddle" href="${esc(url)}" target="_blank" rel="noopener">PADDLE</a>` : ''}</div>
       </div>
       <div class="prc-head-bottom">
@@ -102,28 +103,13 @@ export function card(m, opts = {}) {
   return n;
 }
 
-/** Turn the run number and PADDLE button into links once the URL is known. */
+/** The PADDLE button, once the run's official paddle is known. */
 export function setPaddleUrl(n, url) {
-  if (!n || !url) return;
-  // The run tag becomes the link to the paddle.
-  const tag = n.querySelector('.prc-head-top .pa-run.nolink');
-  if (tag) {
-    const a = document.createElement('a');
-    a.className = tag.className.replace(/\s*nolink/, ''); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.innerHTML = tag.innerHTML;
-    tag.replaceWith(a);
-  }
-  const num = n.querySelector('.prc-num');
-  if (num && num.tagName !== 'A') {
-    const a = document.createElement('a');
-    a.className = 'prc-num'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = num.textContent;
-    num.replaceWith(a);
-  }
-  const acts = n.querySelector('.prc-actions');
-  if (acts && !acts.querySelector('.prc-paddle')) {
-    const b = document.createElement('a');
-    b.className = 'prc-paddle'; b.href = url; b.target = '_blank'; b.rel = 'noopener'; b.textContent = 'PADDLE';
-    acts.appendChild(b);
-  }
+  const acts = n && url && n.querySelector('.prc-actions');
+  if (!acts || acts.querySelector('.prc-paddle')) return;
+  const b = document.createElement('a');
+  b.className = 'prc-paddle'; b.href = url; b.target = '_blank'; b.rel = 'noopener'; b.textContent = 'PADDLE';
+  acts.appendChild(b);
 }
 
 /** `top` on `cardEl`, drawn as one piece in the card's day color. */

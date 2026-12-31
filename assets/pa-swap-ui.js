@@ -7,7 +7,7 @@
 // Firebase.
 // ==========================================================================
 
-import { slugFor, getRun, paddleLinkFor } from './pa-schedule.js';
+import { slugFor, getRun, paddleLinkFor, printPaddleUrl } from './pa-schedule.js';
 import * as W from './pa-swap.js';
 import { shareUrl, runShareUrl, shareWords, facebookUrl } from './pa-swap-share.js';
 
@@ -118,11 +118,15 @@ export function runBox(label, card, offer) {
   n.appendChild(el('span', null, 'Run ' + card.runNo + (card.routeLabel ? ' · Route ' + card.routeLabel : '')));
   n.appendChild(el('span', null, W.hoursText(card)));
   if (card.payHours) n.appendChild(el('span', null, 'Pays ' + card.payHours.toFixed(2) + ' h'));
+  // The two buttons every run card has: the run number (the printed paddle)
+  // and PADDLE (SEPTA's).
   if (offer) paddleRun(offer).then(x => {
-    if (!x || !x.url) return;
-    const a = el('a', null, 'See the paddle');
-    a.href = x.url; a.target = '_blank'; a.rel = 'noopener';
-    n.appendChild(a);
+    if (!x) return;
+    const g = offer.give, row = el('div', 'sw-paddle');
+    const add = (cls, text, href) => { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; row.appendChild(a); };
+    add('', 'Run ' + g.runNo, printPaddleUrl(offer.depotKey, g.runNo, g.dayType, g.date));
+    if (x.url) add('', 'PADDLE', x.url);
+    n.appendChild(row);
   });
   return n;
 }

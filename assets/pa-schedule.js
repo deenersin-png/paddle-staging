@@ -190,6 +190,11 @@ export async function loadManifest(season) {
 const SEASON_SUFFIX = /-(summer|fall|spring|winter)-?\d{4}$/i;
 export const depotKeyOf = slug => String(slug || '').replace(SEASON_SUFFIX, '');
 
+/** What every run number opens (deen): the printed paddle of that run, SEPTA's
+ *  first page and our page. `date` may be left out: the next such day. */
+export const printPaddleUrl = (slug, runNo, dayType, date) => 'print-paddle.html?' +
+  new URLSearchParams({ depot: depotKeyOf(slug).replace(/-alt$/, ''), run: runNo, ...(date ? { date } : {}), day: String(dayType).toLowerCase() });
+
 /** This depot's district entry in a season's manifest. Tolerates the
  *  spring-era bare slugs ("callowhill") vs later "callowhillb". */
 export function districtFor(districts, depotKey) {
@@ -608,7 +613,7 @@ export async function loadBlockPaddles(districts, dayType, iso) {
     for (const row of parseCSV(pdfsText)) {
       if (!row.runno || (row.day || '') !== label) continue;
       const link = (row.moblink || row.pclink || '').trim();
-      if (link) runLink.set(String(row.runno), link);
+      if (link) runLink.set(String(row.runno), printPaddleUrl(slug, row.runno, day, iso));
     }
     for (const row of sched.values()) {
       const runno = String(row.runno || '').trim();

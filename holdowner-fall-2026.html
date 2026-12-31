@@ -251,7 +251,7 @@ function setDistricts(tabs){
   tabs.forEach(t=>{
     if(!t || !t.key || !t.folder || DISTRICTS[t.key]) return;
     const callowhill = t.key==="callowhill";
-    DISTRICTS[t.key] = {name:t.name||t.key, base: callowhill ? BASE : "data/"+t.folder+"/",
+    DISTRICTS[t.key] = {name:t.name||t.key, folder:t.folder, base: callowhill ? BASE : "data/"+t.folder+"/",
                         vacSick:VS_SHEETS[t.key]||null, added:t.added||""};
     TAB_ORDER.push(t.key);
   });
@@ -336,10 +336,12 @@ let vacSickPick   = "";        // L2 -- which pick page these runs belong to
 let vacSickUntil  = "";        // B2 (PickDateBy) -- last day they show, "YYYY-MM-DD"
 let viewMode      = lsGet("vacSickViewMode") || "reliefs"; // "reliefs" | "add" | "vsonly"
 
-// pdfLinks[dayType][runno] = moblink URL
-// e.g. pdfLinks["Weekday"]["51"] = "https://...#page=1"
+// Every run number opens the run's printed paddle: SEPTA's first page and ours.
+const printPaddle = (runno,day) => "print-paddle.html?"+new URLSearchParams({
+  depot:DISTRICTS[district].folder.replace(/-(fall|spring|summer|winter)-?\d{4}$/,""), run:runno, day:day.toLowerCase()});
+// pdfLinks[dayType][runno] = that page, for runs that have a SEPTA paddle
 let pdfLinks = {Weekday:{}, Saturday:{}, Sunday:{}};
-// Alternate paddle pages (VS_SHEETS alt): altLinks[runno] = moblink
+// Alternate paddle pages (VS_SHEETS alt): altLinks[runno] = that page
 let altLinks = {};
 function parseAltPdfs(text){
   const lines=text.split(/\r?\n|\r/).filter(l=>l.trim());
@@ -348,7 +350,7 @@ function parseAltPdfs(text){
   const ri=hdr.indexOf("runno"), li=hdr.indexOf("moblink");
   for(let i=1;i<lines.length;i++){
     const v=parseCSVRow(lines[i]).map(cleanStr);
-    if(v[ri]&&v[li]) altLinks[v[ri]]=v[li];
+    if(v[ri]&&v[li]) altLinks[v[ri]]=printPaddle(v[ri],"alternate");
   }
 }
 
@@ -417,7 +419,7 @@ function parsePdfsCSV(text){
     // Normalise day value to match our keys
     const key = day.charAt(0).toUpperCase() + day.slice(1).toLowerCase();
     // key will be "Weekday", "Saturday", or "Sunday"
-    if(pdfLinks[key]) pdfLinks[key][runno] = moblink;
+    if(pdfLinks[key]) pdfLinks[key][runno] = printPaddle(runno,key);
   }
 }
 

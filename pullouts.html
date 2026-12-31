@@ -153,7 +153,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // ==========================================================================
 import {
   loadSeasons, seasonFor, loadManifest, loadCalendarOverrides, dayTypeFor, dayLabel,
-  loadPaddle, normalizeRun, loadPaddleLinks, pieceTrips, todayIso, addDays, fmtClock, minToMs,
+  printPaddleUrl, loadPaddle, normalizeRun, loadPaddleLinks, pieceTrips, todayIso, addDays, fmtClock, minToMs,
   isAlternateWeekday, alternateSlug
 } from './assets/pa-schedule.js';
 import { modelFromRun, card, stack } from './assets/pa-run-card.js';
@@ -287,6 +287,7 @@ async function build() {
   const label = $('depotSelect').value;
   const dist = districts.find(d => (d.label || d.name) === label);
   if (!dist) { $('poList').innerHTML = '<div class="po-msg">No depot</div>'; return; }
+  $('depotSelect').dataset.slug = dist.name;
   $('poList').innerHTML = '<div class="po-msg">Loading ' + esc(label) + '…</div>';
   renderDays();
   const today = todayIso(), now = nowMin();
@@ -520,7 +521,7 @@ function evCard(e, cls, due) {
     // Block tag: the route the block runs at that moment ("21/9140").
     '<span class="po-where">' + PaTags.blockTag(e.rt, e.block) + '</span>' +
     (due ? '<span class="po-due" data-min="' + e.min + '">' + esc(due) + '</span>' : '');
-  const c = card(modelFromRun(r), { paddleUrl: e.url });
+  const c = card(modelFromRun(r), { paddleUrl: e.url, printUrl: printPaddleUrl($('depotSelect').dataset.slug, r.runNo, r.dayType) });
   const seg = c.querySelectorAll('.prc-seg')[e.piece];
   if (seg) seg.classList.add('po-hit');
   // All the run's routes stay listed; this piece's is marked (yellow: by the schedule).

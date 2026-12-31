@@ -180,6 +180,7 @@ h2.k{margin-bottom:10px}
 .day-pop-sub{font-family:var(--mono);font-size:12px;color:#56627a;margin-bottom:12px}
 .day-pop .pa-submit,.day-pop .pa-ghost{display:block;width:100%;margin:8px 0 0}
 .hd-run{font-family:var(--mono);font-size:13px;font-weight:600;color:#d3e2fa;margin-left:6px}
+.hd-run a, #hd-run a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .prc-cur{flex:1;min-width:0;font-family:var(--mono);font-size:12px;color:var(--mid);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prc-cur b{color:var(--bright);font-weight:700;font-size:13px}
 #cur-lead{display:flex;align-items:center;gap:6px}
@@ -1133,7 +1134,12 @@ function renderToday() {
     return;
   }
   const cardEl = RC.card(RC.modelFromRun(run, { runNo: r.runNo, dayType }));
-  $('hd-run').textContent = r.runNo ? '· Run #: ' + r.runNo + ' · ' + RC.dayClass(dayType) : '';
+  if (r.runNo) {
+    const n = run && !run.synthetic ? document.createElement('a') : document.createElement('span');
+    n.textContent = 'Run #: ' + r.runNo + ' · ' + RC.dayClass(dayType);
+    if (n.href != null) { n.href = S.printPaddleUrl(r.depotKey || ctx.profile.depotKey, r.runNo, run.dayType, c.date); n.target = '_blank'; n.rel = 'noopener'; }
+    $('hd-run').replaceChildren('· ', n);
+  } else $('hd-run').textContent = '';
   const hTop = cardEl.querySelector('.prc-head-top');
   if (hTop) {
     hTop.querySelectorAll('.prc-num, .prc-day, .pa-run').forEach(n => n.remove());
@@ -1145,7 +1151,7 @@ function renderToday() {
     // later day) the block's bus right now belongs to someone else: "—".
     if (p && c.mode === 'live') { curBusKept(c, p); curBus(p); }
   }
-  if (r.runNo && run && !run.synthetic) attachPrintLink(cardEl, r, c.date, run.dayType);
+  if (r.runNo && run && !run.synthetic) attachPaddleLink(cardEl, r, run, c.date);
   body.appendChild(RC.stack(top, cardEl, dayType));
   if (run && !run.synthetic) {
     const dn = el('div', 'differ-note');
@@ -1303,11 +1309,7 @@ async function refreshMyTrips() {
   const c = ctx.current;
   if (!c || !c.run || c.run.synthetic || !$('my-trips')) return;
   const token = ctx.myTripsToken = (ctx.myTripsToken || 0) + 1;
-  let link = '';
-  try {
-    const { slug } = await slugForDate(c.r.depotKey || ctx.profile.depotKey, c.date);
-    link = (slug && await S.paddleLinkFor(slug, c.run.dayType, c.r.runNo)) || '';
-  } catch (_) {}
+  const link = S.printPaddleUrl(c.r.depotKey || ctx.profile.depotKey, c.r.runNo, c.run.dayType, c.date);
   // Pull-ins: trips after them never run and get no trip number (Trip Sheets' rule).
   let pullIns = null, pullOuts = null;
   try { const table = await allBlockPaddles(c); pullIns = S.pullInMap(table); pullOuts = S.pullOutMap(table); } catch (_) {}
@@ -1434,27 +1436,14 @@ document.addEventListener('keydown', e => {
   if (t) { e.preventDefault(); toggleLeaders(t); }
 });
 
-// The run number and PADDLE button link to the official SEPTA paddle once
-// pdfs.csv answers; a run with no paddle page keeps plain text.
+// The two buttons every run card has: the run number opens the printed paddle
+// (it stands in the page's heading here), PADDLE the official one once
+// pdfs.csv answers.
 function attachPaddleLink(cardEl, r, run, iso) {
   slugForDate(r.depotKey || ctx.profile.depotKey, iso)
     .then(({ slug }) => S.paddleLinkFor(slug, run.dayType, r.runNo))
     .then(url => { if (url) RC.setPaddleUrl(cardEl, url); })
     .catch(() => {});
-}
-
-// PADDLE: our paddle page (print-paddle.html) with SEPTA's first page, to
-// read or print; the run tag opens it too. SEPTA's PDF link is gone from My
-// Run (deen, Dec 25).
-function attachPrintLink(cardEl, r, iso, day) {
-  const acts = cardEl.querySelector('.prc-actions');
-  const depot = r.depotKey || (ctx.profile && ctx.profile.depotKey);
-  if (!acts || !depot || acts.querySelector('.prc-print')) return;
-  const a = document.createElement('a');
-  a.className = 'prc-paddle prc-print'; a.textContent = 'PADDLE';
-  a.href = 'print-paddle.html?' + new URLSearchParams({ depot, run: r.runNo, date: iso, ...(day ? { day } : {}) });
-  acts.prepend(a);
-  RC.setPaddleUrl(cardEl, a.href);
 }
 
 // ---- PHONE ALERTS (edited in the Account window) ---------------------------
