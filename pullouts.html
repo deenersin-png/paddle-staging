@@ -63,10 +63,12 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev.next .po-time .po-due{background:#ffd400;color:#2b2200}
 /* The last 15 minutes: gray but readable, for a bus that is late (deen). */
 .po-ev.past{opacity:.75;filter:grayscale(1)}
-/* A past card is short - time, run, PADDLE, To / From - so the current one stays
-   on the screen; a tap on it (not on a button) opens the rest. */
-.po-ev.past .po-time{cursor:pointer}
-.po-ev.past:not(.open) .prc-head-bottom,.po-ev.past:not(.open) .prc > :not(.prc-head):not(.po-place){display:none}
+/* Every card is short (deen) - time, run, PADDLE, To / From; a tap on it (not on
+   a button) opens the rest. */
+.po-ev .po-time,.po-ev .po-place{cursor:pointer}
+.po-ev:not(.open) .prc-head-bottom,.po-ev:not(.open) .prc > :not(.prc-head):not(.po-place){display:none}
+.po-ev .po-place::after{content:'▾';flex:none;color:#56627a;font-size:14px}
+.po-ev.open .po-place::after{content:'▴'}
 #poRecent{display:contents}
 #poRecent:not(:has(.po-ev)){display:none}
 /* All of today's done: banner on top, then the next one with a countdown. */
@@ -91,7 +93,10 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev.in .po-place{background:#f3eefc}
 .po-place-k{flex:none;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#56627a}
 .po-place-n{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
-.po-place-t{flex:none;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;white-space:nowrap}
+.po-place-t{flex:none;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;white-space:nowrap;text-align:right}
+/* Pull ins: how late / early the bus is running, under its expected time. */
+.po-late{display:block;font-size:12px;color:#c8102e}
+.po-late.early{color:#8a5a00}
 
 /* Pull Outs (left) | Pull Ins (right), always at the bottom. */
 .po-bar{position:fixed;left:0;right:0;bottom:0;z-index:300;display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
@@ -148,7 +153,8 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 // Today = the calendar day (same rule as Live / Trip Sheets): today's pick -
 // night liners (a run starting 11 PM-4 AM) included - plus, midnight to 4 AM,
 // last night's runs that pull in after midnight; and from 11 PM tomorrow's
-// night liners that pull out after midnight. Scheduled times only.
+// night liners that pull out after midnight. Pull outs by the schedule;
+// pull ins by when the bus gets to its last terminal, live lateness included.
 // The depot is the app-wide one (bt_depot, shared with Paddles / Live).
 // ==========================================================================
 import {
@@ -181,8 +187,21 @@ let doneShown = false;              // the "all of today's ... are complete" ban
 // a pull in's the last terminal it arrives at (addPlaces).
 let placeSel = '';
 const RECENT = 15;                  // minutes a past one stays with the current ones
-const isRecent = (e, now) => e.min < now - 2 && e.min >= now - RECENT;
-const inView = () => events[view].filter(e => !placeSel || (e.place && e.place.group === placeSel));
+// Pull ins of today: e.late = minutes the live bus is behind (- early), see applyLive.
+const dueAt = e => e.min + (e.late || 0);
+const isPast = (e, now) => dueAt(e) < now - 2;
+const isRecent = (e, now) => isPast(e, now) && dueAt(e) >= now - RECENT;
+// When a pull in's bus gets to its last terminal (the From time), live.
+const arrives = e => (e.place ? e.place.at + e.min - e.at : e.min) + (e.late || 0);
+const byArrival = (a, b) => arrives(a) - arrives(b) || dueAt(a) - dueAt(b) || Number(a.x.run.runNo) - Number(b.x.run.runNo);
+// The list: pull outs by time, pull ins by arrival at the From terminal (deen);
+// today the ones already in come first, so past / next stay in one piece.
+function inView() {
+  const list = events[view].filter(e => !placeSel || (e.place && e.place.group === placeSel));
+  if (view !== 'in') return list;
+  const now = nowMin(), past = e => (!otherDay() && isPast(e, now) ? 0 : 1);
+  return list.sort((a, b) => past(a) - past(b) || byArrival(a, b));
+}
 const todayName = () => dayLabel(dayTypeFor(todayIso(), overrides));
 const curDist = () => districts.find(d => (d.label || d.name) === $('depotSelect').value);
 const otherDay = () => !!selDay && selDay !== todayName();
@@ -237,7 +256,10 @@ async function placeOf(run, i, kind) {
     if (!trips.length) continue;
     const t = out ? trips[0] : trips.reduce((a, x) => (x.e > a.e ? x : a));
     const name = placeName(out ? t.first : t.last);
-    return name ? { name, group: placeGroup(name), at: out ? t.s : t.e } : null;
+    if (!name) return null;
+    // s: when that trip leaves; prev: the bus's trip before it (applyLive).
+    const prev = out ? null : trips.filter(x => x.e <= t.s).reduce((a, x) => (!a || x.e > a.e ? x : a), null);
+    return { name, group: placeGroup(name), at: out ? t.s : t.e, s: t.s, prev: prev && { s: prev.s, e: prev.e } };
   }
   return null;
 }
@@ -252,23 +274,75 @@ function fillPlaces() {
   sel.innerHTML = '<option value="">' + word + ': all locations</option>' + places.map(p => '<option value="' + esc(p) + '">' + word + ' ' + esc(p) + '</option>').join('');
   sel.value = placeSel;
 }
+const lateHtml = l => (l ? '<span class="po-late' + (l < 0 ? ' early' : '') + '">' + Math.abs(l) + ' min ' + (l < 0 ? 'early' : 'late') + '</span>' : '');
 // The line's text; e.place: undefined = still loading, null = not in the schedule.
 const placeHtml = e => '<span class="po-place-k">' + (view === 'out' ? 'To' : 'From') + '</span>' +
   '<span class="po-place-n">' + (e.place ? esc(e.place.name) : e.place === undefined ? '…' : 'Not known') + '</span>' +
-  (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at)) + '</span>' : '');
+  (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at + (e.late || 0))) + lateHtml(e.late) + '</span>' : '');
 // A new list: shown at once; the places are filled in when the timetables are
 // here (first, when a location is picked: the list depends on them).
 async function show(ev, my) {
-  if (placeSel) await addPlaces(ev);
+  if (placeSel || view === 'in') await addPlaces(ev);   // pull ins are ordered by them
+  if (view === 'in' && !otherDay()) {                   // and by the live buses, if they answer soon
+    await Promise.race([loadLive(), new Promise(ok => setTimeout(ok, 2500))]);
+    applyLive(ev);
+  }
   if (my !== loadSeq) return;
   events = ev;
   fillPlaces();
   dayKey = keyFor(nowMin());
+  const sorted = view === 'in';
   render(true);
   await addPlaces(ev);
   if (my !== loadSeq) return;
   fillPlaces();
+  if (view === 'in' && !sorted) { render(true); return; }   // switched to Pull Ins meanwhile
   for (const e of inView()) if (e.el) e.el.querySelector('.po-place').innerHTML = placeHtml(e);
+}
+
+// ---- live buses (pull ins of today) ----------------------------------------
+// SEPTA's all-routes feed, by block: minutes late (998 = no data). JSONP: the
+// feed can't be read with fetch from another site.
+const LIVE_URLS = ['https://www3.septa.org/api/TransitViewAll/index.php?callback=', 'https://www3.septa.org/hackathon/TransitViewAll/?callback='];
+let live = new Map(), liveJob = null;
+function jsonp(url) {
+  return new Promise((ok, no) => {
+    const cb = 'po_live_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), el = document.createElement('script');
+    const end = (f, v) => { clearTimeout(t); el.remove(); window[cb] = () => {}; f(v); };
+    const t = setTimeout(() => end(no), 10000);
+    window[cb] = d => end(ok, d);
+    el.onerror = () => end(no);
+    el.src = url + cb;
+    document.head.appendChild(el);
+  });
+}
+function loadLive() {
+  return liveJob || (liveJob = (async () => {
+    live = new Map();                                   // no answer: no old positions
+    for (const u of LIVE_URLS) {
+      const d = await jsonp(u).catch(() => null);
+      if (!d || !Array.isArray(d.routes)) continue;
+      for (const o of d.routes) for (const rows of Object.values(o || {})) for (const b of Array.isArray(rows) ? rows : []) {
+        const late = Math.round(parseFloat(b.late));
+        if (b.BlockID && isFinite(late) && Math.abs(late) <= 180) live.set(String(b.BlockID), late);
+      }
+      break;
+    }
+  })().finally(() => { liveJob = null; }));
+}
+// How late each bus gets to its last terminal. On its last trip: as late as it is
+// now. On the trip before: only what the layover doesn't make up. Once it is
+// there (or off the feed) the last known minutes stay.
+function applyLive(ev) {
+  const now = nowMin();
+  for (const e of ev.in) {
+    const p = e.place, l = live.get(String(e.block));
+    if (!p || l === undefined) continue;
+    const sh = e.min - e.at;
+    if (now > p.at + sh + l + 3) continue;
+    if (now >= p.s + sh) e.late = l;
+    else if (p.prev && now >= p.prev.s + sh) e.late = Math.max(0, p.prev.e + l - p.s);
+  }
 }
 
 // Paddle links by "Weekday-101" / "Alternate-101".
@@ -363,8 +437,8 @@ async function build() {
         if (String(p.endType).toUpperCase() === 'I' && p.endMin != null) {
           const m = p.endMin + set.shift;
           // Last night's runs: only the pull-ins after midnight (and, just after
-          // midnight, the last 15 minutes').
-          if (!set.lastNight || m >= Math.min(0, now - RECENT)) inn.push({ ...base, min: m, at: p.endMin });
+          // midnight, those of the last 2 hours: one may be late).
+          if (!set.lastNight || m >= Math.min(0, now - 120)) inn.push({ ...base, min: m, at: p.endMin });
         }
       });
     }
@@ -420,11 +494,11 @@ async function nextDay(kind) {
       }
       await addRoutes({ out: cand, in: [] });
       let hits = cand;
-      if (place) {
+      if (place || kind === 'in') {
         await Promise.all(hits.map(async c => { c.place = await placeOf(c.x.run, c.piece, kind); }));
-        hits = hits.filter(c => c.place && c.place.group === place);
+        if (place) hits = hits.filter(c => c.place && c.place.group === place);
       }
-      if (hits.length) return { iso, k, dt, list: hits.sort((a, b) => a.ms - b.ms || Number(a.x.run.runNo) - Number(b.x.run.runNo)) };
+      if (hits.length) return { iso, k, dt, list: hits.sort(kind === 'in' ? byArrival : (a, b) => a.ms - b.ms || Number(a.x.run.runNo) - Number(b.x.run.runNo)) };
     }
     return null;
   })();
@@ -539,7 +613,7 @@ function evCard(e, cls, due) {
   return wrap;
 }
 
-const leftText = (list, now) => list.filter(e => e.min >= now - 2).length + ' left today';
+const leftText = (list, now) => list.filter(e => !isPast(e, now)).length + ' left today';
 function render(scroll) {
   nextSeq++; nextShown = null;
   const all = inView(), now = nowMin(), other = otherDay();
@@ -549,7 +623,7 @@ function render(scroll) {
   const label = $('depotSelect').value;
   const word = view === 'out' ? 'Pull Outs' : 'Pull Ins';
   const dayName = other ? selDay : todayAlt ? 'Alternate' : todayName();
-  $('poLabel').innerHTML = esc(word) + ' · <span id="poCount">' + (other ? list.length : leftText(list, now)) + '</span><span class="po-sub">' + esc(label) + (placeSel ? ' · ' + esc(placeSel) : '') + ' · ' + esc(dayName) + ' · earliest to latest</span>';
+  $('poLabel').innerHTML = esc(word) + ' · <span id="poCount">' + (other ? list.length : leftText(list, now)) + '</span><span class="po-sub">' + esc(label) + (placeSel ? ' · ' + esc(placeSel) : '') + ' · ' + esc(dayName) + (view === 'in' ? ' · by arrival time' : ' · earliest to latest') + '</span>';
   const box = $('poList');
   if (!list.length) {
     // Today, nothing at all (the depot doesn't run today): the next one.
@@ -560,7 +634,7 @@ function render(scroll) {
   box.innerHTML = '';
   for (const e of list) e.el = null;
   // Current / next: the first one not more than 2 minutes past (today only).
-  const nextIdx = other ? -1 : list.findIndex(e => e.min >= now - 2);
+  const nextIdx = other ? -1 : list.findIndex(e => !isPast(e, now));
   // Today's all done: the banner + the next one on top, no "ago" labels below.
   const allDone = !other && nextIdx < 0;
   doneShown = allDone;
@@ -569,60 +643,73 @@ function render(scroll) {
     const past = !other && (allDone || i < nextIdx);
     if (past && !isRecent(e, now)) return;       // older ones are not on the page (deen)
     // All done: the last 15 minutes stay on top, before the next day's.
-    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueText(e.min, now)));
+    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueText(dueAt(e), now)));
   });
   PaTags.resolveBlockTags(box);
   if (scroll && (other || allDone)) window.scrollTo(0, 0);
   else if (scroll) {
     // Opens at the last few of the past 15 minutes, the current one below them
     // (the others of those 15 minutes are right above).
-    let at = nextIdx;
-    while (at > 0 && nextIdx - at < 2 && isRecent(list[at - 1], now)) at--;
-    const target = list[at].el;
-    if (at > 0 && list[at - 1].el) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+    const shown = list.filter(e => e.el), at = shown.indexOf(list[nextIdx]) - 2;
+    if (at > 0) requestAnimationFrame(() => shown[at].el.scrollIntoView({ block: 'start' }));
     else window.scrollTo(0, 0);
   }
 }
 
 // Every 30 s: "in 5 min" / "2 min ago" and which are past; at midnight, 4 AM
 // and 11 PM the day's set changes, so build again.
+// Pull ins: also how late the buses are, which can change their order.
 setInterval(() => {
+  tick();
+  if (view === 'in' && !otherDay() && !document.hidden) refreshLive();
+}, 30000);
+const refreshLive = () => loadLive().then(() => { applyLive(events); if (view === 'in') tick(); });
+function tick() {
   const now = nowMin(), key = keyFor(now);
   if (key !== dayKey) { build(); return; }
   if (otherDay()) return;
   const list = inView();
-  const nextIdx = list.findIndex(e => e.min >= now - 2);
+  const nextIdx = list.findIndex(e => !isPast(e, now));
   // The last one just passed (or the banner shows but one is ahead): redraw.
   if ((nextIdx < 0) !== doneShown) { render(nextIdx < 0); return; }
   if (doneShown) {                 // all done: the last ones go after 15 minutes, the next day's count down
     for (const e of list) if (e.el) {
-      if (isRecent(e, now)) e.el.querySelector('.po-due').textContent = dueText(e.min, now);
+      if (isRecent(e, now)) e.el.querySelector('.po-due').textContent = dueText(dueAt(e), now);
       else { e.el.remove(); e.el = null; }
     }
     if (nextShown) document.querySelectorAll('.po-nx .po-due').forEach(el => { el.textContent = dueText(+el.dataset.min + nextShown.k * 1440, now); });
     return;
   }
   $('poCount').textContent = leftText(list, now);
-  // A card turning gray gets short, one past 15 minutes goes: keep what is on the screen where it is.
-  const left = list.filter(e => e.el && (e.min >= now - RECENT));
-  const seen = left.map(e => e.el).find(el => el.getBoundingClientRect().bottom > document.querySelector('.po-head').getBoundingClientRect().bottom && !(el.classList.contains('next')));
-  const y0 = seen && window.scrollY > 0 ? seen.getBoundingClientRect().top : null;
+  // Cards go (past 15 minutes), turn gray or change places: keep what is on the
+  // screen where it is (most of it, when some cards move).
+  const top = document.querySelector('.po-head').getBoundingClientRect().bottom, box = $('poList');
+  const seen = window.scrollY > 0 ? list.filter(e => e.el).map(e => [e.el, e.el.getBoundingClientRect()]).filter(([, q]) => q.bottom > top && q.top < window.innerHeight) : [];
+  let at = box.firstElementChild, made = false;
   list.forEach((e, i) => {
+    const past = i < nextIdx;
+    if (past && !isRecent(e, now)) {
+      if (e.el) { if (at === e.el) at = at.nextElementSibling; e.el.remove(); e.el = null; }
+      return;
+    }
+    if (!e.el) { evCard(e, '', dueText(dueAt(e), now)); made = true; }   // a late one is back
     const el = e.el;
-    if (!el) return;
-    if (i < nextIdx && !isRecent(e, now)) { el.remove(); e.el = null; return; }
-    el.classList.toggle('past', i < nextIdx);
+    if (el === at) at = at.nextElementSibling; else box.insertBefore(el, at);
+    el.classList.toggle('past', past);
     el.classList.toggle('next', i === nextIdx);
-    const due = el.querySelector('.po-due');
-    if (due) due.textContent = dueText(+due.dataset.min, now);
+    el.querySelector('.po-due').textContent = dueText(dueAt(e), now);
+    if (view === 'in') el.querySelector('.po-place').innerHTML = placeHtml(e);
   });
-  if (y0 != null) { const d = seen.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) window.scrollBy(0, d); }
-}, 30000);
+  if (made) PaTags.resolveBlockTags(box);
+  const d = seen.filter(([el]) => el.isConnected).map(([el, q]) => el.getBoundingClientRect().top - q.top).sort((x, y) => x - y);
+  const by = d[d.length >> 1] || 0;
+  if (Math.abs(by) > 1) window.scrollBy(0, by);
+}
 
-// A past card opens (and closes) with a tap; its buttons work as always.
+// A card opens (and closes) with a tap; its buttons work as always.
 $('poList').addEventListener('click', e => {
   if (e.target.closest('a,button')) return;
-  const el = e.target.closest('.po-ev.past');
+  const el = e.target.closest('.po-ev');
   if (el) el.classList.toggle('open');
 });
 
@@ -632,6 +719,7 @@ document.querySelector('.po-bar').addEventListener('click', e => {
   view = b.dataset.po; lsSet('po_view', view);
   placeSel = ''; fillPlaces();     // a first departure is not a last terminal
   render(true);
+  if (view === 'in' && !otherDay()) refreshLive();
 });
 
 // Location dropdown: only the pull outs going there first (pull ins from there).
