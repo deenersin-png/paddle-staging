@@ -53,6 +53,15 @@
 /* 16px or more, or the iPhone zooms in. */
 .pav-form input { flex: 1; min-width: 0; height: 54px; box-sizing: border-box; padding: 0 12px; border: 2px solid #0b4ea2; border-radius: 12px; background: #fff; color: #08122b; font: 500 19px 'IBM Plex Sans Condensed', system-ui, sans-serif; }
 .pav-form button { height: 54px; padding: 0 18px; border: 0; border-radius: 12px; background: #0b4ea2; color: #fff; font: 600 19px 'IBM Plex Sans Condensed', system-ui, sans-serif; cursor: pointer; }
+/* The text box goes above the text: a phone's keyboard covers the bottom. */
+.pav.typing .pav-top { order: -2; }
+.pav.typing .pav-foot { order: -1; border-top: 0; border-bottom: 1px solid rgba(10,30,70,.14); }
+.pav.typing .pav-in { margin-top: 16px; }
+.pav.kb .pav-row, .pav.kb .pav-hint, .pav.kb .pav-mute { display: none; }
+.pav.kb .pav-form { margin-bottom: 0; }
+.pav-say + .pav-kb { margin-top: 18px; }
+.pav-kb { font-size: 27px; font-weight: 600; line-height: 1.3; }
+.pav-kb svg { width: 30px; height: 30px; vertical-align: -6px; color: #c8102e; }
 .pav-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
 .pav-mic { width: 84px; height: 84px; flex: none; padding: 0; border: 0; border-radius: 50%; background: #c8102e; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
 .pav-mic svg { width: 42px; height: 42px; }

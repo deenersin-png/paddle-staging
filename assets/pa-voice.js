@@ -18,7 +18,12 @@
 //    question (bugs.webkit.org 321436). What helps, by the reports there: a
 //    short spoken line first ("Go ahead"), listening just after it, and never
 //    cutting a session off or talking into it. So the answer SHOWS at once but is
-//    SPOKEN only after the phone has closed the mic. HEAR_MS catches the rest.
+//    SPOKEN only after the phone has closed the mic. That did not help on deen's
+//    iPhone: the first question works, the next is not heard, whatever a page
+//    does (WebKit fixed it in Dec 2026, pull 84786; wait for the iOS update). So
+//    there the mic button opens the text box, and the keyboard's own mic (not
+//    affected) takes the question: askByKeyboard(). A phone that does hear a
+//    second question keeps the normal mic: micWorksAgain().
 //  - While the mic is open, sound goes to the quiet earpiece, and the silent
 //    switch mutes a page's voice. The audio session "playback" (as for music)
 //    uses the speaker. It blocks the mic, so it is on only while answering. It is
@@ -32,6 +37,7 @@ import { parseQuestion, merge, answer, questionFromUrl } from './pa-voice-core.j
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = window.speechSynthesis || null;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const HEAR_AGAIN_MS = 5000; // the same for a second question on an iPhone, which may be deaf
 const HEAR_MS = 9000;       // nothing heard for this long: offer the text box
 const PAUSE_MS = 1800;      // quiet this long after some words: the question is over
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22M8.5 22h7"/></svg>';
@@ -102,6 +108,30 @@ function sayAnswer() {
   return u;
 }
 
+// ---- the iPhone mic that hears only once ------------------------------------
+
+const USED_KEY = 'pa_voice_used', AGAIN_KEY = 'pa_voice_again';
+const REST_MS = 3 * 60000;                           // left alone this long, the mic mostly hears again
+const getKey = (st, k) => { try { return window[st].getItem(k) || ''; } catch (_) { return ''; } };
+const setKey = (st, k, v) => { try { window[st].setItem(k, v); } catch (_) {} };
+/** The mic was used in this tab a moment ago (a reload does not repair it, so sessionStorage). */
+const usedLately = () => IOS && Date.now() - (+getKey('sessionStorage', USED_KEY) || 0) < REST_MS;
+/** Was a second question ever heard here? Kept per browser version: an update asks anew. */
+const again = () => { const [ua, v] = getKey('localStorage', AGAIN_KEY).split('\n'); return ua === navigator.userAgent ? v : ''; };
+const setAgain = v => setKey('localStorage', AGAIN_KEY, navigator.userAgent + '\n' + v);
+const micWorksAgain = () => !usedLately() || again() === 'yes' || (!again() && !/Version\/27\.[0-3]\b/.test(navigator.userAgent));
+
+/** The text box with the keyboard up; its mic key takes the question. Called in
+ *  the tap itself, or the iPhone does not open the keyboard. */
+function askByKeyboard() {
+  ++turn; stopListening(); hush(); audio('auto');
+  // Something spoken in a tap lets the answer speak later.
+  if (synth && !(voiceNow && voiceNow.started)) { const u = speak(' '); if (u) u.volume = 0; }
+  show(`${pending ? `<div class="pav-say">${esc(pending.say)}</div>` : ''}<div class="pav-kb">Tap the ${MIC} on your keyboard and ask</div><div class="pav-eg">It is at the bottom right of the keyboard. Pause when you’re done, and the answer comes by itself.</div>${pending ? opts(pending) : ''}`);
+  showForm(true);
+  panel.classList.add('kb');
+}
+
 // ---- listening ------------------------------------------------------------
 
 let rec = null;
@@ -121,6 +151,7 @@ function stopListening() {
 
 function listen() {
   if (!Rec) { typeInstead('Voice isn’t available in this browser. Type your question.'); return; }
+  if (!micWorksAgain()) return askByKeyboard();
   stopListening();
   const my = ++turn, talking = !!synth && (synth.speaking || synth.pending);
   hush(); audio('auto');
@@ -140,6 +171,7 @@ function listen() {
 
 function hear(my, primed) {
   let texts = [], done = false, quiet = 0, deaf = 0;
+  const second = usedLately();
   const r = rec = new Rec();
   let closed; const mine = micOpen = { r, done: new Promise(ok => { closed = ok; }) };
   r.lang = 'en-US'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 3;
@@ -148,6 +180,8 @@ function hear(my, primed) {
     done = true; clearTimeout(quiet); clearTimeout(deaf);
     if (rec === r) stopListening();
     if (my !== turn) return;
+    if (IOS && fail !== 'denied') setKey('sessionStorage', USED_KEY, Date.now());
+    if (second && fail !== 'denied') setAgain(texts.length ? 'yes' : 'no');
     if (texts.length) return heard(texts);
     if (fail === 'denied' && primed) {
       // Some iPhones only open the mic straight from the tap.
@@ -155,9 +189,10 @@ function hear(my, primed) {
       return show('<div class="pav-say">Tap the mic once more</div>', 'Tap and ask');
     }
     if (fail === 'denied') return typeInstead('The microphone is off for this app. Type your question, or allow the microphone in your phone’s settings.');
-    typeInstead('I didn’t hear anything. Tap the mic to try again. If it stays deaf, wait a minute, or type your question.');
+    if (IOS) return show('<div class="pav-say">I didn’t hear anything</div><div class="pav-acts"><button type="button" class="pav-act go" data-pav="kb">Ask with the keyboard mic</button></div>');
+    typeInstead('I didn’t hear anything. Tap the mic to try again, or type your question.');
   };
-  r.onstart = () => { if (my === turn && !done) { panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
+  r.onstart = () => { if (my === turn && !done) { panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; clearTimeout(deaf); deaf = setTimeout(finish, second ? HEAR_AGAIN_MS : HEAR_MS); } };
   r.onresult = e => {
     // Whole sentence so far, once per alternative the phone offers.
     const n = Math.max(...Array.from(e.results, x => x.length));
@@ -168,7 +203,7 @@ function hear(my, primed) {
   };
   r.onerror = e => finish(/not-allowed|service-not-allowed|audio-capture/.test(e.error) ? 'denied' : e.error);
   r.onend = () => { closed(); if (micOpen === mine) micOpen = null; finish(); };
-  deaf = setTimeout(finish, 25000);                  // the first time, the phone asks for permission first
+  deaf = setTimeout(finish, second ? 8000 : 25000);                  // the first time, the phone asks for permission first
   try { r.start(); } catch (_) { closed(); if (micOpen === mine) micOpen = null; finish('denied'); }
 }
 
@@ -207,6 +242,7 @@ function build() {
     const k = b.dataset.pav;
     if (k === 'close') close();
     else if (k === 'mic') listen();
+    else if (k === 'kb') askByKeyboard();
     else if (k === 'type') { ++turn; stopListening(); hush(); showForm(true); $('pav-hint').textContent = Rec ? 'Or tap the mic and ask' : ''; }
     else if (k === 'hear') { b.textContent = 'Hear it again'; b.classList.remove('go'); sayAnswer(); }
     else if (k === 'mute') {
@@ -218,10 +254,25 @@ function build() {
     }
     else if (k === 'opt') ask(pending.options[+b.dataset.i].set);
   });
+  // Dictated words come in pieces, typed ones letter by letter. After dictation
+  // the question goes off by itself, once it names a run or a bus.
+  const box = $('pav-form').querySelector('input');
+  let had = 0, pause = 0;
+  box.addEventListener('input', () => {
+    clearTimeout(pause);
+    const more = box.value.length - had;
+    had = box.value.length;
+    if (more < 2) return;
+    pause = setTimeout(() => {
+      const p = parseQuestion(box.value);
+      if (!$('pav-form').hidden && (p.runs.length || p.bus || pending)) $('pav-form').requestSubmit();
+    }, PAUSE_MS);
+  });
   $('pav-form').addEventListener('submit', e => {
     e.preventDefault();
     const i = $('pav-form').querySelector('input'), t = i.value.trim();
     if (!t) return;
+    clearTimeout(pause); had = 0;
     i.value = ''; i.blur();                       // the words don't stay on the screen
     // A bare number answers "Which run?"; "bus" answers "Which depot?".
     ask(parseQuestion(t));
@@ -250,6 +301,8 @@ function close() {
 }
 function showForm(on) {
   $('pav-form').hidden = !on; $('pav-type').hidden = on;
+  panel.classList.toggle('typing', on); panel.classList.remove('kb');
+  $('pav-form').querySelector('input').value = '';
   if (on) $('pav-form').querySelector('input').focus({ preventScroll: true });
 }
 function show(html, hint) {
@@ -279,12 +332,14 @@ async function ask(p) {
       (a.differs.length ? `<details class="pav-diff"><summary>! Note about this run</summary>${a.differs.map(t => `<p>${esc(t)}</p>`).join('')}</details>` : ''));
     panel.classList.toggle('many', a.facts.reduce((n, f) => n + f.big.length, 0) > 2);
   } else {
+    showForm(!Rec);
     show(`<div class="pav-say">${esc(a.say)}</div>${a.note ? `<div class="pav-eg">${esc(a.note)}</div>` : ''}` +
-      (a.options && a.options.length ? `<div class="pav-opts">${a.options.map((o, i) => `<button type="button" data-pav="opt" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '') +
+      opts(a) +
       acts(a), a.kind === 'question' ? 'Tap and answer' : '');
   }
   readOut(a.aloud || a.say);
 }
+const opts = a => a.options && a.options.length ? `<div class="pav-opts">${a.options.map((o, i) => `<button type="button" data-pav="opt" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '';
 const acts = a => '<div class="pav-acts"><button type="button" class="pav-act" data-pav="hear">Hear it again</button>' + paddleBtn(a) + '</div>';
 /** The live bus: number, route, block, how late. */
 const busHtml = a => `<div class="pav-who">Bus ${esc(a.bus)} · <span class="pav-on">Online</span></div>
