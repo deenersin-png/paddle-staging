@@ -3388,27 +3388,17 @@ function dayLabelOf(day) { return day === 'saturday' ? 'Saturday' : day === 'sun
 const runKey = r => r.depot + '|' + r.runno;
 
 // ── Trip Sheets stop list (assets/pa-trip-stops.js) ────────────
-// Each card: Stops (its stops, the live bus) and Connections (other routes
-// at the stops ahead), each opened on its own and kept open across redraws.
+// Each card's From / To lines open the main stops in between (with the live
+// bus), kept open across redraws.
 function stopKey(it) { return it.blk + '|' + it.s + '|' + it.dir; }
-// The service date a card's trip belongs to: today (last night's leftovers
-// yesterday's, tonight's night liners tomorrow's), or the day buttons' date.
-function stopDateOf(it) {
-  const iso = d => isoOfDate(d);
-  if (ALL_TRIPS_PAGE && view.tsDay) { const d = plainDateOf(gtfsDayOf(view.tsDay)); return d ? iso(d) : ''; }
-  const d = serviceDate();
-  if (it.t && it.t.lastNight) return iso(yesterdayDate());
-  if (it.t && it.t.tonight) return iso(nightRunsDate());
-  return iso(d);
-}
 function stopItem(it) {
-  return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, note: it.t && it.t.diff ? 'Main stop times are from SEPTA’s live schedule.' : '', date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
+  return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, note: it.t && it.t.diff ? 'Main stop times are from SEPTA’s live schedule.' : '' };
 }
 const stopItemFor = key => {
   const it = (lastLiveItems || []).find(x => x.ids && stopKey(x) === key) || allTripsItems().find(x => stopKey(x) === key);
   return it ? stopItem(it) : null;
 };
-PaTripStops.onChange = () => { if (PaTripStops.open.size || PaTripStops.openCx.size || view.mode === 'both') { lastHTML = ''; drawView(false); } };
+PaTripStops.onChange = () => { if (PaTripStops.open.size || view.mode === 'both') { lastHTML = ''; drawView(false); } };
 
 function allTripsCardHtml(it, anim, idx) {
   const shown = ALL_TRIPS_PAGE && view.tsDay;
@@ -3450,7 +3440,7 @@ function allTripsCardHtml(it, anim, idx) {
     : (it.nth || it.liveView) ? numTag(it.nth, it.tagCls) : '';
   const tag = it.inService ? '<span class="at-tag now">IN SERVICE</span>' : '';
   // Trip Sheets, "Run N only" sheets and the Live pages: one card layout.
-  // A running trip's location line opens its stops / connections.
+  // The From / To lines open the main stops in between.
   const sheetLook = ALL_TRIPS_PAGE || view.run || it.liveView;
   const sheet = sheetLook && !it.layover && !it.from && it.ids;
   const key = sheet ? stopKey(it) : '';
@@ -3486,8 +3476,7 @@ function allTripsCardHtml(it, anim, idx) {
     const at = n => String(n || '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
     if (df) h += '<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> SEPTA’s live schedule: ' + fmtClock(df.s) + ' from ' + esc(at(df.first)) + ', arrives ' + fmtClock(df.e) + ' at ' + esc(at(df.last)) + '. The times above are from the official paddle.</div>';
   }
-  // Third line: where the bus is now (only while it is live). On a sheet
-  // card it is the line that opens the stops / connections panel.
+  // Third line: where the bus is now (only while it is live).
   const lv = it.live;
   let loc = '';
   if (lv && lv.next_stop_name) {
@@ -3496,8 +3485,7 @@ function allTripsCardHtml(it, anim, idx) {
     loc = '<span class="at-loc-txt"><span class="at-ico">➜</span> ' + esc(lv.next_stop_name) + '</span>' +
          (lv._notTracking ? '<span class="not-tracking-tag">NOT TRACKING</span>' : '<span class="late-tag ' + lt[0] + '">' + lt[1] + '</span>');
   }
-  if (sheet) h += PaTripStops.expandHtml(key, stopItem(it), loc);
-  else if (loc) h += '<div class="at-loc">' + loc + '</div>';
+  if (loc) h += '<div class="at-loc"' + (sheet ? ' data-k="loc"' : '') + '>' + loc + '</div>';
   // On layover: where it is parked (anchor, not an arrow — it isn't moving),
   // and the countdown to its next scheduled departure → that trip's number.
   if (it.from) {
@@ -3543,7 +3531,7 @@ function allTripsCardHtml(it, anim, idx) {
       '<span class="ts-rts-list">' + PaTripStops.stateRoutes(PaTags.routeList(list, state.route, false, sameRouteName), it.stateCls) + '</span></div>';
   }).join('') + '</div>';
   // Trip sheets: the bus ahead of this trip, the same way ("2 EB · bus ·
-  // block LEADER"), and its own From / To lines.
+  // block LEADER").
   if (it.leader && !it.done && (ALL_TRIPS_PAGE || view.run)) h += leaderLineHtml(it.leader);
   return h + '</div>';
 }
@@ -3579,13 +3567,10 @@ function posText(it) {
 }
 function leaderLineHtml(l) {
   const vid = tripVid(l);
-  const from = firstStopAt(l.blk, l.s), to = (l.t && l.t.last) || '';
   return '<div class="at-lead-box"><div class="at-trips at-lead">' +
     '<span class="at-dir' + (l.done ? ' done' : '') + '">' + posText(l) + '</span>' +
     (vid ? '<span class="at-bus">' + ICONS.bus + ' ' + esc(vid) + '</span>' : '<span class="at-bus unknown">' + ICONS.bus + ' Bus# pending</span>') +
-    PaTags.blockTag(state.route, l.blk) + '<span class="at-lead-tag">LEADER</span></div>' +
-    '<div class="at-start"><span class="at-end-t">' + fmtClock(l.s) + '</span><span class="at-start-lbl">From</span> ' + esc(from) + '</div>' +
-    '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(l.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(to) + '</span></div></div>';
+    PaTags.blockTag(state.route, l.blk) + '<span class="at-lead-tag">LEADER</span></div></div>';
 }
 
 // Each bus on the Live pages by "block|trip start" -> its tag colour there
@@ -4676,7 +4661,7 @@ function manageLayoverTimers() {
     const tr = e.target.closest('[data-ts-route]');
     if (tr) { tsOpenRoute(tr.dataset.tsRoute); window.scrollTo(0, 0); return; }
     // Trip Sheets card: the From / To lines open and close the main stops in
-    // between, the location line the connections.
+    // between.
     // Finished trips bar: show / hide them.
     if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
     // Route tag with "+2 ▾": show / hide the run's routes.

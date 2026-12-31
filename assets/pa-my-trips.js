@@ -145,7 +145,7 @@ export async function myTripCards({ run, runNo, date, mode, nowMin, runLink = ''
       day: DAY[t.dayType] || 'Weekday', s: t.s, e: t.e, route: t.route, routes: [t.route],
       first: t.first, last: t.last, diff: t.diff || null, pub: S.publicTrip(t), inService, done, live: onThis && !done ? b : null,
       vid: b && !done ? String(b.VehicleID || b.label || '') : '', blk: t.block, dirShort: C.dirShort(dir), left,
-      item: { route: t.route, ids: t.ids, s: t.s, live: onThis && !done ? b : null, done, date: tripDate(date, t), liveOk: live && !done },
+      item: { route: t.route, ids: t.ids, s: t.s, live: onThis && !done ? b : null, done },
     };
   });
 }

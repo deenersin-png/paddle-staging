@@ -1295,7 +1295,7 @@ function renderStopCards() {
   const put = (box, html, cards) => {
     if (!box || !cards) return;
     cards.forEach(x => ctx.stopItems.set(x.key, x.item));
-    // In place: open Stops / Connections stay open, nothing jumps.
+    // In place: open stop lists stay open, nothing jumps.
     PaTripStops.patch(box, html);
     PaTripStops.keepScroll(box)();
   };
