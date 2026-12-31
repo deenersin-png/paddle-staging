@@ -1108,7 +1108,7 @@ header .hd-selects { flex: 1 1 0; width: auto; min-width: 54%; }
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-run-search.js?v=2"></script>
-<script src="assets/pa-prefs.js?v=4"></script>
+<script src="assets/pa-prefs.js?v=5"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-overtime.js"></script>
 </head>
@@ -1505,6 +1505,7 @@ async function changeDistrict() {
   if (STATE.currentDistrict && STATE.currentDistrict !== select.value) SEARCH.dropRoutes();
   STATE.currentDistrict = select.value;
   if (!STATE.currentDistrict) return;
+  depotPrefs();
   // Write only real changes: every write counts as "changed on this device
   // just now" for the account sync (pa-store.js), and must not on page load.
   if (localStorage.getItem(DEPOT_KEY + STATE.currentSeason) !== STATE.currentDistrict) {
@@ -2041,24 +2042,33 @@ const tieSort = sk => sk === 'start' ? ['pay', 'desc'] : ['start', 'asc'];
 
 // ---- the account holder's preferences (assets/pa-prefs.js, My Run's
 // PREFERENCES tab): each run's rank and match among all runs of the day, so a
-// search or another sort never changes them. Not on older picks.
-let PREFS = PaPrefs.empty(), RANKS = new Map();
+// search or another sort never changes them. Only at their own depot (deen,
+// Dec 31 2026). Not on older picks.
+let ACCOUNT_PREFS = PaPrefs.empty(), PREFS = PaPrefs.empty(), RANKS = new Map();
 let wantBest = new URLSearchParams(location.search).get('sort') === 'best';
 function usePrefs(p) {
   if (PICK_PARAM === 'older') return;
+  ACCOUNT_PREFS = p;
+  if (depotPrefs() && STATE.runs.length) render();
+}
+// Counts the preferences only while their own depot is on screen. True = changed.
+function depotPrefs() {
   const was = JSON.stringify(PREFS);
-  PREFS = p;
+  const p = PREFS = PaPrefs.atOwnDepot(STATE.currentDistrict) ? ACCOUNT_PREFS : PaPrefs.empty();
   const sel = document.getElementById('sort-sel'), opt = sel.querySelector('[value="best"]'), on = PaPrefs.isSet(p);
   if (on && !opt) sel.insertAdjacentHTML('afterbegin', '<option value="best">Best match</option>');
-  if (!on && opt) { if (sel.value === 'best') sel.value = 'run-asc'; opt.remove(); }
+  // Best match comes back with their own depot, unless they pick another sort meanwhile.
+  if (!on && opt) { if (sel.value === 'best') { sel.value = 'run-asc'; wantBest = PaPrefs.isSet(ACCOUNT_PREFS); } opt.remove(); }
   if (on && wantBest) { sel.value = 'best'; wantBest = false; }
-  if (was !== JSON.stringify(p) && STATE.runs.length) render();
+  return was !== JSON.stringify(p);
 }
 function rankRuns() {
   const seen = new Set();
   RANKS = PaPrefs.rank(STATE.runs.filter(r => r.day === STATE.currentDay && !seen.has(versionKey(r)) && seen.add(versionKey(r))), PREFS);
 }
 usePrefs(PaPrefs.quick());
+document.getElementById('sort-sel').addEventListener('change', () => { wantBest = false; });
+window.addEventListener('pa:profile', () => usePrefs(ACCOUNT_PREFS));
 window.addEventListener('pa:auth', e => {
   const u = e.detail.user;
   if (!u) { usePrefs(PaPrefs.empty()); return; }

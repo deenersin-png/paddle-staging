@@ -128,6 +128,8 @@ const plainProfile = p => { const c = { ...p }; delete c.createdAt; delete c.upd
 function rememberProfile(p) {
   if (!uid || !p) return;
   try { localStorage.setItem(PROFILE_PREFIX + uid, JSON.stringify(plainProfile(p))); } catch (_) {}
+  // Paddles and Holiday Overtime rank runs only at the account's own depot.
+  window.dispatchEvent(new CustomEvent('pa:profile'));
 }
 
 /** The profile saved on this device for `userId` (default: signed-in user). */

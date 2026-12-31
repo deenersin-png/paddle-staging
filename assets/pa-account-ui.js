@@ -670,7 +670,7 @@ async function showPreferences(box, uid) {
   try {
     if (!window.PaTags) await import('./pa-tags.js');
     if (!window.PaRunSearch) await import('./pa-run-search.js?v=2');
-    if (!window.PaPrefs) await import('./pa-prefs.js?v=4');
+    if (!window.PaPrefs) await import('./pa-prefs.js?v=5');
     listCss();
     const P = window.PaPrefs;
     const draw = p => {

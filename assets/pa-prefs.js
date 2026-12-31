@@ -15,6 +15,8 @@
 //   PaPrefs.listHtml(prefs)              the preferences as a list to read
 //   PaPrefs.quick()                      this phone's copy, before sign-in is known
 //   PaPrefs.local(uid)                   this phone's copy
+//   PaPrefs.atOwnDepot(slug)            is this the signed-in person's own depot? Runs are
+//                                        ranked only there (deen, Dec 31 2026)
 //   PaPrefs.load(uid)                    newest of phone and account (a promise)
 //   PaPrefs.save(uid, prefs)             phone and account
 //
@@ -214,13 +216,24 @@
   }
 
   // ---- where it is kept: this phone, and users/{uid}/prefs/paddles ----
-  function local(uid) { try { return clean(JSON.parse(localStorage.getItem(KEY + uid))); } catch (_) { return empty(); } }
+  let who = null;                           // whose preferences were read last
+  function local(uid) { who = uid; try { return clean(JSON.parse(localStorage.getItem(KEY + uid))); } catch (_) { return empty(); } }
   function setLocal(uid, p) { try { localStorage.setItem(KEY + uid, JSON.stringify(p)); localStorage.setItem(WHO, uid); } catch (_) {} }
   function quick() {
     try {
       const uid = localStorage.getItem('pa_signed_in') === '1' && localStorage.getItem(WHO);
       return uid ? local(uid) : empty();
     } catch (_) { return empty(); }
+  }
+  // The account's depot is in the profile copy pa-store.js keeps on this phone
+  // (it sends 'pa:profile' when that changes). Slug: 'callowhillb-fall-2026',
+  // 'callowhillb-alt-fall-2026'. No depot known = no ranking.
+  function atOwnDepot(slug) {
+    const key = s => String(s || '').replace(/(-alt)?-(fall|spring|summer|winter)-?\d{4}$/, '');
+    let own = '';
+    try { own = JSON.parse(localStorage.getItem('pa_profile_v1_' + who)).depotKey; } catch (_) {}
+    const a = key(slug), b = key(own);      // spring picks said 'callowhill' for 'callowhillb'
+    return !!a && !!b && (a === b || a + 'b' === b || a === b + 'b');
   }
   async function cloud(uid) {
     const [{ initFirebase }, F] = await Promise.all([import(new URL('pa-firebase.js', SELF).href),
@@ -253,5 +266,5 @@
     push(uid, JSON.parse(JSON.stringify(p))).catch(e => console.warn('[pa] preferences save', e.code || e.message));
   }
 
-  window.PaPrefs = { empty, clean, isSet, daySet, places, tone, score, rank, explain, listHtml, routeKey, quick, local, load, save, RANGE_KEYS, DAYS };
+  window.PaPrefs = { empty, clean, isSet, daySet, places, tone, score, rank, explain, listHtml, routeKey, quick, local, atOwnDepot, load, save, RANGE_KEYS, DAYS };
 })();

@@ -78,7 +78,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 <script src="assets/pa-menu.js" defer></script>
 <script src="assets/pa-tags.js"></script>
 <script src="assets/pa-run-search.js?v=2"></script>
-<script src="assets/pa-prefs.js?v=4"></script>
+<script src="assets/pa-prefs.js?v=5"></script>
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-overtime.js"></script>
 </head>
@@ -282,8 +282,8 @@ function sorter(group) {
 // ---- the account holder's preferences (assets/pa-prefs.js), as on Paddles ----------------
 // A run's rank is among all open runs of its holiday, so a search or another
 // sort never changes it. The holiday's schedule picks the day (a Sunday
-// schedule goes by their Sunday preferences).
-let PREFS = PaPrefs.empty(), RANKS = new Map();   // item -> { n, pct, color, why, of }
+// schedule goes by their Sunday preferences). Only at their own depot (deen, Dec 31 2026).
+let ACCOUNT_PREFS = PaPrefs.empty(), PREFS = PaPrefs.empty(), RANKS = new Map();   // item -> { n, pct, color, why, of }
 function rankItems() {
   RANKS = new Map();
   for (const iso of new Set(items.map(x => x.e.iso))) {
@@ -292,16 +292,22 @@ function rankItems() {
   }
 }
 function usePrefs(p) {
-  const was = JSON.stringify(PREFS);
-  PREFS = p;
+  ACCOUNT_PREFS = p;
+  if (depotPrefs() && items.length) render();
+}
+// Counts the preferences only while their own depot is chosen. True = changed.
+function depotPrefs() {
+  const was = JSON.stringify(PREFS), d = curDistricts.find(x => (x.label || x.name) === $('otDepot').value);
+  const p = PREFS = d && PaPrefs.atOwnDepot(d.name) ? ACCOUNT_PREFS : PaPrefs.empty();
   const sel = $('otSort'), opt = sel.querySelector('[value="best"]'), on = PaPrefs.isSet(p);
   if (on && !opt) {
     sel.insertAdjacentHTML('afterbegin', '<option value="best">Best match</option>');
     if (lsGet('ot_sort') === 'best') sel.value = 'best';
   }
   if (!on && opt) { if (sel.value === 'best') sel.value = 'run-asc'; opt.remove(); }
-  if (was !== JSON.stringify(p) && items.length) render();
+  return was !== JSON.stringify(p);
 }
+window.addEventListener('pa:profile', () => usePrefs(ACCOUNT_PREFS));
 window.addEventListener('pa:auth', e => {
   const u = e.detail.user;
   if (!u) { usePrefs(PaPrefs.empty()); return; }
@@ -432,7 +438,7 @@ $('otList').addEventListener('click', e => {
 });
 $('otSort').addEventListener('change', () => { lsSet('ot_sort', $('otSort').value); render(); });
 // The depot is app-wide: bt_depot (label), like Paddles / Live / Pull Outs.
-function changeDepot() { SEARCH.dropRoutes(); fillDepots(); build(); }
+function changeDepot() { SEARCH.dropRoutes(); fillDepots(); depotPrefs(); build(); }
 $('otDepot').addEventListener('change', () => { lsSet('bt_depot', $('otDepot').value); changeDepot(); });
 window.addEventListener('storage', e => {
   if (e.key !== 'bt_depot' || !e.newValue || e.newValue === $('otDepot').value) return;
@@ -488,6 +494,7 @@ function fillDepots(want) {
     const season = seasonFor(seasons, today());
     curDistricts = season ? await loadManifest(season) : [];
     fillDepots(lsGet('bt_depot'));
+    depotPrefs();
     await build();
     // One holiday: it is already at the top.
     if (location.hash && document.querySelectorAll('.ot-day').length > 1) { const t = document.querySelector(location.hash); if (t) t.scrollIntoView(); }
