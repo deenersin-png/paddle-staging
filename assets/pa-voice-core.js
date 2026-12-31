@@ -1,0 +1,353 @@
+// ==========================================================================
+// Ask a question about a run ("Run 411 Callowhill, what time is it pulling
+// out?") - the part without a screen: understanding the words and finding the
+// answer. The mic, the panel and the voice are in pa-voice.js.
+//
+// No AI and no server: plain word rules, and the app's own paddle data through
+// pa-schedule.js. NEVER A GUESSED TIME: whatever could not be loaded, or could
+// be read in two ways, comes back as a message or a question.
+//
+//   parseQuestion(text)      -> { runs, asks, depot, day } (only what was said)
+//   merge(asked, parsed)     -> the question so far plus the follow-up's answer
+//   answer(asked, context)   -> { kind: 'answer' | 'question' | 'message', ... }
+//        context: { depot: label picked in the app, season: older / upcoming pick on screen }
+//
+// Tests: node tests/pa-voice.test.mjs
+// ==========================================================================
+import {
+  PADDLE_BASE, loadSeasons, seasonFor, loadCalendarDays, loadCalendarOverrides, dayTypeFor, loadPaddle,
+  loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES
+} from './pa-schedule.js';
+
+export const ASKS = [['pullout', 'Pull out'], ['pullin', 'Pull in'], ['finish', 'Finish'], ['route', 'Route'], ['block', 'Block']];
+
+// ---- understanding --------------------------------------------------------
+
+const ONES = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const TEENS = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+// "run for eleven": only right after "run" and only before another number.
+const SOUNDS = { for: 4, to: 2, too: 2, won: 1, ate: 8 };
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+const isNum = t => t != null && (/^\d+$/.test(t) || t in ONES || t in TEENS || t in TENS);
+
+/** The number tokens from i on, as digits: "four eleven", "4 11", "four hundred
+ *  eleven" and "411" are all "411". -> [digits, next index] */
+function readNumber(tk, i, afterRun) {
+  const parts = [];                                  // { v: digits, tens: a word like "twenty" }
+  if (afterRun && tk[i] in SOUNDS && isNum(tk[i + 1])) parts.push({ v: String(SOUNDS[tk[i++]]) });
+  for (; i < tk.length; i++) {
+    const t = tk[i], last = parts[parts.length - 1];
+    if (/^\d+$/.test(t)) {
+      if (last && last.hundred && t.length <= 2) { last.v = String(+last.v + +t); last.hundred = false; } else parts.push({ v: t });
+    } else if (t in ONES) {
+      if (last && last.hundred) { last.v = String(+last.v + ONES[t]); last.hundred = false; }
+      else if (last && last.tens && ONES[t]) { last.v = String(+last.v + ONES[t]); last.tens = false; } else parts.push({ v: String(ONES[t]) });
+    } else if (t in TEENS || t in TENS) {
+      const v = TEENS[t] || TENS[t];
+      if (last && last.hundred) { last.v = String(+last.v + v); last.hundred = false; last.tens = t in TENS; } else parts.push({ v: String(v), tens: t in TENS });
+    } else if (t === 'hundred' && last && +last.v < 10) { last.v = String(+last.v * 100); last.hundred = true; }
+    else if (t === 'and' && last && last.hundred && isNum(tk[i + 1])) continue;
+    else break;
+  }
+  return [parts.map(p => p.v).join(''), i];
+}
+const runNumber = d => /^\d{1,3}$/.test(d) && +d > 0 ? String(+d) : null;
+
+// How phones write the depot names they mishear.
+const DEPOT_WORDS = [
+  [/\b(callow ?hill|callo ?hill|calo ?hill|callahill|calla hill|hollow ?hill|callow hills|callowhills)\b/, 'callowhill'],
+  [/\b(frank ?ford|frankfurt|frank fort|frankfort)\b/, 'frankford'],
+  [/\b(mid ?vale|mitt?vale|mid veil|midville)\b/, 'midvale'],
+  [/\b(elm ?wood|elmwoods|helmwood)\b/, 'elmwood'],
+  [/\b(allegheny|alleghany|alleghenny|allegany|alligheny)\b/, 'allegheny'],
+  [/\b(frontier|front tier|frontiers)\b/, 'frontier'],
+  [/\b(southern)\b/, 'southern'],
+  [/\b(comly|comley|comely|calmly|commly|comlee|combly)\b/, 'comly'],
+  [/\b(victory)\b/, 'victory']
+];
+
+/** What a sentence says; nothing is filled in here. */
+export function parseQuestion(text) {
+  let s = ' ' + String(text || '').toLowerCase()
+    .replace(/[’']/g, '').replace(/\b([ap])\.\s?m\b\.?/g, '$1m').replace(/#/g, ' number ')
+    .replace(/\bd(?:ee)?[ -]?(1|one)\b/g, ' d1 ').replace(/\bd(?:ee)?[ -]?(2|two)\b/g, ' d2 ')
+    .replace(/[^a-z0-9: ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  const out = { runs: [], asks: [], depot: null, day: null };
+  const cut = re => { let hit = null; s = s.replace(re, (...m) => { hit = hit || m; return ' '; }); return hit; };
+
+  // The day. Dates first, so that "January 2" is not taken for run 2.
+  let m;
+  const md = new RegExp('\\b(' + MONTHS.join('|') + ') (\\d{1,2})(?:st|nd|rd|th)?\\b');
+  if ((m = cut(md))) out.day = { month: MONTHS.indexOf(m[1]) + 1, date: +m[2] };
+  else if ((m = cut(/\b(?:on )?the (\d{1,2})(?:st|nd|rd|th)\b/))) out.day = { date: +m[1] };
+  else if (cut(/\bday after tomorrow\b/)) out.day = { plus: 2 };
+  else if (cut(/\btomorrows?\b/)) out.day = { plus: 1 };
+  else if (cut(/\byesterdays?\b/)) out.day = { plus: -1 };
+  else if (cut(/\b(alternates?|alternative)( (week)?days?| schedule| paddles?)*\b/)) out.day = { type: 'alternate' };
+  else if (cut(/\bsaturdays?\b/)) out.day = { type: 'saturday' };
+  else if (cut(/\bsundays?\b/)) out.day = { type: 'sunday' };
+  else if ((m = cut(/\b(monday|tuesday|wednesday|thursday|friday)s?\b/))) out.day = { dow: DAY_NAMES.map(d => d.toLowerCase()).indexOf(m[1]) };
+  else if (cut(/\b(regular )?week ?days?\b/)) out.day = { type: 'weekday' };
+  else if (cut(/\b(todays?|tonight)\b/)) out.day = { plus: 0 };
+
+  // The depot: its name, and bus / rail / trolley ... next to it.
+  let family = '';
+  for (const [re, name] of DEPOT_WORDS) if (re.test(s)) { family = name; s = s.replace(re, ' DEPOT '); break; }
+  const kinds = [];
+  if (/\bd[12]\b/.test(s)) kinds.push('d1', 'd2');
+  if (/\brails?\b/.test(s)) kinds.push('rail');
+  if (/\btrolleys?\b/.test(s)) kinds.push('trolley');
+  if (family ? /DEPOT(?: +d[12])* +bus\b/.test(s) : /\bbus\b/.test(s)) kinds.push('bus');   // not "is the bus pulling out"
+  if (/DEPOT +m\b/.test(s)) kinds.push('m');
+  if (family || kinds.length) out.depot = { family, kinds };
+  s = s.replace(/\bd[12]\b/g, ' ');
+
+  // "block 9101", "route 21": not a run number, and not a question about the block or route.
+  s = s.replace(/\b(route|line|block)( number)? +[a-z]?\d+\b/g, ' ');
+
+  // What is asked.
+  const asks = [
+    ['pullout', /\b(pull(ing|s|ed)? ?(it )?out|pullouts?|pull ?outs|poll(ing)? out|pulls? (in )?and out|leav(e|es|ing))\b/],
+    ['pullin', /\b(pull(ing|s|ed)? ?(it )?in|pullins?|poll(ing)? in|pull(ing|s)? ?out and in)\b/],
+    ['finish', /\b(finish(es|ed|ing)?|get(s|ting)? off|off work|done|quit(s|ting)?( time)?|ends?( time)?)\b/],
+    ['route', /\b(routes?|lines?)\b/],
+    ['block', /\b(blocks?)\b/]
+  ];
+  for (const [k, re] of asks) if (re.test(s)) out.asks.push(k);
+
+  // The run.
+  s = s.replace(/\b(\d{1,2}):(\d{2})\b/g, '$1$2');
+  const tk = s.trim().split(/\s+/);
+  const named = [], loose = [];
+  for (let i = 0; i < tk.length;) {
+    if (/^(run|runs|ron|rung|ran)$/.test(tk[i])) {
+      let j = i + 1;
+      while (/^(number|no|is)$/.test(tk[j] || '')) j++;
+      const [d, n] = readNumber(tk, j, true);
+      if (d) { named.push(d); i = n; continue; }
+    } else if (isNum(tk[i])) {
+      const [d, n] = readNumber(tk, i, false);
+      // A lone "one" or "oh" is mostly just a word ("that one").
+      if (n - i > 1 || !/^(o|oh|one|zero)$/.test(tk[i])) loose.push(d);
+      i = n; continue;
+    }
+    i++;
+  }
+  out.runs = [...new Set((named.length ? named : loose).map(runNumber).filter(Boolean))];
+  return out;
+}
+
+/** A follow-up fills in or replaces what the first question said. */
+export function merge(asked, more) {
+  const a = asked || {}, b = more || {};
+  // "Rail" after "which one, Bus or Rail?" keeps the depot's name.
+  const depot = b.depot ? { family: b.depot.family || (a.depot && a.depot.family) || '', kinds: b.depot.kinds || [], label: b.depot.label } : a.depot || null;
+  return {
+    runs: b.runs && b.runs.length ? b.runs : a.runs || [],
+    asks: b.asks && b.asks.length ? b.asks : a.asks || [],
+    depot, day: b.day || a.day || null, version: b.version || a.version || ''
+  };
+}
+
+/** The question in a link: ?run=411&ask=pullout, also &depot=Callowhill Bus and
+ *  &day=saturday. `ask` can be a whole sentence. null when there is none. */
+export function questionFromUrl(search) {
+  const q = new URLSearchParams(search);
+  if (!q.has('ask')) return null;
+  const ask = q.get('ask') || '';
+  const keys = ask.toLowerCase().split(',').map(x => x.replace(/[^a-z]/g, ''));
+  const known = keys.every(k => ASKS.some(a => a[0] === k));
+  let out = known ? { runs: [], asks: keys } : parseQuestion(ask);
+  if (q.get('run')) out = merge(out, { runs: parseQuestion('run ' + q.get('run')).runs });
+  if (q.get('depot')) out = merge(out, { depot: parseQuestion(q.get('depot')).depot });
+  if (q.get('day')) out = merge(out, { day: parseQuestion(q.get('day')).day });
+  return merge(null, out);
+}
+
+// ---- finding the answer ---------------------------------------------------
+
+const question = (say, options, asked) => ({ kind: 'question', say, options, asked });
+const message = (say, asked) => ({ kind: 'message', say, asked: asked || null });
+const NO_DATA = 'I couldn’t load the schedule. Check your signal and try again.';
+
+// A file that must be there. pa-schedule's own loaders answer a failed download
+// with "nothing", which here could pass for "no alternate paddles".
+const files = new Map();
+function need(file) {
+  if (!files.has(file)) {
+    files.set(file, fetch(PADDLE_BASE + file).then(r => {
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(file + ' ' + r.status);
+      return r.json();
+    }).catch(e => { files.delete(file); throw e; }));
+  }
+  return files.get(file);
+}
+
+/** { iso, type, alt } of the day asked about; type null = SEPTA's calendar could not say. */
+async function whichDay(day, today) {
+  const d = day || { plus: 0 };
+  if (d.type) return { iso: null, type: d.type === 'alternate' ? 'weekday' : d.type, alt: d.type === 'alternate' };
+  let iso = today;
+  if (d.plus != null) iso = addDays(today, d.plus);
+  else if (d.dow != null) while (dowOf(iso) !== d.dow) iso = addDays(iso, 1);
+  else {
+    // The next such date; a date that does not exist (February 30) never comes.
+    let n = 0;
+    while (n < 370 && !(+iso.slice(8) === d.date && (!d.month || +iso.slice(5, 7) === d.month))) { iso = addDays(iso, 1); n++; }
+    if (n >= 370) return { bad: true };
+  }
+  const cal = await loadCalendarDays(), e = cal[iso];
+  if (e && e.day) return { iso, type: e.day, alt: !!e.alt && e.day === 'weekday' };
+  // Beyond (or without) SEPTA's calendar: the holiday list and the kept alternate days.
+  const [over, kept] = await Promise.all([loadCalendarOverrides(), need('alternate-days.json')]);
+  if (!Object.keys(over).length) return { iso, type: null };
+  const type = dayTypeFor(iso, over);
+  return { iso, type, alt: type === 'weekday' && !!kept && (kept.weekday || []).includes(iso) };
+}
+
+const words = label => String(label).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The depots a said name can mean. */
+function depotsFor(said, districts, selected) {
+  if (said.label) return districts.filter(d => d.label === said.label);
+  const family = said.family || (selected ? words(selected.label)[0] : '');
+  const mine = districts.filter(d => words(d.label)[0] === family);
+  if (!said.kinds.length) return mine;
+  const exact = mine.filter(d => words(d.label).slice(1).sort().join() === said.kinds.slice().sort().join());
+  if (exact.length) return exact;
+  const some = mine.filter(d => said.kinds.every(k => words(d.label).includes(k)));
+  return some.length ? some : mine;                 // "Comly bus": Comly has only one
+}
+
+const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+const DAY_TITLE = { weekday: 'Weekday schedule', alternate: 'Alternate weekday schedule', saturday: 'Saturday schedule', sunday: 'Sunday schedule' };
+const isRelief = t => /^R/i.test(t || '');
+// "1:20 AM the next day": minutes count from midnight of the run's day.
+const near = min => min >= 1440 ? ' the next day' : min < 0 ? ' the evening before' : '';
+const clock = min => fmtClock(min) + near(min);
+// "9101" out loud as four digits, "21-42" as two routes.
+const sayBlock = b => String(b).split('').join(' ');
+const sayRoute = r => String(r).replace(/[-\/]/g, ' and ').replace(/([A-Z])(\d)/g, '$1 $2');
+
+/** One asked thing of a run: { label, big: [large lines], say }. */
+function fact(ask, run) {
+  const P = run.pieces, first = P[0], last = P[P.length - 1];
+  if (ask === 'pullout') {
+    const t = P.filter(p => /^O$/i.test(p.startType) && p.startMin != null).map(p => clock(p.startMin));
+    const relief = first && isRelief(first.startType) && first.startMin != null ? clock(first.startMin) : '';
+    const lead = relief ? 'starts with a street relief at ' + relief : '';
+    if (!t.length) return relief ? { label: 'No pull out. Street relief at', big: [relief], say: 'has no pull out. It ' + lead } : { label: 'Pull out', big: ['Not on the paddle'], say: 'has no pull out time on the paddle' };
+    return { label: t.length > 1 ? 'Pulls out ' + (t.length === 2 ? 'twice' : t.length + ' times') : 'Pulls out', big: t, note: lead ? 'It ' + lead + '.' : '', say: (lead ? lead + ', then ' : '') + 'pulls out at ' + list(t) };
+  }
+  if (ask === 'pullin') {
+    const t = P.filter(p => /^I$/i.test(p.endType) && p.endMin != null).map(p => clock(p.endMin));
+    const relief = last && isRelief(last.endType) && last.endMin != null ? clock(last.endMin) : '';
+    const tail = relief ? 'ends with a street relief at ' + relief : '';
+    if (!t.length) return relief ? { label: 'No pull in. Street relief at', big: [relief], say: 'has no pull in. It ' + tail } : { label: 'Pull in', big: ['Not on the paddle'], say: 'has no pull in time on the paddle' };
+    return { label: t.length > 1 ? 'Pulls in ' + (t.length === 2 ? 'twice' : t.length + ' times') : 'Pulls in', big: t, note: tail ? 'It ' + tail + '.' : '', say: 'pulls in at ' + list(t) + (tail ? ', then ' + tail : '') };
+  }
+  if (ask === 'finish') {
+    return run.finishMin == null ? { label: 'Finish', big: ['Not on the paddle'], say: 'has no finish time on the paddle' }
+      : { label: 'Finishes', big: [clock(run.finishMin)], say: 'finishes at ' + clock(run.finishMin) };
+  }
+  if (ask === 'route') {
+    const r = [...new Set(P.map(p => p.routeLabel).filter(Boolean))];
+    return r.length ? { label: r.length > 1 ? 'Routes' : 'Route', big: [r.join(', ')], say: (r.length > 1 ? 'is on routes ' : 'is on route ') + list(r.map(sayRoute)) }
+      : { label: 'Route', big: ['Not on the paddle'], say: 'has no route on the paddle' };
+  }
+  const b = run.blocks;
+  return b.length ? { label: b.length > 1 ? 'Blocks' : 'Block', big: [b.join(', ')], say: (b.length > 1 ? 'is on blocks ' : 'is on block ') + list(b.map(sayBlock)) }
+    : { label: 'Block', big: ['Not on the paddle'], say: 'has no block on the paddle' };
+}
+
+export async function answer(asked, context = {}) {
+  try { return await find(asked, context); } catch (_) { return message(NO_DATA, asked); }
+}
+
+async function find(asked, ctx) {
+  const q = merge(null, asked), today = ctx.today || todayIso();
+  if (!q.runs.length) return question('Which run number?', [], q);
+  if (q.runs.length > 1) return question('Which run?', q.runs.map(r => ({ label: 'Run ' + r, set: { runs: [r] } })), q);
+  const runNo = q.runs[0];
+  if (!q.asks.length) return question('What do you want to know about run ' + runNo + '?', ASKS.map(([k, label]) => ({ label, set: { asks: [k] } })), q);
+
+  // The day, then the pick that covers it. A page showing another pick
+  // (Older Picks, an upcoming one) is asked about that pick, by day type.
+  const day = await whichDay(q.day, today);
+  if (day.bad) return message('I don’t know that date.', { ...q, day: null });
+  if (!day.type) {
+    return question('I couldn’t check SEPTA’s calendar. Which schedule?', ['weekday', 'alternate', 'saturday', 'sunday'].map(t => ({ label: dayLabel(t), set: { day: { type: t } } })), q);
+  }
+  const seasons = await loadSeasons();
+  if (!seasons.length) return message(NO_DATA, q);
+  const other = ctx.season ? seasons.find(s => s.id === ctx.season) : null;
+  const iso = other ? null : day.iso;
+  const season = other || seasonFor(seasons, day.iso || today);
+  if (!season) return message('No pick in the app covers that day.', { ...q, day: null });
+  const man = await need(season.manifest);
+  if (!man) return message('There are no paddles for ' + season.label + ' in the app yet.', q);
+  const districts = man.districts.map(d => ({ slug: d.name, label: d.label || d.name }));
+
+  // Alternate paddles: only depots that have them, as on My Run.
+  const altMan = day.alt && !other ? await need(season.manifest.replace(/^manifest[-_]/, 'manifest-alternate-')) : null;
+  const alts = new Map(((altMan && altMan.districts) || []).map(d => [d.label, d.name]));
+  const typeOf = d => day.alt && alts.has(d.label) ? 'alternate' : day.type;
+  // The versions of a run SEPTA lists twice: [{ days, label }] (data/run-variants.json).
+  const versionsOf = async (d, type) => (((((await loadRunVariants()).districts || {})[type === 'alternate' ? alts.get(d.label) : d.slug] || {})[dayLabel(type)]) || {})[runNo] || [];
+  const load = async d => {
+    const type = typeOf(d), runs = await loadPaddle(d.slug, type, iso || undefined);
+    if (!runs.size) throw new Error('no paddle ' + d.slug + ' ' + type);
+    return { d, type, row: runs.get(runNo) || null };
+  };
+  const dayName = t => (iso === today ? 'today' : iso ? 'on ' + DAY_NAMES[dowOf(iso)] : 'on the ' + DAY_TITLE[t].toLowerCase());
+
+  // The depot: the one said, else the one picked in the app.
+  const selected = districts.find(d => d.label === ctx.depot) || null;
+  let said = q.depot;
+  // Without a depot's name, "bus" is mostly just the bus; "rail" counts where that depot has one.
+  if (said && !said.family && !said.label && !(selected && said.kinds.some(k => k !== 'bus') && depotsFor(said, districts, selected).length)) said = null;
+  const pool = said ? depotsFor(said, districts, selected) : selected ? [selected] : districts;
+  if (!pool.length) return question('Which depot?', districts.map(d => ({ label: d.label, set: { depot: { label: d.label, kinds: [] } } })), { ...q, depot: null });
+  const have = (await Promise.all(pool.map(load))).filter(x => x.row);
+  const name = said && said.family && pool.length > 1 ? dayLabel(said.family) : pool.length === 1 ? pool[0].label : 'Any depot';
+  if (!have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Which run number?', [], { ...q, runs: [] });
+  const own = said && !said.kinds.length && selected && have.find(x => x.d === selected);
+  if (have.length > 1 && !own) {
+    return question('Run ' + runNo + ' is at more than one depot. Which one?', have.map(x => ({ label: x.d.label, set: { depot: { label: x.d.label, kinds: [] } } })), q);
+  }
+  const { d, type, row } = own || have[0];
+
+  // Two versions of the run (Mon-Thu and Friday): the day decides, or the user.
+  if (row._versions > 1) {
+    const e = await versionsOf(d, type), dow = iso ? DAY_NAMES[dowOf(iso)].slice(0, 3) : null;
+    if (iso && !e.some(v => (v.days || []).includes(dow))) {
+      return { ...message('SEPTA has two versions of run ' + runNo + ' and I can’t tell which one is ' + (iso === today ? 'today’s' : 'for that day') + '. Check the paddle.', null), paddle: printPaddleUrl(d.slug, runNo, type, iso) };
+    }
+    if (!iso) {
+      const pick = q.version && e.find(v => v.label === q.version);
+      if (!e.length) return message('Run ' + runNo + ' has more than one version. Ask for a day, for example Friday.', { ...q, day: null });
+      if (!pick) return question('Run ' + runNo + ' is not the same every weekday. Which day?', e.map(v => ({ label: v.label, set: { version: v.label } })), { ...q, depot: { label: d.label, kinds: [] } });
+    }
+  }
+  let mine = row;
+  if (row._versions > 1 && !iso) {
+    // loadPaddle picks a version by weekday: give it any date that is one of its days.
+    const v = (await versionsOf(d, type)).find(x => x.label === q.version);
+    let on = today;
+    while (!v.days.includes(DAY_NAMES[dowOf(on)].slice(0, 3))) on = addDays(on, 1);
+    mine = (await loadPaddle(d.slug, type, on)).get(runNo);
+  }
+  const run = normalizeRun(mine, type);
+  if (!run || !run.pieces.length) return message(NO_DATA, q);
+  const facts = q.asks.map(k => fact(k, run));
+  const when = [iso ? (iso === today ? 'Today, ' : '') + fmtDate(iso) : '', q.version && !iso ? q.version : '', DAY_TITLE[type], other ? season.label : ''].filter(Boolean).join(' · ');
+  const lead = 'Run ' + runNo + ', ' + d.label + (iso === today ? (type === 'alternate' ? ', alternate schedule' : '') : ', ' + dayName(type)) + ', ';
+  return {
+    kind: 'answer', run: runNo, depot: d.label, when, facts,
+    say: lead + facts.map(f => f.say).join('. It ') + '.',
+    differs: other ? [] : await runDiffers(d.slug, type, runNo).catch(() => []),
+    paddle: other ? '' : printPaddleUrl(d.slug, runNo, type, iso)
+  };
+}
