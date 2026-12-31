@@ -3402,7 +3402,7 @@ function stopDateOf(it) {
   return iso(d);
 }
 function stopItem(it) {
-  return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
+  return { route: sched.gtfsName, ids: it.ids, s: it.s, live: it.live, done: it.done, note: it.t && it.t.diff ? 'Main stop times are from SEPTA’s live schedule.' : '', date: stopDateOf(it), liveOk: !(ALL_TRIPS_PAGE && view.tsDay) && !it.done };
 }
 const stopItemFor = key => {
   const it = (lastLiveItems || []).find(x => x.ids && stopKey(x) === key) || allTripsItems().find(x => stopKey(x) === key);
@@ -3479,8 +3479,9 @@ function allTripsCardHtml(it, anim, idx) {
   if (sheetLook && (!it.layover || it.liveView)) {
     const startAt = firstStopAt(it.blk, it.s);
     const endAt = (it.t && it.t.last) || '';
-    if (startAt) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(it.s) + '</span><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
-    if (endAt) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span></div>';
+    if (sheet) h += PaTripStops.fromToHtml(key, stopItem(it), it.s, startAt, it.e, endAt);
+    if (startAt && !sheet) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(it.s) + '</span><span class="at-start-lbl">From</span> ' + esc(startAt) + '</div>';
+    if (endAt && !sheet) h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(it.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(endAt) + '</span></div>';
     const df = it.t && it.t.diff;
     const at = n => String(n || '').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').trim();
     if (df) h += '<div class="at-diff"><b class="pa-warn" aria-label="Attention">!</b> SEPTA’s live schedule: ' + fmtClock(df.s) + ' from ' + esc(at(df.first)) + ', arrives ' + fmtClock(df.e) + ' at ' + esc(at(df.last)) + '. The times above are from the official paddle.</div>';
@@ -4674,9 +4675,8 @@ function manageLayoverTimers() {
     // Trip Sheets search: "Also on Route 42" opens that route's trips.
     const tr = e.target.closest('[data-ts-route]');
     if (tr) { tsOpenRoute(tr.dataset.tsRoute); window.scrollTo(0, 0); return; }
-    // Trip Sheets card: Stops / Connections open and close their panels; a
-    // tap elsewhere on the card opens / closes Stops (not on a button, link,
-    // the bus tip, nor inside an open panel).
+    // Trip Sheets card: the From / To lines open and close the main stops in
+    // between, the location line the connections.
     // Finished trips bar: show / hide them.
     if (e.target.closest('[data-done-toggle]')) { view.showDone = !view.showDone; lastHTML = ''; drawView(false); return; }
     // Route tag with "+2 ▾": show / hide the run's routes.

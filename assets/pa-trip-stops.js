@@ -1,11 +1,13 @@
 // Trip sheet scorecards' two expanders (Trip Sheets in block-tracker.html and
 // My Run in home.html), each opened on its own:
-//   Stops        every stop of the trip with its scheduled time, the live bus
+//   Stops        a tap on the From / To lines: From stays, To moves down and
+//                the main stops with their times show in between, the live bus
 //                on the last stop passed and NEXT on the coming one.
 //   Connections  the stops still ahead where other routes connect, in trip
 //                order, one short line per route and direction ("23 SB 8:01,
 //                8:15, 8:29"). None at the first terminal (pulling out) nor
-//                at the last (the bus turns around there).
+//                at the last (the bus turns around there). Opened by the
+//                location line under From / To.
 // A live refresh patches the cards in place (patch()): open panels stay open,
 // lists keep their scroll position, only what changed is touched.
 //
@@ -271,7 +273,7 @@
     if (pending) h += '<div class="cx-wait" data-k="wait">Loading connections…</div>';
     else if (!h) h = msgHtml(from >= stops.length ? 'No stops left with connections.' : 'No connecting routes on this trip.');
     if (h.indexOf('class="cxs"') >= 0)
-      h = '<div class="cx-key" data-k="key">Buses from 2 min before your scheduled time · <b class="lv">green</b> = live · other times <i>sched</i> = timetable</div>' + h;
+      h = '<div class="cx-key" data-k="key"><b class="cx-ttl">Connections</b> Buses from 2 min before your scheduled time · <b class="lv">green</b> = live · other times <i>sched</i> = timetable</div>' + h;
     return '<div class="cx-list">' + h + '</div>';
   }
 
@@ -279,7 +281,9 @@
   // timepoints (bold on the paddle). A route with no timepoints shows every
   // stop. A live bus between two main stops gets its own row there,
   // "At <the stop it is at / last passed>"; the next main stop is NEXT.
-  function listHtml(it) {
+  // mid: only what lies between the terminals (the card's From / To lines are
+  // the terminals; marksOf puts the bus / NEXT on them).
+  function listHtml(it, mid) {
     const v = tripView(it);
     if (v.msg) return msgHtml(v.msg);
     const { stops, shift, spot } = v;
@@ -290,10 +294,10 @@
     let nextMain = -1;
     if (spot && spot.next >= 0) for (let i = spot.next; i <= end; i++) if (keep(i)) { nextMain = i; break; }
     const busRow = at >= 0 && !keep(at);
-    let h = '<ol class="st-list">';
+    let h = '';
     for (let i = 0; i <= end; i++) {
       if (busRow && i === nextMain) h += busHtml(stops[at], shift);
-      if (!keep(i)) continue;
+      if (!keep(i) || (mid && (i === 0 || i === end))) continue;
       const x = stops[i];
       const cls = !spot ? '' : i === at ? ' st-last' : i === nextMain ? ' st-next' : i < at ? ' st-past' : '';
       const term = i === 0 || i === end ? ' st-term' : '';
@@ -302,34 +306,50 @@
         (i === nextMain ? '<span class="st-tag">NEXT</span>' : '') + '</div></li>';
     }
     if (busRow && nextMain < 0) h += busHtml(stops[at], shift);
-    return h + '</ol>';
+    if (!h) return msgHtml('No main stops in between.');
+    return (mid && it.note ? '<div class="st-msg st-note" data-k="note">' + esc(it.note) + '</div>' : '') + '<ol class="st-list' + (mid ? ' st-mid' : '') + '">' + h + '</ol>';
+  }
+  // What an open card's From / To lines carry: the bus standing at that
+  // terminal, NEXT when the last terminal is the next main stop.
+  function marksOf(it) {
+    const v = it ? tripView(it) : { msg: 1 };
+    if (v.msg || !v.spot) return { from: '', to: '' };
+    const { stops, spot } = v, end = stops.length - 1;
+    const anyTp = stops.some((x, i) => i > 0 && i < end && x.tp);
+    const endNext = spot.next === end || (spot.next > 0 && anyTp && !stops.slice(spot.next, end).some(x => x.tp));
+    return { from: spot.last === 0 ? BUS_ICO : '', to: spot.last === end ? BUS_ICO : endNext ? '<span class="st-tag">NEXT</span>' : '' };
   }
   function busHtml(x, shift) {
     return '<li class="st st-last st-bus" data-k="bus"><div class="st-row"><span class="st-t">' + fmtClock(x.g + shift) + '</span><span class="st-dot">' + BUS_ICO +
       '</span><span class="st-n"><span class="st-at">At</span> ' + esc(x.name || x.id) + '</span></div></li>';
   }
 
-  // Under a card's From / To lines: one location line (where the bus is, or
-  // "Stops · Connections" while it isn't live) that opens / closes a panel of
-  // the trip's main stops and the bus. A switch at the top of the panel flips
-  // it between Stops and Connections. A closed panel stays empty. Card
-  // classes: st-open (Stops), cx-open (Connections).
+  // Two parts that open on their own: the From / To lines (main stops in
+  // between) and, under them, the location line (where the bus is, or
+  // "Connections" while it isn't live) with the connections. A closed panel
+  // stays empty. Card classes: st-open (stops), cx-open (connections).
   const PANELS = {
-    stops: { set: () => api.open, cls: 'st-open', wrap: 'stw', y: '|s', list: '.st-list', html: it => listHtml(it) },
+    stops: { set: () => api.open, cls: 'st-open', wrap: 'stw', y: '|s', list: '.st-list', html: (it, mid) => listHtml(it, mid) },
     cx:    { set: () => api.openCx, cls: 'cx-open', wrap: 'cxw', y: '|c', list: '.cx-list', html: it => cxListHtml(it) },
   };
   function openCls(key) { return (api.open.has(key) ? ' st-open' : '') + (api.openCx.has(key) ? ' cx-open' : ''); }
-  const isOpen = key => api.open.has(key) || api.openCx.has(key);
-  function swHtml(which) {
-    return '<div class="st-sw" data-k="sw">' + [['stops', 'Stops'], ['cx', 'Connections']].map(([w, label]) =>
-      '<button type="button" class="st-sw-b' + (w === which ? ' on' : '') + '" data-exp="' + w + '" aria-pressed="' + (w === which) + '">' + label + '</button>').join('') + '</div>';
+  const wrapHtml = (w, html) => '<div class="st-wrap ' + PANELS[w].wrap + '" data-k="' + PANELS[w].wrap + '"><div class="st-in">' + html + '</div></div>';
+  //   s, e: the trip's start and end; first, last: its terminals
+  function fromToHtml(key, item, s, first, e, last) {
+    const open = api.open.has(key), m = open ? marksOf(item) : { from: '', to: '' };
+    const line = (k, cls, t, lbl, name, mark, chev) => '<button type="button" class="at-start ft ' + cls + '" data-k="' + k + '" data-exp="stops" aria-expanded="' + open + '">' +
+      '<span class="at-end-t">' + fmtClock(t) + '</span><span class="at-start-lbl">' + lbl + '</span><span class="at-arr-txt">' + esc(name) + '</span>' +
+      '<span class="ft-mark">' + mark + '</span>' + (chev ? '<span class="st-chev">▾</span>' : '') + '</button>';
+    return (first ? line('ftf', 'ft-from', s, 'From', first, m.from, true) : '') +
+      wrapHtml('stops', open && item ? listHtml(item, true) : '') +
+      (last ? line('ftt', 'ft-to', e, 'To', last, m.to, !first) : '');
   }
   //   loc: the line's inside (".at-loc-txt" + its tag), '' when not live
   function expandHtml(key, item, loc) {
-    const line = '<button type="button" class="at-loc st-loc" data-k="loc" data-exp="loc" aria-expanded="' + isOpen(key) + '">' +
-      (loc || '<span class="at-loc-txt st-loc-idle">Stops · Connections</span>') + '<span class="st-chev">▾</span></button>';
-    const wrap = w => '<div class="st-wrap ' + PANELS[w].wrap + '"><div class="st-in">' + (PANELS[w].set().has(key) && item ? swHtml(w) + PANELS[w].html(item) : '') + '</div></div>';
-    return line + wrap('stops') + wrap('cx');
+    const open = api.openCx.has(key);
+    return '<button type="button" class="at-loc st-loc" data-k="loc" data-exp="cx" aria-expanded="' + open + '">' +
+      (loc || '<span class="at-loc-txt st-loc-idle">Connections</span>') + '<span class="st-chev">▾</span></button>' +
+      wrapHtml('cx', open && item ? cxListHtml(item) : '');
   }
   // My Run's day list: the Stops panel alone, no Connections (deen); the row
   // itself is the opener.
@@ -361,8 +381,7 @@
     const ordTag = c.runOrd ? '<div class="prc-routes ts-rt ts-num ts-ord"><span class="pa-rt-cur ' + (c.stateCls ? 'at-nth ' + esc(c.stateCls) : 'ts-idle') + '">' + esc(c.runOrd) + '</span></div>' : '';
     h += '<div class="prc-head"><div class="prc-head-top">' + (c.runOrd ? '' : '<div class="prc-routes ts-rt' + (c.num ? ' ts-num' : '') + '">' + routes + '</div>') +
       (c.label ? '<span class="at-nth' + (c.labelCls ? ' ' + c.labelCls : '') + '">' + esc(c.label) + '</span>' : '') + runBtn + ordTag + '</div></div>';
-    if (c.first) h += '<div class="at-start"><span class="at-end-t">' + fmtClock(c.s) + '</span><span class="at-start-lbl">From</span> ' + esc(c.first) + '</div>';
-    h += '<div class="at-start at-arr"><span class="at-end-t">' + fmtClock(c.e) + '</span><span class="at-start-lbl">To</span> <span class="at-arr-txt">' + esc(c.last || '') + '</span></div>';
+    h += fromToHtml(c.key, c.item, c.s, c.first, c.e, c.last);
     let loc = '';
     if (lv && !c.done && lv.next_stop_name) {
       const late = parseInt(lv.late) || 0;
@@ -423,49 +442,37 @@
   }
 
   // ---- open / close ---------------------------------------------------------
-  // A tap on Stops / Connections opens or closes that panel; a tap elsewhere
-  // on the card opens / closes Stops - not on a link, button, tip or inside an
-  // open panel. Returns true when it handled the tap.
+  // A tap on the From / To lines opens or closes the main stops, a tap on the
+  // location line the connections. Returns true when it handled the tap.
   //   itemFor(key) -> the card's item (see tripView)
   function onTap(e, itemFor) {
     const card = e.target.closest && e.target.closest('[data-stops]');
     if (!card) return false;
     const b = e.target.closest('[data-exp]');
-    if (!b || !card.contains(b)) return false;   // only the location line and the switch
-    const w = b.dataset.exp;
-    // The switch's lit side is already showing: nothing to do.
-    if (w !== 'loc' && PANELS[w] && PANELS[w].set().has(card.dataset.stops)) return true;
-    toggle(card, w, itemFor);
+    if (!b || !card.contains(b)) return false;
+    toggle(card, b.dataset.exp, itemFor);
     return true;
   }
   let revealKey = '';
   function toggle(card, which, itemFor) {
     if (typeof which === 'function') { itemFor = which; which = 'stops'; }
-    // The location line: closes what is open, else opens Stops.
-    if (which === 'loc') which = api.openCx.has(card.dataset.stops) ? 'cx' : 'stops';
+    if (which === 'loc') which = 'stops';     // My Run's day list row
     const P = PANELS[which], key = card.dataset.stops;
-    const locAria = () => { const l = card.querySelector('[data-exp="loc"]'); if (l) l.setAttribute('aria-expanded', String(isOpen(key))); };
-    const inner = P && card.querySelector('.' + P.wrap + ' > .st-in'), btn = card.querySelector('[data-exp="' + which + '"]');
+    const inner = P && card.querySelector('.' + P.wrap + ' > .st-in');
     if (!key || !inner) return;
+    const aria = on => card.querySelectorAll('[data-exp="' + which + '"],.dl-main[data-exp]').forEach(b => b.setAttribute('aria-expanded', String(on)));
+    const lines = card.querySelectorAll('.ft'), mark = m => lines.forEach(l => { l.querySelector('.ft-mark').innerHTML = l.classList.contains('ft-to') ? m.to : m.from; });
     if (P.set().has(key)) {
       P.set().delete(key); listY.delete(key + P.y);
-      card.classList.remove(P.cls); if (btn) btn.setAttribute('aria-expanded', 'false');
-      locAria();
+      card.classList.remove(P.cls); aria(false);
+      if (which === 'stops') mark({ from: '', to: '' });
       return;
-    }
-    // Only one panel open at a time: opening this one closes the other.
-    for (const w of Object.keys(PANELS)) {
-      const O = PANELS[w];
-      if (w === which || !O.set().has(key)) continue;
-      O.set().delete(key); listY.delete(key + O.y);
-      card.classList.remove(O.cls);
-      const ob = card.querySelector('[data-exp="' + w + '"]'); if (ob) ob.setAttribute('aria-expanded', 'false');
     }
     P.set().add(key);
     const it = itemFor(key);
-    if (it) inner.innerHTML = (card.querySelector('.cxw') ? swHtml(which) : '') + P.html(it);
-    if (btn) btn.setAttribute('aria-expanded', 'true');
-    locAria();
+    if (it) inner.innerHTML = P.html(it, lines.length > 0);
+    if (it && which === 'stops') mark(marksOf(it));
+    aria(true);
     revealKey = key + P.y;
     requestAnimationFrame(() => { if (!P.set().has(key)) return; card.classList.add(P.cls); track(card, which, which === 'stops'); });
     setTimeout(() => reveal(card, which), 280);
@@ -499,7 +506,8 @@
     const barTop = bar && bar.offsetHeight ? bar.getBoundingClientRect().top : window.innerHeight;
     const hdr = document.querySelector('.header, .hd, header');
     const top = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0;
-    const by = Math.min(list.getBoundingClientRect().bottom - barTop + 8, card.getBoundingClientRect().top - top - 8);
+    const last = (which !== 'cx' && card.querySelector('.ft-to')) || list;   // the To line, pushed under the list
+    const by = Math.min(last.getBoundingClientRect().bottom - barTop + 8, card.getBoundingClientRect().top - top - 8);
     if (by > 0) window.scrollBy({ top: by, behavior: 'smooth' });
   }
   // After `el` was drawn or patched: open lists get their scroll position
@@ -560,6 +568,6 @@
     kids(el, t.content);
   }
 
-  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, expandHtml, stopsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
+  Object.assign(api, { load, fileOf, tripStops, busSpot, connections, listHtml, cxListHtml, fromToHtml, expandHtml, stopsHtml, openCls, cardHtml, cardsHtml, stateRoutes, onTap, toggle, keepScroll, patch, fmtClock, cleanId });
   window.PaTripStops = api;
 })();
