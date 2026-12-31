@@ -61,6 +61,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev.in .po-time{background:#6a3fc1}
 .po-ev.in .po-time .po-due{color:#6a3fc1}
 .po-ev.next .po-time .po-due{background:#ffd400;color:#2b2200}
+.po-ev .po-time .po-due.late{color:#c8102e}
 /* The last 15 minutes: gray but readable, for a bus that is late (deen). */
 .po-ev.past{opacity:.75;filter:grayscale(1)}
 /* Every card is short (deen) - time, run, PADDLE, To / From; a tap on it (not on
@@ -95,7 +96,9 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-place-n{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
 .po-place-t{flex:none;font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:700;white-space:nowrap;text-align:right}
 /* Pull ins: how late / early the bus is running, under its expected time. */
-.po-late{display:block;font-size:12px;color:#c8102e}
+.po-place{flex-wrap:wrap}
+.po-place::after{order:1}
+.po-late{order:2;flex:0 0 100%;margin-top:-5px;padding-right:15px;text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:12px;color:#c8102e}
 .po-late.early{color:#8a5a00}
 
 /* Pull Outs (left) | Pull Ins (right), always at the bottom. */
@@ -274,11 +277,12 @@ function fillPlaces() {
   sel.innerHTML = '<option value="">' + word + ': all locations</option>' + places.map(p => '<option value="' + esc(p) + '">' + word + ' ' + esc(p) + '</option>').join('');
   sel.value = placeSel;
 }
-const lateHtml = l => (l ? '<span class="po-late' + (l < 0 ? ' early' : '') + '">' + Math.abs(l) + ' min ' + (l < 0 ? 'early' : 'late') + '</span>' : '');
+// Under the expected time: the scheduled one and the live minutes, "1:20 + 5 min late" (deen).
+const lateHtml = (l, at) => (l ? '<span class="po-late' + (l < 0 ? ' early' : '') + '">' + esc(fmtClock(at).replace(/\s*[AP]M$/i, '')) + (l < 0 ? ' − ' : ' + ') + Math.abs(l) + ' min ' + (l < 0 ? 'early' : 'late') + '</span>' : '');
 // The line's text; e.place: undefined = still loading, null = not in the schedule.
 const placeHtml = e => '<span class="po-place-k">' + (view === 'out' ? 'To' : 'From') + '</span>' +
   '<span class="po-place-n">' + (e.place ? esc(e.place.name) : e.place === undefined ? '…' : 'Not known') + '</span>' +
-  (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at + (e.late || 0))) + lateHtml(e.late) + '</span>' : '');
+  (e.place ? '<span class="po-place-t">' + esc(fmtClock(e.place.at + (e.late || 0))) + '</span>' + lateHtml(e.late, e.place.at) : '');
 // A new list: shown at once; the places are filled in when the timetables are
 // here (first, when a location is picked: the list depends on them).
 async function show(ev, my) {
@@ -568,6 +572,15 @@ setInterval(() => {
   if (ms <= Date.now()) { nextCache.clear(); nextShown = null; build(); }
 }, 1000);
 
+// The top line's right end. A pull in whose bus runs late / early: when it really
+// gets to the depot, "1:40 AM", beside the scheduled time (deen); else "in 5 min".
+const dueOf = (e, now) => (e.late && !isPast(e, now) ? fmtClock(dueAt(e)) : dueText(dueAt(e), now));
+function setDue(e, now) {
+  const el = e.el.querySelector('.po-due'), live = !!e.late && !isPast(e, now);
+  el.textContent = dueOf(e, now);
+  el.classList.toggle('late', live && e.late > 0);
+  if (live) el.title = 'Expected at the depot'; else el.removeAttribute('title');
+}
 function dueText(min, now) {
   const d = min - now;
   if (d === 0) return 'now';
@@ -643,7 +656,8 @@ function render(scroll) {
     const past = !other && (allDone || i < nextIdx);
     if (past && !isRecent(e, now)) return;       // older ones are not on the page (deen)
     // All done: the last 15 minutes stay on top, before the next day's.
-    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueText(dueAt(e), now)));
+    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueOf(e, now)));
+    if (!other) setDue(e, now);
   });
   PaTags.resolveBlockTags(box);
   if (scroll && (other || allDone)) window.scrollTo(0, 0);
@@ -674,7 +688,7 @@ function tick() {
   if ((nextIdx < 0) !== doneShown) { render(nextIdx < 0); return; }
   if (doneShown) {                 // all done: the last ones go after 15 minutes, the next day's count down
     for (const e of list) if (e.el) {
-      if (isRecent(e, now)) e.el.querySelector('.po-due').textContent = dueText(dueAt(e), now);
+      if (isRecent(e, now)) setDue(e, now);
       else { e.el.remove(); e.el = null; }
     }
     if (nextShown) document.querySelectorAll('.po-nx .po-due').forEach(el => { el.textContent = dueText(+el.dataset.min + nextShown.k * 1440, now); });
@@ -692,12 +706,12 @@ function tick() {
       if (e.el) { if (at === e.el) at = at.nextElementSibling; e.el.remove(); e.el = null; }
       return;
     }
-    if (!e.el) { evCard(e, '', dueText(dueAt(e), now)); made = true; }   // a late one is back
+    if (!e.el) { evCard(e, '', dueOf(e, now)); made = true; }   // a late one is back
     const el = e.el;
     if (el === at) at = at.nextElementSibling; else box.insertBefore(el, at);
     el.classList.toggle('past', past);
     el.classList.toggle('next', i === nextIdx);
-    el.querySelector('.po-due').textContent = dueText(dueAt(e), now);
+    setDue(e, now);
     if (view === 'in') el.querySelector('.po-place').innerHTML = placeHtml(e);
   });
   if (made) PaTags.resolveBlockTags(box);
