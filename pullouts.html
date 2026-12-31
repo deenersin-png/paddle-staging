@@ -62,6 +62,15 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev.in .po-time .po-due{color:#6a3fc1}
 .po-ev.next .po-time .po-due{background:#ffd400;color:#2b2200}
 .po-ev.past{opacity:.5;filter:grayscale(1)}
+/* The last 30 minutes: gray but readable, for a bus that is late (deen). */
+.po-ev.past.recent{opacity:.75}
+/* A past card is short - time, run, PADDLE, To / From - so the current one stays
+   on the screen; a tap on it (not on a button) opens the rest. */
+.po-ev.past .po-time{cursor:pointer}
+.po-ev.past:not(.open) .prc-head-bottom,.po-ev.past:not(.open) .prc > :not(.prc-head):not(.po-place){display:none}
+#poRecent{display:contents}
+#poList > .po-day-h.done:last-child{display:none}
+#poRecent:not(:has(.po-ev)){display:none}
 /* All of today's done: banner on top, then the next one with a countdown. */
 .po-done{grid-column:1/-1;border-radius:10px;overflow:hidden;border:1px solid #c9d3e3;background:#fff;box-shadow:0 2px 6px rgba(8,18,43,.08)}
 .po-done-t{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 14px;background:#12753a;color:#fff;font-size:17px;font-weight:800;text-align:center}
@@ -173,6 +182,8 @@ let doneShown = false;              // the "all of today's ... are complete" ban
 // Location dropdown: '' = all. A pull out's place is its first departure's stop,
 // a pull in's the last terminal it arrives at (addPlaces).
 let placeSel = '';
+const RECENT = 30;                  // minutes a past one stays with the current ones
+const isRecent = (e, now) => e.min < now - 2 && e.min >= now - RECENT;
 const inView = () => events[view].filter(e => !placeSel || (e.place && e.place.group === placeSel));
 const todayName = () => dayLabel(dayTypeFor(todayIso(), overrides));
 const curDist = () => districts.find(d => (d.label || d.name) === $('depotSelect').value);
@@ -259,8 +270,7 @@ async function show(ev, my) {
   await addPlaces(ev);
   if (my !== loadSeq) return;
   fillPlaces();
-  const list = inView();
-  document.querySelectorAll('#poList .po-ev:not(.po-nx) .po-place').forEach((el, i) => { if (list[i]) el.innerHTML = placeHtml(list[i]); });
+  for (const e of inView()) if (e.el) e.el.querySelector('.po-place').innerHTML = placeHtml(e);
 }
 
 // Paddle links by "Weekday-101" / "Alternate-101".
@@ -353,14 +363,15 @@ async function build() {
         if (String(p.startType).toUpperCase() === 'O' && p.startMin != null) out.push({ ...base, min: p.startMin + set.shift, at: p.startMin });
         if (String(p.endType).toUpperCase() === 'I' && p.endMin != null) {
           const m = p.endMin + set.shift;
-          // Last night's runs: only the pull-ins after midnight.
-          if (!set.lastNight || m >= 0) inn.push({ ...base, min: m, at: p.endMin });
+          // Last night's runs: only the pull-ins after midnight (and, just after
+          // midnight, the last 30 minutes').
+          if (!set.lastNight || m >= Math.min(0, now - RECENT)) inn.push({ ...base, min: m, at: p.endMin });
         }
       });
     }
   }
   const byTime = (a, b) => a.min - b.min || Number(a.x.run.runNo) - Number(b.x.run.runNo);
-  const ev = { out: out.filter(e => !e.lastNight).sort(byTime), in: inn.filter(e => !e.tonight).sort(byTime) };
+  const ev = { out: out.filter(e => !e.lastNight || (e.min < 0 && e.min >= now - RECENT)).sort(byTime), in: inn.filter(e => !e.tonight).sort(byTime) };
   await addRoutes(ev);
   if (my !== loadSeq) return;
   todayAlt = tType === 'alternate';
@@ -448,6 +459,7 @@ function doneBannerHtml(none) {
                     : 'All of today’s ' + word + esc(onlyText()) + ' are complete.';
   return '<div class="po-done' + (view === 'in' ? ' in' : '') + '"><div class="po-done-t">' + (none ? '' : '✓ ') + head + '</div>' +
          '<div class="po-done-next" id="poNext">Finding the next ' + (view === 'out' ? 'pull out' : 'pull in') + '…</div></div>' +
+         (none ? '' : '<div id="poRecent"><div class="po-day-h done">Last ' + RECENT + ' minutes</div></div>') +
          '<div id="poNextDay"></div>' + (none ? '' : '<div class="po-day-h done">Today · complete</div>');
 }
 // The next day's list as normal cards, under a heading with that day's name (deen).
@@ -524,6 +536,7 @@ function evCard(e, cls, due) {
   const wrap = document.createElement('div');
   wrap.className = 'po-ev' + (view === 'in' ? ' in' : '') + (cls ? ' ' + cls : '');
   wrap.appendChild(stack(top, c, r.dayType));
+  e.el = wrap;
   return wrap;
 }
 
@@ -551,14 +564,22 @@ function render(scroll) {
   const allDone = !other && nextIdx < 0;
   doneShown = allDone;
   if (allDone) { box.innerHTML = doneBannerHtml(false); fillNext(); }
-  list.forEach((e, i) => box.appendChild(evCard(e,
-    ((nextIdx >= 0 && i < nextIdx) || allDone ? 'past' : '') + (i === nextIdx ? ' next' : ''),
-    other || allDone ? '' : dueText(e.min, now))));
+  list.forEach((e, i) => {
+    const past = (nextIdx >= 0 && i < nextIdx) || allDone, recent = past && isRecent(e, now);
+    // All done: the last 30 minutes stay on top, before the next day's.
+    (allDone && recent ? $('poRecent') : box).appendChild(evCard(e,
+      (past ? 'past' : '') + (recent ? ' recent' : '') + (i === nextIdx ? ' next' : ''),
+      other || (allDone && !recent) ? '' : dueText(e.min, now)));
+  });
   PaTags.resolveBlockTags(box);
   if (scroll && (other || allDone)) window.scrollTo(0, 0);
   else if (scroll) {
-    const target = box.querySelector('.po-ev.next') || box.lastElementChild;
-    if (target && nextIdx !== 0) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+    // Opens at the last few of the past 30 minutes, the current one below them
+    // (the others of those 30 minutes are right above).
+    let at = nextIdx;
+    while (at > 0 && nextIdx - at < 2 && isRecent(list[at - 1], now)) at--;
+    const target = list[at].el;
+    if (at !== 0) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
     else window.scrollTo(0, 0);
   }
 }
@@ -574,16 +595,33 @@ setInterval(() => {
   // The last one just passed (or the banner shows but one is ahead): redraw.
   if ((nextIdx < 0) !== doneShown) { render(nextIdx < 0); return; }
   if (doneShown) {                 // all done: today's stay grayed, the next day's count down
+    for (const e of list) if (e.el && e.el.classList.contains('recent')) {
+      if (isRecent(e, now)) e.el.querySelector('.po-due').textContent = dueText(e.min, now);
+      else { e.el.classList.remove('recent'); e.el.querySelector('.po-due').remove(); $('poList').appendChild(e.el); }
+    }
     if (nextShown) document.querySelectorAll('.po-nx .po-due').forEach(el => { el.textContent = dueText(+el.dataset.min + nextShown.k * 1440, now); });
     return;
   }
-  document.querySelectorAll('#poList .po-ev').forEach((el, i) => {
+  // A card turning gray gets short: keep what is on the screen where it is.
+  const seen = list.map(e => e.el).find(el => el.getBoundingClientRect().bottom > document.querySelector('.po-head').getBoundingClientRect().bottom && !(el.classList.contains('next')));
+  const y0 = seen && window.scrollY > 0 ? seen.getBoundingClientRect().top : null;
+  list.forEach((e, i) => {
+    const el = e.el;
     el.classList.toggle('past', nextIdx >= 0 && i < nextIdx);
+    el.classList.toggle('recent', i < nextIdx && isRecent(e, now));
     el.classList.toggle('next', i === nextIdx);
     const due = el.querySelector('.po-due');
     if (due) due.textContent = dueText(+due.dataset.min, now);
   });
+  if (y0 != null) { const d = seen.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) window.scrollBy(0, d); }
 }, 30000);
+
+// A past card opens (and closes) with a tap; its buttons work as always.
+$('poList').addEventListener('click', e => {
+  if (e.target.closest('a,button')) return;
+  const el = e.target.closest('.po-ev.past');
+  if (el) el.classList.toggle('open');
+});
 
 document.querySelector('.po-bar').addEventListener('click', e => {
   const b = e.target.closest('[data-po]');
