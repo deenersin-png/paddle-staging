@@ -75,7 +75,12 @@ a = await answer(merge(a.asked, a.options.find(o => o.label === 'Midvale').set),
 assert.equal(a.depot, 'Midvale');
 a = await ask('run 801 victory pull out saturday', C);
 assert.equal(a.depot, 'Victory M');
-assert.equal((await ask('run 411')).options.length, 5);
+a = await ask('run 411');                                 // everything at once
+assert.equal(a.kind, 'answer'); assert.equal(a.facts.length, 0);
+{ const r = row('callowhillb-alt-fall-2026', 'alternate', 411)[0], one = s => t12(s.split(' ').slice(1).join(' '));
+  assert.equal(a.all.start, one(r.start)); assert.equal(a.all.finish, one(r.finish)); assert.equal(a.all.pay, r.pay);
+  assert.equal(a.all.rows[0].s, t12(r.pot1)); assert.equal(a.all.rows[0].block, r.b1); assert.equal(a.all.rows[0].to, 'Pull in');
+  for (const x of [a.all.start, a.all.finish, r.pay, ...a.all.rows.flatMap(p => [p.s, p.e])]) assert.ok(a.say.includes(x), x); }
 assert.equal((await ask('what time is it')).kind, 'question');
 // Friday version of a run
 a = await ask('run 12 comly finish january 8'); assert.equal(a.facts[0].big[0], '7:43 PM');
@@ -84,8 +89,23 @@ a = await ask('run 12 comly finish weekday'); assert.equal(a.kind, 'question');
 a = await answer(merge(a.asked, a.options.find(o => /Fri/.test(o.label) && !/Mon/.test(o.label)).set), C); assert.equal(a.facts[0].big[0], '7:43 PM');
 assert.equal((await ask('run 11 comly finish')).kind, 'message');   // versions nobody can tell apart
 // links
-assert.deepEqual(questionFromUrl('?run=411&ask=pullout'), { runs: ['411'], asks: ['pullout'], depot: null, day: null, version: '' });
-assert.equal(questionFromUrl('?run=411'), null);
+assert.deepEqual(questionFromUrl('?run=411&ask=pullout'), { runs: ['411'], asks: ['pullout'], depot: null, day: null, version: '', bus: '' });
+assert.equal(questionFromUrl('?pick=older'), null);
+assert.deepEqual(questionFromUrl('?run=411').runs, ['411']);
+assert.equal(questionFromUrl('?bus=3160').bus, '3160');
+// buses
+const bus = (t, b) => assert.equal(P(t).bus, b, t);
+bus('bus 3160', '3160'); bus('bus number thirty one sixty', '3160'); bus('where is bus 31 60', '3160'); bus('3160', '3160'); bus('what run is bus 709 on', '709');
+bus('callowhill bus 411', ''); assert.deepEqual(P('callowhill bus 411').runs, ['411']);
+bus('run 411 what time is the bus pulling out', ''); bus('block 9101', ''); assert.deepEqual(P('bus 3160').runs, []);
+const live = b => async () => ({ ok: true, bus: b, last: null }), at = (h, m) => new Date(2026, 11, 31, h, m);
+const B = (b, now) => answer(P('bus 3160'), { ...C, now, findBus: live(b && { vehicleId: '3160', late: 0, destination: 'X', ...b }) });
+assert.match((await B(null, at(12, 0))).say, /currently offline/);
+assert.match((await answer(P('bus 3160'), { ...C, findBus: async () => ({ ok: false }) })).say, /isn’t answering/);
+{ const r = row('callowhillb-alt-fall-2026', 'alternate', 411)[0], m = s => { const x = s.match(/(\d+):(\d+) ([AP])/); return (+x[1] % 12 + (x[3] === 'P' ? 12 : 0)) * 60 + +x[2]; };
+  const s = m(r.pot1) + 30; a = await B({ route: r.r1.split('-')[0], block: r.b1 }, at(0, s));
+  assert.equal(a.run, '411'); assert.equal(a.depot, 'Callowhill Bus'); assert.match(a.say, /run 411/);
+  a = await B({ route: r.r1.split('-')[0], block: '9999' }, at(0, s)); assert.equal(a.run, undefined); assert.match(a.note, /No paddle/); }
 assert.deepEqual(questionFromUrl('?ask=run%20411%20pull%20in').asks, ['pullin']);
 assert.deepEqual(questionFromUrl('?run=5&ask=pull-out&depot=Victory%20M&day=saturday').depot.kinds, ['m']);
 

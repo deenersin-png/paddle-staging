@@ -306,6 +306,37 @@ export function knownBus(block, route, busyAt = () => false, sinceTs = 0) {
   return best ? best.vid : '';
 }
 
+// ---- one bus by its number (voice questions, pa-voice-core.js) ---------------
+const SEEN_MAX_S = 15 * 60;            // the feed keeps some buses for hours after their last signal
+/**
+ * { ok, bus, last }: `bus` = { vehicleId, route, block, late, destination } when
+ * SEPTA's live feed has it now, else null (offline). `last` = where the poller
+ * saw it earlier today ({ route, block, ts }), or null. ok false = SEPTA did not
+ * answer, which is not the same as offline.
+ */
+export async function findBus(vid) {
+  let raw;
+  try { raw = await request(ALL_ENDPOINTS, ''); } catch (_) { return { ok: false, bus: null, last: null }; }
+  if (!raw || !Array.isArray(raw.routes) || !raw.routes.length) return { ok: false, bus: null, last: null };
+  const now = Date.now(), hits = [];
+  for (const g of raw.routes) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) {
+    if (String(v.VehicleID || v.label || '').trim() !== String(vid)) continue;
+    const late = parseInt(v.late) || 0;
+    if (Math.abs(late) >= 500 || now / 1000 - (parseInt(v.timestamp) || 0) > SEEN_MAX_S) continue;
+    hits.push({ ts: +v.timestamp, vehicleId: String(vid), route: String(v.route_id || r), block: String(v.BlockID || ''), late, destination: v.destination || '' });
+  }
+  if (hits.length) return { ok: true, bus: hits.sort((a, b) => b.ts - a.ts)[0], last: null };
+  let last = null;
+  try {
+    const st = await (await fetch(STATE_URL + '?t=' + now)).json(), today = new Date(now).toDateString();
+    for (const b of Object.values(st.blocks || {})) {
+      const ts = b.lastSeenAtMs || 0;
+      if (String(b.vehicleId) === String(vid) && new Date(ts).toDateString() === today && (!last || ts > last.ts)) last = { route: String(b.routeId || ''), block: String(b.blockId || ''), ts };
+    }
+  } catch (_) {}
+  return { ok: true, bus: null, last };
+}
+
 /** Plain-language one-liner (kept for callers that want text, not a card). */
 export function describe(v) {
   if (!v) return 'No live data for your leader — it may not be in service.';

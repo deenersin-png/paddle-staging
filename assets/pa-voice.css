@@ -16,7 +16,7 @@
 .pav-top { display: flex; justify-content: flex-end; padding: 8px 8px 0; }
 .pav-x { width: 52px; height: 52px; border: 0; background: none; color: #08122b; font-size: 36px; line-height: 1; cursor: pointer; }
 .pav-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 16px; display: flex; flex-direction: column; text-align: center; }
-.pav-in { margin: auto 0; }
+.pav-in { margin: auto 0; padding-top: 4px; }
 .pav-who { font-size: 27px; font-weight: 600; line-height: 1.2; }
 .pav-when { margin-top: 4px; font-size: 18px; color: #3a4660; line-height: 1.3; }
 .pav-fact { margin-top: 24px; }
@@ -39,6 +39,15 @@
 .pav-diff summary { cursor: pointer; color: #8f0b20; font-weight: 600; text-align: center; min-height: 32px; }
 .pav-diff p { margin: 8px 0 0; }
 
+.pav hr { border: 0; border-top: 1px solid rgba(10,30,70,.2); margin: 16px 0; }
+.pav-on { color: #12753a; }
+.pav-pair { display: flex; justify-content: center; gap: 28px; margin-top: 14px; font-size: 36px; font-weight: 600; line-height: 1.1; }
+.pav-pair span, .pav-piece span { display: block; font-size: 17px; font-weight: 600; color: #0b4ea2; line-height: 1.3; }
+.pav-pair small, .pav-piece small { display: block; font-size: 15px; font-weight: 500; line-height: 1.2; }
+.pav-rows { margin: 14px auto 0; max-width: 420px; }
+.pav-piece { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 0; border-top: 1px solid rgba(10,30,70,.14); font-size: 27px; font-weight: 600; line-height: 1.15; }
+.pav-piece b { grid-column: 1 / -1; font-size: 19px; font-weight: 600; color: #3a4660; }
+
 .pav-foot { border-top: 1px solid rgba(10,30,70,.14); padding: 12px 16px 14px; background: #f2f5fa; text-align: center; }
 .pav-form { display: flex; gap: 8px; margin-bottom: 12px; }
 /* 16px or more, or the iPhone zooms in. */
@@ -52,6 +61,7 @@
 .pav.hearing .pav-mic { animation: pav-pulse 1.3s ease-out infinite; }
 @keyframes pav-pulse { 0% { box-shadow: 0 0 0 0 rgba(200,16,46,.55); } 100% { box-shadow: 0 0 0 26px rgba(200,16,46,0); } }
 @media (prefers-reduced-motion: reduce) { .pav.hearing .pav-mic { animation: none; box-shadow: 0 0 0 8px rgba(200,16,46,.3); } }
+@media (max-width: 359px) { .pav-pair { font-size: 30px; gap: 18px; } .pav-piece { font-size: 24px; } }
 /* Low screens (a phone held sideways). */
 @media (max-height: 480px) { .pav-top { position: absolute; right: 0; padding: 0; } .pav-mic { width: 60px; height: 60px; } .pav-fact { margin-top: 10px; } }
 
