@@ -308,6 +308,24 @@ export function knownBus(block, route, busyAt = () => false, sinceTs = 0) {
 
 // ---- one bus by its number (voice questions, pa-voice-core.js) ---------------
 const SEEN_MAX_S = 15 * 60;            // the feed keeps some buses for hours after their last signal
+/** Every bus online now, the latest signal first; null = SEPTA did not answer. */
+async function onlineBuses() {
+  let raw;
+  try { raw = await request(ALL_ENDPOINTS, ''); } catch (_) { return null; }
+  if (!raw || !Array.isArray(raw.routes) || !raw.routes.length) return null;
+  const now = Date.now(), out = [];
+  for (const g of raw.routes) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) {
+    const late = parseInt(v.late) || 0, id = String(v.VehicleID || v.label || '').trim();
+    if (!/^\d+$/.test(id) || Math.abs(late) >= 500 || now / 1000 - (parseInt(v.timestamp) || 0) > SEEN_MAX_S) continue;
+    out.push({ ts: +v.timestamp, vehicleId: id, route: String(v.route_id || r), block: String(v.BlockID || '').trim(), late, destination: v.destination || '' });
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+/** { ok, buses } online on a block now: mostly one, but a number can be out on two routes. */
+export async function findOnBlock(block) {
+  const all = await onlineBuses();
+  return { ok: !!all, buses: (all || []).filter((b, i, a) => b.block === String(block) && a.findIndex(x => x.vehicleId === b.vehicleId) === i) };
+}
 /**
  * { ok, bus, last }: `bus` = { vehicleId, route, block, late, destination } when
  * SEPTA's live feed has it now, else null (offline). `last` = where the poller
@@ -315,17 +333,10 @@ const SEEN_MAX_S = 15 * 60;            // the feed keeps some buses for hours af
  * answer, which is not the same as offline.
  */
 export async function findBus(vid) {
-  let raw;
-  try { raw = await request(ALL_ENDPOINTS, ''); } catch (_) { return { ok: false, bus: null, last: null }; }
-  if (!raw || !Array.isArray(raw.routes) || !raw.routes.length) return { ok: false, bus: null, last: null };
-  const now = Date.now(), hits = [];
-  for (const g of raw.routes) for (const [r, vs] of Object.entries(g)) for (const v of vs || []) {
-    if (String(v.VehicleID || v.label || '').trim() !== String(vid)) continue;
-    const late = parseInt(v.late) || 0;
-    if (Math.abs(late) >= 500 || now / 1000 - (parseInt(v.timestamp) || 0) > SEEN_MAX_S) continue;
-    hits.push({ ts: +v.timestamp, vehicleId: String(vid), route: String(v.route_id || r), block: String(v.BlockID || ''), late, destination: v.destination || '' });
-  }
-  if (hits.length) return { ok: true, bus: hits.sort((a, b) => b.ts - a.ts)[0], last: null };
+  const all = await onlineBuses(), now = Date.now();
+  if (!all) return { ok: false, bus: null, last: null };
+  const hits = all.filter(b => b.vehicleId === String(vid));
+  if (hits.length) return { ok: true, bus: hits[0], last: null };
   let last = null;
   try {
     const st = await (await fetch(STATE_URL + '?t=' + now)).json(), today = new Date(now).toDateString();

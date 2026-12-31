@@ -89,7 +89,7 @@ a = await ask('run 12 comly finish weekday'); assert.equal(a.kind, 'question');
 a = await answer(merge(a.asked, a.options.find(o => /Fri/.test(o.label) && !/Mon/.test(o.label)).set), C); assert.equal(a.facts[0].big[0], '7:43 PM');
 assert.equal((await ask('run 11 comly finish')).kind, 'message');   // versions nobody can tell apart
 // links
-assert.deepEqual(questionFromUrl('?run=411&ask=pullout'), { runs: ['411'], asks: ['pullout'], depot: null, day: null, version: '', bus: '' });
+assert.deepEqual(questionFromUrl('?run=411&ask=pullout'), { runs: ['411'], asks: ['pullout'], depot: null, day: null, version: '', bus: '', block: '', bare: false });
 assert.equal(questionFromUrl('?pick=older'), null);
 assert.deepEqual(questionFromUrl('?run=411').runs, ['411']);
 assert.equal(questionFromUrl('?bus=3160').bus, '3160');
@@ -97,7 +97,10 @@ assert.equal(questionFromUrl('?bus=3160').bus, '3160');
 const bus = (t, b) => assert.equal(P(t).bus, b, t);
 bus('bus 3160', '3160'); bus('bus number thirty one sixty', '3160'); bus('where is bus 31 60', '3160'); bus('3160', '3160'); bus('what run is bus 709 on', '709');
 bus('callowhill bus 411', ''); assert.deepEqual(P('callowhill bus 411').runs, ['411']);
-bus('run 411 what time is the bus pulling out', ''); bus('block 9101', ''); assert.deepEqual(P('bus 3160').runs, []);
+bus('run 411 what time is the bus pulling out', ''); bus('block 9101', '');
+{ const blk = (t, b, run) => { assert.equal(P(t).block, b, t); assert.deepEqual(P(t).runs, run ? [run] : [], t); };
+  blk('block 9510', '9510'); blk('black 95 10', '9510'); blk('block number ninety five ten', '9510'); blk('what bus is on block 9510', '9510'); blk('callowhill block 9510 pull out', '9510');
+  blk('what block 411', '', '411'); blk('what block is run 411 on', '', '411'); blk('run 411 block 9510', '', '411'); blk('bus 3160', ''); assert.deepEqual(P('what block is run 411 on').asks, ['block']); } assert.deepEqual(P('bus 3160').runs, []);
 const live = b => async () => ({ ok: true, bus: b, last: null }), at = (h, m) => new Date(2026, 11, 31, h, m);
 const B = (b, now) => answer(P('bus 3160'), { ...C, now, findBus: live(b && { vehicleId: '3160', late: 0, destination: 'X', ...b }) });
 assert.match((await B(null, at(12, 0))).say, /currently offline/);
@@ -108,6 +111,43 @@ assert.match((await answer(P('bus 3160'), { ...C, findBus: async () => ({ ok: fa
   a = await B({ route: r.r1.split('-')[0], block: '9999' }, at(0, s)); assert.equal(a.run, undefined); assert.match(a.note, /No paddle/); }
 assert.deepEqual(questionFromUrl('?ask=run%20411%20pull%20in').asks, ['pullin']);
 assert.deepEqual(questionFromUrl('?run=5&ask=pull-out&depot=Victory%20M&day=saturday').depot.kinds, ['m']);
+
+// blocks
+{ const F = (buses, ok = true) => ({ ...C, findOnBlock: async () => ({ ok, buses }) });
+  a = await ask('block 9510', F([{ vehicleId: '3160', route: '52', block: '9510', late: 3, destination: 'X' }]));
+  assert.equal(a.kind, 'answer'); assert.equal(a.buses[0].bus, '3160'); assert.match(a.say, /3 minutes late/); assert.match(a.say, /[Rr]un 411/);
+  a = await ask('block 9510', F([])); assert.match(a.liveNote, /No bus is online/);
+  a = await ask('block 9510', F([], false)); assert.match(a.liveNote, /isn’t answering/);
+  a = await ask('block 1234', F([])); assert.equal(a.kind, 'question'); assert.match(a.say, /no block 1234/);
+  a = await ask('9510', F([])); assert.deepEqual(a.options.map(o => o.label), ['Bus 9510', 'Block 9510']);
+  assert.equal(questionFromUrl('?block=9510').block, '9510');
+  broken = '/saturday.csv'; a = await ask('block 9510 on saturday', F([])); broken = null; assert.equal(a.kind, 'message'); }
+// Every 25th block; all of them in parts: BLOCKS=0/8 node tests/pa-voice.test.mjs ... BLOCKS=7/8
+let blocks = 0, nth = 0;
+const [part, parts] = (process.env.BLOCKS || '0/25').split('/').map(Number);
+for (const day of ['weekday', 'saturday', 'sunday']) {
+  const want = {}, count = {};
+  for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json', ROOT))).districts) {
+    const L = fs.readFileSync(new URL('data/' + d.name + '/' + day + '.csv', ROOT), 'utf8').trim().split('\n'), h = L[0].split(',').map(x => x.trim());
+    for (const l of L.slice(1)) { const r = Object.fromEntries(l.split(',').map((v, i) => [h[i], v])), k = d.label + ' ' + r.runno; count[k] = (count[k] || 0) + 1;
+      for (let i = 1; i <= 10; i++) if (r['b' + i]) ((want[r['b' + i]] = want[r['b' + i]] || {})[k] = want[r['b' + i]][k] || []).push(t12(r['pot' + i]), t12(r['pit' + i])); }
+  }
+  for (const [b, runs] of Object.entries(want)) {
+    if (nth++ % parts !== part) continue;
+    if (Object.keys(runs).some(k => count[k] > 1)) continue;
+    const x = await answer({ block: b, day: { type: day } }, C), got = {}, plain = s => s.replace(/ (the next day|the evening before)$/, '');
+    assert.equal(x.kind, 'answer', b + x.say);
+    if (x.run) { got[x.depot + ' ' + x.run] = x.all.rows.filter(r => r.block === b).flatMap(r => [plain(r.s), plain(r.e)]); assert.deepEqual(got, runs, day + b); }
+    else {
+      assert.deepEqual([...new Set(x.rows.map(r => r.depot + ' ' + r.run))].sort(), Object.keys(runs).sort(), day + b);
+      for (const r of x.rows) for (const t of [r.s, r.e]) assert.ok(runs[r.depot + ' ' + r.run].includes(plain(t)), day + b + t);
+      for (const k in runs) { const m = x.rows.filter(r => r.depot + ' ' + r.run === k); assert.equal(plain(m[0].s), runs[k][0]); assert.equal(plain(m[m.length - 1].e), runs[k][runs[k].length - 1]); }
+    }
+    blocks++;
+  }
+}
+console.log('ok, ' + blocks + ' blocks checked');
+if (process.env.BLOCKS) process.exit(0);
 
 // Every run, every day type: each time said is one the paddle file prints.
 let n = 0;

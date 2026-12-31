@@ -2,7 +2,7 @@
 // Voice questions: the round mic button on Paddles and My Run. Tap it, ask
 // "Run 411 Callowhill, what time is it pulling out?", and the answer shows in
 // large text and is read out loud. "Run 411" alone tells everything about the run,
-// "Bus 3160" where that bus is and its run. The user's own words are never shown or
+// "Bus 3160" where that bus is and its run, "Block 9510" its runs and bus. The user's own words are never shown or
 // kept. The answers come from pa-voice-core.js (the app's paddle data only).
 //
 // Listening is the browser's own speech recognition, reading out its speech
@@ -26,7 +26,12 @@
 //    asks for other microphone settings (CoreAudioCaptureSource.cpp,
 //    initializeToStartProducingData). wakeMic() does that: it opens the mic for a
 //    moment without echo cancellation; the recognition after it wants it on again.
+//    It worked on deen's iPhone, then stopped again: so another way follows by itself.
 //    deen does not want the keyboard's dictation instead.
+//  - Permission: a page's grant for getUserMedia also covers its recognition, not
+//    the other way round, and lasts about 10 minutes, in that page only
+//    (UserMediaPermissionRequestManagerProxy.cpp). So wakeMic() comes first, before
+//    the first question too: one prompt, not two.
 //  - While the mic is open, sound goes to the quiet earpiece, and the silent
 //    switch mutes a page's voice. The audio session "playback" (as for music)
 //    uses the speaker. It blocks the mic, so it is on only while answering. It is
@@ -40,11 +45,11 @@ import { parseQuestion, merge, answer, questionFromUrl } from './pa-voice-core.j
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = window.speechSynthesis || null;
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const HEAR_AGAIN_MS = 6000; // the same for a next question on an iPhone, which may be deaf
+const HEAR_IOS_MS = 6500;   // the same on an iPhone, which may be deaf: then another way of waking it
 const HEAR_MS = 9000;       // nothing heard for this long: offer the text box
 const PAUSE_MS = 1800;      // quiet this long after some words: the question is over
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22M8.5 22h7"/></svg>';
-const EXAMPLES = '<div class="pav-eg">For example:<br>“Run 411”<br>“Run 411, what time does it pull out?”<br>“Bus 3160”</div>';
+const EXAMPLES = '<div class="pav-eg">For example:<br>“Run 411”<br>“Run 411, what time does it pull out?”<br>“Bus 3160”<br>“Block 9510”</div>';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let panel = null, pending = null, turn = 0, lastSay = '', direct = !IOS;
@@ -113,23 +118,25 @@ function sayAnswer() {
 
 // ---- the iPhone mic that hears only once ------------------------------------
 
-const USED_KEY = 'pa_voice_used', WAKE_KEY = 'pa_voice_wake';
-// Other settings than the recognition's own, each enough to rebuild the unit.
-const WAKES = [{ echoCancellation: false }, { echoCancellation: false, sampleRate: 16000 }, { sampleRate: 24000 }];
-let wake = 0;
+const WAKE_KEY = 'pa_voice_wake2';
+// hold: keep that stream until the recognition has the mic, so the phone never leaves recording mode.
+const WAKES = [{ echoCancellation: false }, { echoCancellation: false, hold: true }, { echoCancellation: false, sampleRate: 16000 }];
+let wake = 0, begunOnce = false, held = null;
 try { wake = Math.min(WAKES.length - 1, +localStorage.getItem(WAKE_KEY) || 0); } catch (_) {}
-// Used before in this tab; a reload does not repair the mic, so sessionStorage.
-const usedBefore = () => { try { return IOS && !!sessionStorage.getItem(USED_KEY); } catch (_) { return false; } };
 let trace = '';                                      // what the mic did, shown small when nothing was heard
-async function wakeMic() {
-  const t0 = Date.now(), md = navigator.mediaDevices;
-  trace = 'wake ' + (wake + 1);
+const release = () => { if (held) { held.getTracks().forEach(t => t.stop()); held = null; } };
+async function wakeMic(my) {
+  const t0 = Date.now(), md = navigator.mediaDevices, { hold, ...audio } = WAKES[wake];
+  trace = 'way ' + (wake + 1);
   if (!md || !md.getUserMedia) { trace += ' none'; return; }
+  release();
   try {
-    const st = await md.getUserMedia({ audio: WAKES[wake] });
-    await wait(250);
-    st.getTracks().forEach(t => t.stop());
+    const st = await md.getUserMedia({ audio });
+    held = st;
     trace += ' ok ' + (Date.now() - t0);
+    if (hold && my === turn) return;
+    await wait(250);
+    if (held === st) release();
     await wait(250);
   } catch (e) { trace += ' ' + (e && e.name); }
 }
@@ -147,6 +154,7 @@ async function micClosed() {
   if (IOS) await wait(500);                          // the sound comes back to the speaker
 }
 function stopListening() {
+  release();
   rec = null;                                        // its words no longer count; it ends by itself
   if (panel) panel.classList.remove('hearing');
 }
@@ -156,9 +164,8 @@ function listen(retry) {
   stopListening();
   const my = ++turn, talking = !!synth && (synth.speaking || synth.pending);
   hush(); audio('auto');
-  show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run or a bus'}</div>${pending ? '' : EXAMPLES}`, 'Get ready…');
+  show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && !begunOnce ? 'If your iPhone asks, tap Allow' : 'Get ready…');
   if (direct) { if (micOpen) micClosed().then(() => { if (my === turn) hear(my, false); }); else hear(my, false); return; }
-  // The line is spoken in the tap itself, which also lets the answer speak later.
   let begun = false;
   const go = async () => {
     if (begun) return;
@@ -168,14 +175,14 @@ function listen(retry) {
   };
   const cue = () => { if (my === turn) { speak(retry ? 'Please say it again.' : 'Go ahead.', go); setTimeout(go, 3000); } };
   // Right after cutting off a line, iPhones drop the next one.
-  if (usedBefore() && !retry && !(voiceNow && voiceNow.started)) { const u = speak(' '); if (u) u.volume = 0; }   // after a reload: a line in the tap lets later ones play
-  const ready = usedBefore() ? micClosed().then(() => my === turn && wakeMic()) : talking ? wait(150) : null;
-  if (ready) ready.then(cue); else { trace = 'first'; cue(); }
+  if (IOS && !retry && !(voiceNow && voiceNow.started)) { const u = speak(' '); if (u) u.volume = 0; }   // a line in the tap itself lets later ones play
+  const ready = IOS ? micClosed().then(() => my === turn && wakeMic(my)) : talking ? wait(150) : null;
+  if (ready) ready.then(cue); else cue();
 }
 
 function hear(my, primed, retry) {
   let texts = [], done = false, quiet = 0, deaf = 0;
-  const second = usedBefore(), t0 = Date.now(), seen = [];
+  const t0 = Date.now(), seen = [];
   const r = rec = new Rec();
   let closed; const mine = micOpen = { r, done: new Promise(ok => { closed = ok; }) };
   r.lang = 'en-US'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 3;
@@ -184,26 +191,27 @@ function hear(my, primed, retry) {
     done = true; clearTimeout(quiet); clearTimeout(deaf);
     if (rec === r) stopListening();
     if (my !== turn) return;
-    if (IOS && fail !== 'denied') try { sessionStorage.setItem(USED_KEY, '1'); } catch (_) {}
-    if (texts.length) return heard(texts);
+    if (texts.length) {
+      if (IOS) try { localStorage.setItem(WAKE_KEY, wake); } catch (_) {}     // this way works here
+      return heard(texts);
+    }
     if (fail === 'denied' && primed) {
       // Some iPhones only open the mic straight from the tap.
       direct = true;
       return show('<div class="pav-say">Tap the mic once more</div>', 'Tap and ask');
     }
     if (fail === 'denied') return typeInstead('The microphone is off for this app. Type your question, or allow the microphone in your phone’s settings.');
-    if (IOS && second && !seen.includes('speech')) {
+    if (IOS && !seen.includes('speech')) {
       // Deaf: the next way of waking it, once by itself, then from the tap.
       wake = (wake + 1) % WAKES.length;
-      try { localStorage.setItem(WAKE_KEY, wake); } catch (_) {}
       if (!retry) return listen(true);
     }
     if (IOS) return show(`<div class="pav-say">I didn’t hear anything. Tap the mic and ask again.</div><div class="pav-note">Mic: ${esc(trace)} · ${esc(seen.join(' ') || 'no start')}${typeof fail === 'string' ? ' · ' + esc(fail) : ''}</div>`);
     typeInstead('I didn’t hear anything. Tap the mic to try again, or type your question.');
   };
-  r.onaudiostart = () => seen.push('audio' + (Date.now() - t0));
+  r.onaudiostart = () => { seen.push('audio' + (Date.now() - t0)); setTimeout(() => { if (rec === r) release(); }, 400); };
   r.onspeechstart = () => seen.push('speech');
-  r.onstart = () => { seen.push('start' + (Date.now() - t0)); if (my === turn && !done) { panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; clearTimeout(deaf); deaf = setTimeout(finish, second ? HEAR_AGAIN_MS : HEAR_MS); } };
+  r.onstart = () => { begunOnce = true; seen.push('start' + (Date.now() - t0)); if (my === turn && !done) { panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; clearTimeout(deaf); deaf = setTimeout(finish, IOS ? HEAR_IOS_MS : HEAR_MS); } };
   r.onresult = e => {
     // Whole sentence so far, once per alternative the phone offers.
     const n = Math.max(...Array.from(e.results, x => x.length));
@@ -214,7 +222,7 @@ function hear(my, primed, retry) {
   };
   r.onerror = e => finish(/not-allowed|service-not-allowed|audio-capture/.test(e.error) ? 'denied' : e.error);
   r.onend = () => { closed(); if (micOpen === mine) micOpen = null; finish(); };
-  deaf = setTimeout(finish, second ? 8000 : 25000);                  // the first time, the phone asks for permission first
+  deaf = setTimeout(finish, begunOnce && IOS ? 8000 : 25000);        // the first time, the phone asks for permission first
   try { r.start(); } catch (_) { closed(); if (micOpen === mine) micOpen = null; finish('denied'); }
 }
 
@@ -223,7 +231,7 @@ function heard(texts) {
   let p = parseQuestion(texts[0]);
   for (const t of texts.slice(1)) {
     const o = parseQuestion(t);
-    if (!p.runs.length) p.runs = o.runs;
+    if (!p.runs.length && !p.bus && !p.block) { p.runs = o.runs; p.bus = o.bus; p.block = o.block; p.bare = o.bare; }
     if (!p.asks.length) p.asks = o.asks;
     if (!p.depot) p.depot = o.depot;
     if (!p.day) p.day = o.day;
@@ -236,11 +244,11 @@ function heard(texts) {
 function build() {
   panel = document.createElement('div');
   panel.className = 'pav'; panel.hidden = true;
-  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Ask about a run or a bus');
+  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Ask about a run, bus or block');
   panel.innerHTML = `<div class="pav-top"><button type="button" class="pav-x" data-pav="close" aria-label="Close">&times;</button></div>
     <div class="pav-body"><div class="pav-in" aria-live="polite"></div></div>
     <div class="pav-foot">
-      <form class="pav-form" hidden><input type="text" aria-label="Your question" placeholder="Run 411 or bus 3160" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="submit">Ask</button></form>
+      <form class="pav-form" hidden><input type="text" aria-label="Your question" placeholder="Run 411, bus 3160, block 9510" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="submit">Ask</button></form>
       <div class="pav-row"><button type="button" class="pav-mic" data-pav="mic" aria-label="Ask by voice">${MIC}</button></div>
       <div class="pav-hint" aria-live="polite"></div>
       <button type="button" class="pav-type" data-pav="type">Type instead</button>${IOS ? '<button type="button" class="pav-type pav-mute" data-pav="mute" hidden>No sound?</button>' : ''}
@@ -291,7 +299,7 @@ function close() {
   document.body.classList.remove('pam-lock');
   // A link's question is done: a refresh should not ask it again.
   const u = new URL(location.href);
-  if (questionFromUrl(u.search)) { ['ask', 'run', 'bus', 'depot', 'day'].forEach(k => u.searchParams.delete(k)); history.replaceState(history.state, '', u); }
+  if (questionFromUrl(u.search)) { ['ask', 'run', 'bus', 'block', 'depot', 'day'].forEach(k => u.searchParams.delete(k)); history.replaceState(history.state, '', u); }
   if (backTo && backTo.focus) backTo.focus({ preventScroll: true });
 }
 function showForm(on) {
@@ -321,7 +329,7 @@ async function ask(p) {
   pending = a.kind === 'question' ? a : null;
   if (a.kind === 'answer') {
     showForm(!Rec);
-    show((a.bus ? busHtml(a) : '') + (a.run ? `<div class="pav-who">Run ${esc(a.run)} · ${esc(a.depot)}</div><div class="pav-when">${esc(a.when)}</div>` : '') +
+    show((a.bus ? busHtml(a) : a.block ? blockHtml(a) : '') + (a.run ? `<div class="pav-who">Run ${esc(a.run)} · ${esc(a.depot)}</div>${a.block ? '' : `<div class="pav-when">${esc(a.when)}</div>`}` : '') +
       a.facts.map(f => `<div class="pav-fact"><div class="pav-label">${esc(f.label)}</div>${f.big.map(big).join('')}${f.note ? `<div class="pav-note">${esc(f.note)}</div>` : ''}</div>`).join('') +
       (a.all ? wholeHtml(a.all) : '') + (a.note ? `<div class="pav-eg">${esc(a.note)}</div>` : '') + acts(a) +
       (a.differs.length ? `<details class="pav-diff"><summary>! Note about this run</summary>${a.differs.map(t => `<p>${esc(t)}</p>`).join('')}</details>` : ''));
@@ -339,7 +347,13 @@ const acts = a => '<div class="pav-acts"><button type="button" class="pav-act" d
 /** The live bus: number, route, block, how late. */
 const busHtml = a => `<div class="pav-who">Bus ${esc(a.bus)} · <span class="pav-on">Online</span></div>
   <div class="pav-pair"><div><span>Route</span>${esc(a.online.route)}</div><div><span>Block</span>${esc(a.online.block)}</div></div>
-  <div class="pav-when">${esc(a.online.late.charAt(0).toUpperCase() + a.online.late.slice(1))}${a.online.to ? ' · to ' + esc(a.online.to) : ''}</div>${a.run ? '<hr>' : ''}`;
+  <div class="pav-when">${esc(cap(a.online.late))}${a.online.to ? ' · to ' + esc(a.online.to) : ''}</div>${a.run ? '<hr>' : ''}`;
+/** A block: its routes, the bus on it now, then its runs (one run alone is shown whole below). */
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+const blockHtml = a => `<div class="pav-who">Block ${esc(a.block)} · Route ${esc(a.routes.join(', '))}</div><div class="pav-when">${esc(a.when)}</div>
+  ${a.buses.map(b => `<div class="pav-pair one"><div><span>Bus on it now</span>${esc(b.bus)}</div></div><div class="pav-when">${esc((a.buses.length > 1 ? 'Route ' + b.route + ' · ' : '') + cap(b.late) + (b.to ? ' · to ' + b.to : ''))}</div>`).join('')}
+  ${a.liveNote ? `<div class="pav-eg">${esc(a.liveNote)}</div>` : ''}${a.run ? '<hr>' : `<div class="pav-rows">${a.rows.map(r => `<div class="pav-piece"><b>Run ${esc(r.run)} · ${esc(r.depot)}${a.routes.length > 1 ? ' · Route ' + esc(r.routes) : ''}</b>
+    <div><span>${esc(r.from)}</span>${small(r.s)}</div><div><span>${esc(r.to)}</span>${small(r.e)}</div><i>${esc(r.note)}</i></div>`).join('')}</div>`}`;
 /** Everything about a run: start, finish, pay, then a line per piece. */
 const wholeHtml = w => `<div class="pav-pair"><div><span>Start</span>${small(w.start)}</div><div><span>Finish</span>${small(w.finish)}</div></div>
   <div class="pav-when">${[w.pay ? 'Pay ' + w.pay + ' hours' : '', w.swing ? 'Swing ' + w.swing : ''].filter(Boolean).map(esc).join(' · ')}</div>
