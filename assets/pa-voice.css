@@ -41,6 +41,7 @@
 
 .pav hr { border: 0; border-top: 1px solid rgba(10,30,70,.2); margin: 16px 0; }
 .pav-on { color: #12753a; }
+.pav-on.off { color: #6b2fa0; }
 .pav-pair { display: flex; justify-content: center; gap: 28px; margin-top: 14px; font-size: 36px; font-weight: 600; line-height: 1.1; }
 .pav-pair span, .pav-piece span { display: block; font-size: 17px; font-weight: 600; color: #0b4ea2; line-height: 1.3; }
 .pav-pair small, .pav-piece small { display: block; font-size: 15px; font-weight: 500; line-height: 1.2; }

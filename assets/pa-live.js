@@ -321,31 +321,31 @@ async function onlineBuses() {
   }
   return out.sort((a, b) => b.ts - a.ts);
 }
+const SEEN_DAYS = 14;                  // as the Live page's search: older sightings don't count
+/** Where buses were last seen, newest first: [{ vehicleId, block, route, ts }], one
+ *  per block and route, from the poller's state.json and what this phone saw. */
+export async function sightings() {
+  const now = Date.now(), st = await (await fetch(STATE_URL + '?t=' + now)).json();
+  return [...Object.values(st.blocks || {}).map(b => ({ vehicleId: String(b.vehicleId || ''), block: String(b.blockId || ''), route: String(b.routeId || ''), ts: b.lastSeenAtMs || b.endedAtMs || 0 })),
+    ...readPairs().map(r => ({ block: r[0], route: r[1], vehicleId: r[2], ts: r[3] }))]
+    .filter(r => r.block && /^\d+$/.test(r.vehicleId) && +r.vehicleId && r.ts > now - SEEN_DAYS * 86400000).sort((a, b) => b.ts - a.ts);
+}
 /** { ok, buses } online on a block now: mostly one, but a number can be out on two routes. */
 export async function findOnBlock(block) {
   const all = await onlineBuses();
-  return { ok: !!all, buses: (all || []).filter((b, i, a) => b.block === String(block) && a.findIndex(x => x.vehicleId === b.vehicleId) === i) };
+  return { ok: !!all, all: all || [], buses: (all || []).filter((b, i, a) => b.block === String(block) && a.findIndex(x => x.vehicleId === b.vehicleId) === i) };
 }
 /**
- * { ok, bus, last }: `bus` = { vehicleId, route, block, late, destination } when
- * SEPTA's live feed has it now, else null (offline). `last` = where the poller
- * saw it earlier today ({ route, block, ts }), or null. ok false = SEPTA did not
- * answer, which is not the same as offline.
+ * { ok, bus, all }: `bus` = { vehicleId, route, block, late, destination } when
+ * SEPTA's live feed has it now, else null, with `all` buses online. ok false =
+ * SEPTA did not answer, which is not the same as offline.
  */
 export async function findBus(vid) {
-  const all = await onlineBuses(), now = Date.now();
-  if (!all) return { ok: false, bus: null, last: null };
+  const all = await onlineBuses();
+  if (!all) return { ok: false, bus: null };
   const hits = all.filter(b => b.vehicleId === String(vid));
-  if (hits.length) return { ok: true, bus: hits[0], last: null };
-  let last = null;
-  try {
-    const st = await (await fetch(STATE_URL + '?t=' + now)).json(), today = new Date(now).toDateString();
-    for (const b of Object.values(st.blocks || {})) {
-      const ts = b.lastSeenAtMs || 0;
-      if (String(b.vehicleId) === String(vid) && new Date(ts).toDateString() === today && (!last || ts > last.ts)) last = { route: String(b.routeId || ''), block: String(b.blockId || ''), ts };
-    }
-  } catch (_) {}
-  return { ok: true, bus: null, last };
+  if (hits.length) return { ok: true, bus: hits[0] };
+  return { ok: true, bus: null, all };
 }
 
 /** Plain-language one-liner (kept for callers that want text, not a card). */

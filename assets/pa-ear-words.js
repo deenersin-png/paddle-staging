@@ -26,7 +26,7 @@ export function sentences() {
   ENDS.forEach((e, i) => out.push(e));
   runs.forEach((r, i) => { if (i % 12 === 0) out.push('what time does run ' + r + ' ' + ['pull out', 'pull in', 'finish'][i / 12 % 3], 'what route is run ' + r + ' on', 'what block is run ' + r + ' on'); });
   fours.forEach((f, i) => { if (i % 20 === 0) out.push('where is bus ' + f, 'what run is bus ' + f + ' on', 'what bus is on block ' + f); });
-  out.push('rail', 'bus', 'trolley', 'zero', 'and', 'number', 'run number', 'bus number', 'block number', 'alternate', '[unk]');
+  out.push('rail', 'bus', 'block', 'run', 'the bus', 'the block', 'the run', 'trolley', 'zero', 'and', 'number', 'run number', 'bus number', 'block number', 'alternate', '[unk]');
   return out;
 }
 

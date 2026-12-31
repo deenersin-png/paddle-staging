@@ -9,7 +9,7 @@
 //   isHere()                  Promise: already downloaded to this phone
 //   load(onProgress)          download once (0..1), start it; Promise
 //   listen({ onStart, onLevel }) -> { done: Promise<{ text, why }>, stop() }
-//        call it straight from the tap. why: '' | 'nothing' | 'silent' (the mic
+//        call it straight from the tap (auto: a follow-up without one). why: '' | 'nothing' | 'silent' (the mic
 //        gives no sound at all) | 'denied' | 'failed'. The mic is closed when done.
 //
 // It may listen before load() is through: the sound is kept until then.
@@ -111,14 +111,15 @@ function send(data, sampleRate) {
 
 // ---- one question ---------------------------------------------------------------
 
-export function listen({ onStart = () => {}, onLevel = () => {} } = {}) {
-  let ctx = null, stream = null, node = null, over = false, finish, kept = [], timer = 0;
+let lastCtx = null;            // the last question's AudioContext, for a follow-up that no tap starts
+export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } = {}) {
+  let ctx = null, stream = null, src = null, node = null, over = false, finish, kept = [], timer = 0;
   let said = '', now = '', changed = 0, loud = 0, ended = false, openedAt = 0, hearingAt = 0, peak = 0;
   const done = new Promise(ok => { finish = ok; });
   const end = async why => {
     if (over) return;
     over = true; clearInterval(timer);
-    if (node) { node.onaudioprocess = null; node.disconnect(); }
+    if (node) { node.onaudioprocess = null; node.disconnect(); src.disconnect(); }
     if (stream) stream.getTracks().forEach(t => t.stop());
     // The last words: the running text lags behind. Also empties the recognizer.
     if (ready && rate) {
@@ -129,7 +130,7 @@ export function listen({ onStart = () => {}, onLevel = () => {} } = {}) {
     }
     hears = () => {};
     old = sent;
-    if (ctx) await Promise.race([ctx.close().catch(() => {}), new Promise(r => setTimeout(r, 600))]);
+    if (ctx) await Promise.race([ctx.suspend().catch(() => {}), new Promise(r => setTimeout(r, 600))]);
     const text = clean((said + ' ' + now).trim());
     finish({ text: why ? '' : text, why: why || (text ? '' : 'nothing'), peak });
   };
@@ -140,13 +141,16 @@ export function listen({ onStart = () => {}, onLevel = () => {} } = {}) {
   };
   (async () => {
     try {
-      ctx = new AC();                                 // in the tap, or it stays paused
+      // A new one belongs in the tap, or it stays paused; one from an earlier tap may go on.
+      if (auto && lastCtx && lastCtx.state !== 'closed') ctx = lastCtx;
+      else { if (lastCtx) lastCtx.close().catch(() => {}); ctx = lastCtx = new AC(); }
       const wake = ctx.resume();
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (over) { stream.getTracks().forEach(t => t.stop()); return; }
       await Promise.race([wake, new Promise(r => setTimeout(r, 500))]);
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});       // allowed once the mic is open
     } catch (e) { return end(e && /NotAllowed|Security/.test(e.name) ? 'denied' : 'failed'); }
-    const src = ctx.createMediaStreamSource(stream);
+    src = ctx.createMediaStreamSource(stream);
     node = ctx.createScriptProcessor(4096, 1, 1);
     node.onaudioprocess = e => {
       const d = new Float32Array(e.inputBuffer.getChannelData(0));

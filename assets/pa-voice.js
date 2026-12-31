@@ -83,26 +83,35 @@ function speak(text, done) {
 const hush = () => { if (synth) synth.cancel(); };
 
 /** Read the answer; if the browser won't (page not touched yet), say so on the button. */
-function readOut(text) {
+function readOut(text, listenAfter) {
   lastSay = text;
   if ($('pav-mute')) $('pav-mute').hidden = false;
   const my = turn, b = panel.querySelector('[data-pav="hear"]');
-  if (!synth) { if (b) b.hidden = true; return; }
+  const next = () => { if (listenAfter) listenNext(my); };
+  if (!synth) { if (b) b.hidden = true; next(); return; }
   micClosed().then(async () => {
     for (const again of [false, true]) {
       if (my !== turn) return;
-      const u = sayAnswer();
-      await wait(1500);
-      if (u.started) return;
+      let ended = false;
+      const u = sayAnswer(() => { ended = true; });
+      for (let i = 0; i < 15 && !ended; i++) await wait(100);
+      if (u.started) {
+        if (!listenAfter) return;
+        // Some iPhones never tell the end of a line.
+        for (let i = 0; i < text.length + 20 && !ended && my === turn; i++) await wait(100);
+        await wait(250);
+        return next();
+      }
       if (!again && my === turn) { synth.cancel(); await wait(200); }        // iPhones can get stuck: once more
     }
     if (my === turn && b) { b.textContent = 'Hear it'; b.classList.add('go'); }
+    next();
   });
 }
 /** Speak the answer over the speaker; the audio session goes back after it. */
-function sayAnswer() {
+function sayAnswer(done) {
   audio(WAYS[way]);
-  const u = speak(lastSay, () => { if (voiceNow === u) audio('auto'); });
+  const u = speak(lastSay, () => { if (voiceNow === u) audio('auto'); if (done) done(); });
   return u;
 }
 
@@ -124,20 +133,28 @@ function stopListening() {
   if (panel) { panel.classList.remove('hearing'); panel.style.removeProperty('--lv'); }
 }
 
-function listen() {
+// A question from the app is followed by listening, without another tap (deen):
+// once it has been spoken. Only so many times in a row, then the mic waits for a tap.
+const AUTO_MAX = 3;
+let autos = 0;
+const listenNext = my => { if (my === turn && pending && canHear && autos < AUTO_MAX && !panel.hidden && !document.hidden) { autos++; listen(true); } };
+
+function listen(auto) {
   if (!canHear) { typeInstead('Voice isn’t available in this browser. Type your question.'); return; }
   stopListening();
   const my = ++turn;
+  if (!auto) autos = 0;
   hush(); audio('auto');
-  show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
-  if (IOS) hearIos(my); else if (micOpen) micClosed().then(() => { if (my === turn) hear(my); }); else hear(my);
+  if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
+  else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
+  if (IOS) hearIos(my, auto); else if (micOpen) micClosed().then(() => { if (my === turn) hear(my); }); else hear(my);
 }
 const listening = () => { showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
 
 /** iPhone: the app's own listener. The first time, it is downloaded. */
 let here = false, again = false;
 if (IOS) ear.isHere().then(v => { here = here || v; });   // known before the tap: the mic must open right in it
-async function hearIos(my) {
+async function hearIos(my, auto) {
   // A line in the tap itself lets the answer speak later.
   if (!(voiceNow && voiceNow.started)) { const u = speak(' '); if (u) u.volume = 0; }
   if (!here) {
@@ -148,6 +165,7 @@ async function hearIos(my) {
   ear.load().catch(() => {});                        // it may still be starting: the sound is kept
   let broken = false;
   const s = rec = ear.listen({
+    auto,
     onStart: () => { if (my === turn) listening(); },
     onLevel: v => { if (my === turn && panel) panel.style.setProperty('--lv', Math.min(1, v * 3).toFixed(2)); }
   });
@@ -160,9 +178,16 @@ async function hearIos(my) {
   if (text) { again = false; return heard([text]); }
   if (broken) { here = false; return typeInstead('The listener didn’t start. Close the app and open it again, or type your question.'); }
   if (why === 'denied') return typeInstead('The microphone is off for this app. Type your question, or allow the microphone in your phone’s settings.');
-  if (why === 'silent' && !again) { again = true; return hearIos(my); }        // a dead mic: open it once more
+  if (why === 'silent' && !again) { again = true; return hearIos(my, auto); }        // a dead mic: open it once more
   again = false;
-  show(`<div class="pav-say">I didn’t hear a question. Tap the mic and ask again.</div><div class="pav-note">Mic: ${esc(why)} ${Math.round((peak || 0) * 100)}</div>`);
+  missed(why === 'nothing' ? '' : 'Mic: ' + why + ' ' + Math.round((peak || 0) * 100));
+}
+/** Nothing understood: ask again, out loud, and listen. After a few times, wait for a tap. */
+function missed(note) {
+  if (autos >= 2) { autos = 0; $('pav-hint').textContent = pending ? 'Tap and answer' : 'Tap and ask'; return; }
+  const q = pending || { kind: 'question', say: 'Which run, bus or block number?', options: [], asked: null };
+  pending = q;
+  present({ ...q, aloud: 'I didn’t get that. ' + q.say, note });
 }
 function offer() {
   show(`<div class="pav-say">Set up the listener</div><div class="pav-eg">The app needs its own listener to hear you every time. It is ${ear.megabytes} MB and downloads once. Wi-Fi is best.</div>
@@ -195,7 +220,7 @@ function hear(my) {
     if (my !== turn) return;
     if (texts.length) return heard(texts);
     if (fail === 'denied') return typeInstead('The microphone is off for this app. Type your question, or allow the microphone in your phone’s settings.');
-    typeInstead('I didn’t hear anything. Tap the mic to try again, or type your question.');
+    missed();
   };
   r.onstart = () => { if (my === turn && !done) { listening(); clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
   r.onresult = e => {
@@ -249,13 +274,13 @@ function build() {
     else if (k === 'mic') listen();
     else if (k === 'get') getEar();
     else if (k === 'type') { ++turn; stopListening(); hush(); showForm(true); $('pav-hint').textContent = canHear ? 'Or tap the mic and ask' : ''; }
-    else if (k === 'hear') { b.textContent = 'Hear it again'; b.classList.remove('go'); sayAnswer(); }
+    else if (k === 'hear') { if (rec) { ++turn; stopListening(); } b.textContent = 'Hear it again'; b.classList.remove('go'); sayAnswer(); }
     else if (k === 'mute') {
       way = (way + 1) % WAYS.length;
       try { localStorage.setItem(WAY_KEY, WAYS[way]); } catch (_) {}
       hush(); audio('auto');
       $('pav-hint').textContent = 'Trying sound ' + (way + 1) + ' of ' + WAYS.length + '. Turn the volume up and the silent switch off, too.';
-      setTimeout(sayAnswer, 300);
+      setTimeout(() => sayAnswer(), 300);
     }
     else if (k === 'opt') ask(pending.options[+b.dataset.i].set);
   });
@@ -313,7 +338,12 @@ async function ask(p) {
   show('<div class="pav-eg">Looking it up…</div>');
   const a = await answer(asked, context());
   if (my !== turn) return;
+  if (a.kind !== 'question') autos = 0;
   pending = a.kind === 'question' ? a : null;
+  present(a);
+}
+/** Show an answer or a question, and say it. */
+function present(a) {
   if (a.kind === 'answer') {
     showForm(!canHear);
     show((a.bus ? busHtml(a) : a.block ? blockHtml(a) : '') + (a.run ? `<div class="pav-who">Run ${esc(a.run)} · ${esc(a.depot)}</div>${a.block ? '' : `<div class="pav-when">${esc(a.when)}</div>`}` : '') +
@@ -327,18 +357,18 @@ async function ask(p) {
       opts(a) +
       acts(a), a.kind === 'question' ? 'Tap and answer' : '');
   }
-  readOut(a.aloud || a.say);
+  readOut(a.aloud || a.say, a.kind === 'question');
 }
 const opts = a => a.options && a.options.length ? `<div class="pav-opts">${a.options.map((o, i) => `<button type="button" data-pav="opt" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '';
 const acts = a => '<div class="pav-acts"><button type="button" class="pav-act" data-pav="hear">Hear it again</button>' + paddleBtn(a) + '</div>';
 /** The live bus: number, route, block, how late. */
-const busHtml = a => `<div class="pav-who">Bus ${esc(a.bus)} · <span class="pav-on">Online</span></div>
+const busHtml = a => `<div class="pav-who">Bus ${esc(a.bus)} · <span class="pav-on${a.online.tag === 'Online' ? '' : ' off'}">${esc(a.online.tag)}</span></div>
   <div class="pav-pair"><div><span>Route</span>${esc(a.online.route)}</div><div><span>Block</span>${esc(a.online.block)}</div></div>
-  <div class="pav-when">${esc(cap(a.online.late))}${a.online.to ? ' · to ' + esc(a.online.to) : ''}</div>${a.run ? '<hr>' : ''}`;
+  <div class="pav-when">${esc(cap(a.online.text))}</div>${a.run ? '<hr>' : ''}`;
 /** A block: its routes, the bus on it now, then its runs (one run alone is shown whole below). */
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const blockHtml = a => `<div class="pav-who">Block ${esc(a.block)} · Route ${esc(a.routes.join(', '))}</div><div class="pav-when">${esc(a.when)}</div>
-  ${a.buses.map(b => `<div class="pav-pair one"><div><span>Bus on it now</span>${esc(b.bus)}</div></div><div class="pav-when">${esc((a.buses.length > 1 ? 'Route ' + b.route + ' · ' : '') + cap(b.late) + (b.to ? ' · to ' + b.to : ''))}</div>`).join('')}
+  ${a.buses.map(b => `<div class="pav-pair one"><div><span>${b.route ? 'Bus on it now' : 'Bus'}</span>${esc(b.bus)}</div></div><div class="pav-when">${esc((a.buses.length > 1 ? 'Route ' + b.route + ' · ' : '') + cap(b.late) + (b.to ? ' · to ' + b.to : ''))}</div>`).join('')}
   ${a.liveNote ? `<div class="pav-eg">${esc(a.liveNote)}</div>` : ''}${a.run ? '<hr>' : `<div class="pav-rows">${a.rows.map(r => `<div class="pav-piece"><b>Run ${esc(r.run)} · ${esc(r.depot)}${a.routes.length > 1 ? ' · Route ' + esc(r.routes) : ''}</b>
     <div><span>${esc(r.from)}</span>${small(r.s)}</div><div><span>${esc(r.to)}</span>${small(r.e)}</div><i>${esc(r.note)}</i></div>`).join('')}</div>`}`;
 /** Everything about a run: start, finish, pay, then a line per piece. */

@@ -21,9 +21,10 @@
 // ==========================================================================
 import {
   PADDLE_BASE, loadSeasons, seasonFor, loadCalendarDays, loadCalendarOverrides, dayTypeFor, loadPaddle,
-  loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES, gtfsRoutesOfLabel
+  loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES, gtfsRoutesOfLabel,
+  getRun, pieceTrips, blockStatus, minToMs, isoDate, daysBetween, shortPlace
 } from './pa-schedule.js';
-import { findBus, findOnBlock, aliasesOf } from './pa-live.js';
+import { findBus, findOnBlock, sightings, aliasesOf } from './pa-live.js';
 
 export const ASKS = ['pullout', 'pullin', 'finish', 'route', 'block'];
 
@@ -168,13 +169,19 @@ export function parseQuestion(text) {
   if (!named.length && !out.bus && !out.block && loose.length === 1 && /^\d{4}$/.test(loose[0])) { out.bus = loose.pop(); out.bare = true; }
   out.runs = [...new Set((named.length ? named : out.bus || out.block ? [] : loose).map(runNumber).filter(Boolean))];
   if (named.length) out.bus = out.block = '';
+  // "Bus" or "block" with no number yet: the number may follow in the next answer.
+  if (!out.runs.length && !out.bus && !out.block) { const w = s.match(/\b(bus|block|run)\b/); if (w) out.want = w[1]; }
   if (out.bus) out.block = '';
   return out;
 }
 
 /** A follow-up fills in or replaces what the first question said. */
 export function merge(asked, more) {
-  const b = more || {}, a = b.bus || b.block ? {} : asked || {};      // a bus or block number starts a new question
+  const b = { ...more }, was = asked || {};
+  // "Block" after "Bus or block 9510?", and "9510" after "Which block number?".
+  if (was.bare && was.bus && (b.want === 'bus' || b.want === 'block')) b[b.want] = was.bus;
+  else if (b.bare && b.bus && was.want) { b.bare = false; if (was.want === 'block') { b.block = b.bus; b.bus = ''; } }
+  const a = b.bus || b.block ? {} : was;               // a bus or block number starts a new question
   // "Rail" after "which one, Bus or Rail?" keeps the depot's name.
   const depot = b.depot ? { family: b.depot.family || (a.depot && a.depot.family) || '', kinds: b.depot.kinds || [], label: b.depot.label } : a.depot || null;
   return {
@@ -183,7 +190,7 @@ export function merge(asked, more) {
     depot, day: b.day || a.day || null, version: b.version || a.version || '',
     bus: b.bus || (b.runs && b.runs.length ? '' : a.bus) || '',
     block: b.block || (b.runs && b.runs.length ? '' : a.block) || '',
-    bare: !!(b.bus ? b.bare : a.bare)
+    bare: !!(b.bus ? b.bare : a.bare), want: b.bus || b.block || (b.runs && b.runs.length) ? '' : b.want || a.want || ''
   };
 }
 
@@ -333,7 +340,17 @@ const lateText = n => n > 0 ? n + (n === 1 ? ' minute late' : ' minutes late') :
  *  counted on the bus's own (late) clock, so a relief it has not reached yet is
  *  still the first run's. -> [{ d, type, iso, run }] */
 async function runsOnBlock(bus, today, now) {
-  const at = now.getHours() * 60 + now.getMinutes() - bus.late;
+  const found = (await piecesOnBlock(bus.block, today, now, bus.late)).filter(f => f.piece.startMin <= f.min && f.min < f.piece.endMin);
+  // One block number can be out twice, on two routes: take the bus's route.
+  const same = found.filter(f => onRoute(f.piece, bus.route));
+  return same.length ? same : found;
+}
+const onRoute = (p, route) => gtfsRoutesOfLabel(p.routeLabel).some(r => aliasesOf(r).includes(route) || aliasesOf(route).includes(r));
+
+/** Every piece of work on a block on the days that can be running now, by the
+ *  paddles: [{ d, type, iso, min, run, piece }], `min` = now on that day's clock. */
+async function piecesOnBlock(block, today, now, late = 0) {
+  const at = now.getHours() * 60 + now.getMinutes() - late;
   // Yesterday's runs past midnight and tomorrow's night runs that pull out this evening.
   const days = [[today, at], ...(at < 6 * 60 ? [[addDays(today, -1), at + 1440]] : []), ...(at >= 20 * 60 ? [[addDays(today, 1), at - 1440]] : [])];
   const found = [];
@@ -347,30 +364,92 @@ async function runsOnBlock(bus, today, now) {
       const rows = await loadPaddle(d.slug, type, iso);
       if (!rows.size) throw new Error('no paddle ' + d.slug);
       for (const row of rows.values()) {
-        if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some(i => String(row['b' + i] || '').trim() === bus.block)) continue;
+        if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some(i => String(row['b' + i] || '').trim() === block)) continue;
         const run = normalizeRun(row, type);
-        for (const p of run.pieces) if (p.block === bus.block && p.startMin <= min && min < p.endMin) { found.push({ d, type, iso, run, piece: p }); break; }
+        for (const p of run.pieces) if (p.block === block && p.startMin != null && p.endMin != null) found.push({ d, type, iso, min, run, piece: p });
       }
     }));
   }
-  // One block number can be out twice, on two routes: take the bus's route.
-  const same = found.filter(f => gtfsRoutesOfLabel(f.piece.routeLabel).some(r => aliasesOf(r).includes(bus.route) || aliasesOf(bus.route).includes(r)));
-  return same.length ? same : found;
+  return found;
+}
+
+/**
+ * A bus that is not on the live feed, by the Live page's rules (block-tracker's
+ * annotateLayovers): SEPTA's feed drops a bus at the terminal, so its block's
+ * timetable says what it does. `seen` = its last sighting { vehicleId, block, route, ts }.
+ *   { state: 'layover', at, next, nextRoute }   between two trips, not pulled in
+ *   { state: 'trip', to }                       should be on a trip: no signal
+ *   null    pulled in, last trip over, not out yet, or another bus has the block now
+ */
+async function offFeed(seen, rows, online, today, now) {
+  const mine = await piecesOnBlock(seen.block, today, now);
+  // The stretch from pull out to pull in that is running now: reliefs and route changes follow on.
+  const byDay = new Map();
+  for (const f of mine) byDay.set(f.iso, [...(byDay.get(f.iso) || []), f]);
+  for (const list of byDay.values()) {
+    list.sort((a, b) => a.piece.startMin - b.piece.startMin);
+    const outs = [];
+    for (const f of list) {
+      const o = outs.find(o => o[o.length - 1].piece.endMin === f.piece.startMin && !/^I$/i.test(o[o.length - 1].piece.endType));
+      if (o) o.push(f); else outs.push([f]);
+    }
+    const out = outs.find(o => o[0].min >= o[0].piece.startMin && o[0].min < o[o.length - 1].piece.endMin && o.some(f => onRoute(f.piece, seen.route)));
+    if (!out) continue;
+    const { iso, min } = out[0], since = minToMs(iso, out[0].piece.startMin) - 30 * 60000;
+    const same = b => b.block === seen.block && b.vehicleId !== seen.vehicleId && out.some(f => onRoute(f.piece, b.route));
+    if (seen.ts < since || online.some(same) || rows.some(r => r.ts > seen.ts && same(r))) return null;
+    const trips = [];
+    for (const f of out) {
+      const run = await getRun(f.d.slug, f.type, f.run.runNo, f.iso);
+      const p = run && run.pieces.find(p => p.block === seen.block && p.startMin === f.piece.startMin);
+      if (p) for (const t of await pieceTrips(p, f.type)) trips.push({ ...t, on: f.piece.routeLabel });
+    }
+    const st = blockStatus(trips.sort((a, b) => a.s - b.s), min);
+    if (!st) return null;
+    if (st.state === 'layover') return { state: 'layover', at: shortPlace(st.prev.last || st.next.first), next: st.next.s, nextRoute: st.next.on };
+    if (st.state === 'in_service') return { state: 'trip', to: shortPlace(st.trip.last), nextRoute: st.trip.on };
+    return null;
+  }
+  return null;
 }
 const daysFrom = (a, b) => a === b ? 0 : a < b ? 1 : -1;
 
+// "Transit Center & Bus" as words.
+const sayPlace = t => String(t || 'the terminal').replace(/&/g, ' and ').replace(/\s+/g, ' ');
+// As the Live page: no time and no "today", the last stamp can be hours old; older ones get the day.
+function seenDay(ts, now) {
+  const d = new Date(ts);
+  if (d.getHours() < 4) d.setDate(d.getDate() - 1);                       // after midnight belongs to the evening before
+  const ago = daysBetween(isoDate(d), isoDate(now));
+  return ago <= 1 ? '' : 'on ' + (ago < 7 ? DAY_NAMES[d.getDay()] : MONTHS[d.getMonth()].replace(/^./, c => c.toUpperCase()) + ' ' + d.getDate()) + ', ';
+}
+
 async function findTheBus(vid, ctx) {
   const now = ctx.now || new Date(), today = ctx.today || todayIso();
-  const { ok, bus, last } = await (ctx.findBus || findBus)(vid);
+  const { ok, bus: live, all: fleet } = await (ctx.findBus || findBus)(vid);
+  let bus = live, off = null;
   if (!ok) return message('SEPTA’s live data isn’t answering, so I can’t look up bus ' + vid + '. Try again in a minute.');
   const n = sayBlock(vid);
   if (!bus) {
-    const t = last ? fmtClock(new Date(last.ts).getHours() * 60 + new Date(last.ts).getMinutes()) : '';
-    return { kind: 'message', say: 'Bus ' + vid + ' is currently offline.', aloud: 'Bus ' + n + ' is currently offline.' + (last ? ' It was on route ' + sayRoute(last.route) + ', block ' + sayBlock(last.block) + ' at ' + t + '.' : ''),
-      note: last ? 'Earlier today: route ' + last.route + ', block ' + last.block + ' at ' + t + '.' : '', asked: null };
+    let rows = [];
+    try { rows = await (ctx.sightings || sightings)(); } catch (_) {}
+    const seen = rows.find(r => r.vehicleId === vid);
+    if (seen) off = await offFeed(seen, rows, fleet || [], today, now).catch(() => undefined);
+    if (!off) {
+      const day = seen ? seenDay(seen.ts, now) : '', on = seen ? 'route ' : '';
+      const tail = off === null && seen ? ' It is most likely not in service.' : '';     // undefined: the schedule didn't load
+      return { kind: 'message', say: 'Bus ' + vid + ' is currently offline.',
+        aloud: 'Bus ' + n + ' is currently offline.' + (seen ? ' It was last seen ' + day + 'on route ' + sayRoute(seen.route) + ', block ' + sayBlock(seen.block) + '.' + tail : ''),
+        note: seen ? 'Last seen ' + day + 'on ' + on + seen.route + ', block ' + seen.block + '.' + tail : '', asked: null };
+    }
+    bus = { route: off.nextRoute || seen.route, block: seen.block, late: 0 };
   }
-  const head = 'Bus ' + n + ' is on route ' + sayRoute(bus.route) + ', block ' + sayBlock(bus.block) + ', ' + lateText(bus.late) + '. ';
-  const out = { kind: 'answer', bus: vid, online: { route: bus.route, block: bus.block, late: lateText(bus.late), to: bus.destination }, facts: [], differs: [], paddle: '' };
+  const nextAt = off && off.next != null ? clock(off.next) : '';
+  const head = off && off.state === 'layover' ? 'Bus ' + n + ' is currently on layover at ' + sayPlace(off.at) + '. Its next trip leaves at ' + nextAt + ' on route ' + sayRoute(bus.route) + ', block ' + sayBlock(bus.block) + '. '
+    : off ? 'Bus ' + n + ' has no live signal right now. By the schedule it should be on a trip to ' + sayPlace(off.to) + ', on route ' + sayRoute(bus.route) + ', block ' + sayBlock(bus.block) + '. '
+    : 'Bus ' + n + ' is on route ' + sayRoute(bus.route) + ', block ' + sayBlock(bus.block) + ', ' + lateText(bus.late) + '. ';
+  const out = { kind: 'answer', bus: vid, facts: [], differs: [], paddle: '', online: { route: bus.route, block: bus.block, tag: !off ? 'Online' : off.state === 'layover' ? 'On layover' : 'No live signal',
+    text: !off ? lateText(bus.late) + (bus.destination ? ' · to ' + bus.destination : '') : off.state === 'layover' ? 'At ' + off.at + ' · next trip ' + nextAt : 'By the schedule, on a trip to ' + off.to } };
   let hits;
   try { hits = await runsOnBlock(bus, today, now); } catch (_) { return { ...out, note: 'I couldn’t load the paddles, so I don’t know the run.', say: head + 'I couldn’t load the paddles, so I don’t know the run.' }; }
   if (hits.length !== 1) {
@@ -418,6 +497,15 @@ async function findTheBlock(asked, ctx) {
   const which = iso === today ? 'today' : iso ? 'on ' + DAY_NAMES[dowOf(iso)] : 'on the ' + DAY_TITLE[day.alt ? 'alternate' : day.type].toLowerCase();
   if (!hits.length) return question('There is no block ' + block + ' ' + which + '. Which block number?', [], null);
   const L = live && await live, buses = L ? L.buses : [];
+  let rest = null;
+  if (L && L.ok && !buses.length) {
+    try {
+      const rows = await (ctx.sightings || sightings)(), seen = rows.find(r => r.block === block);
+      const off = seen && await offFeed(seen, rows, L.all || [], today, now);
+      if (off) rest = { bus: seen.vehicleId, ...off };
+    } catch (_) {}
+  }
+  const restText = !rest ? '' : rest.state === 'layover' ? 'on layover at ' + rest.at + ', next trip ' + clock(rest.next) : 'no live signal, by the schedule on a trip to ' + rest.to;
   // One line per stretch a run has the block; a route change is the same stretch.
   const rows = [];
   for (const h of hits) {
@@ -437,13 +525,14 @@ async function findTheBlock(asked, ctx) {
   }));
   const say = ['Block ' + n + (iso === today ? '' : ', ' + which) + ', ' + (routes.length > 1 ? 'routes ' : 'route ') + list(routes.map(sayRoute))];
   for (const b of buses) say.push('Bus ' + sayBlock(b.vehicleId) + ' is on it now, ' + (buses.length > 1 ? 'on route ' + sayRoute(b.route) + ', ' : '') + lateText(b.late));
-  if (L && !buses.length) say.push(L.ok ? 'No bus is online on it right now' : 'SEPTA’s live data isn’t answering, so I don’t know the bus');
+  if (rest) say.push('Bus ' + sayBlock(rest.bus) + ' has it, ' + sayPlace(restText));
+  else if (L && !buses.length) say.push(L.ok ? 'No bus is online on it right now' : 'SEPTA’s live data isn’t answering, so I don’t know the bus');
   const all = one && one.sure ? whole(one.run) : null;
   if (all) say.push('Run ' + one.run.runNo + ', ' + one.depot + ', ' + all.say);
   else for (const r of list2) say.push('Run ' + r.run + ', ' + r.depot + (r.s ? ', ' + (SAY_FROM[r.from] || 'from') + ' ' + r.s + ', ' + (SAY_TO[r.to] || 'until') + ' ' + r.e : ', check the paddle'));
   return {
     kind: 'answer', block, routes, facts: [], when: [iso ? (iso === today ? 'Today, ' : '') + fmtDate(iso) : '', DAY_TITLE[hits[0].type], other ? season.label : ''].filter(Boolean).join(' · '),
-    buses: buses.map(b => ({ bus: b.vehicleId, route: b.route, late: lateText(b.late), to: b.destination })), liveNote: L && !buses.length ? (L.ok ? 'No bus is online on this block right now.' : 'SEPTA’s live data isn’t answering, so I don’t know the bus.') : '',
+    buses: rest ? [{ bus: rest.bus, late: restText }] : buses.map(b => ({ bus: b.vehicleId, route: b.route, late: lateText(b.late), to: b.destination })), liveNote: L && !buses.length && !rest ? (L.ok ? 'No bus is online on this block right now.' : 'SEPTA’s live data isn’t answering, so I don’t know the bus.') : '',
     ...(all ? { run: one.run.runNo, depot: one.depot, all } : { rows: list2 }),
     say: say.join('. ') + '.',
     differs: one && !other ? await runDiffers(one.slug, one.type, one.run.runNo).catch(() => []) : [], paddle: one && !other ? printPaddleUrl(one.slug, one.run.runNo, one.type, iso) : ''
@@ -455,7 +544,7 @@ export async function answer(asked, context = {}) {
     if (asked && asked.bus && asked.bare) {
       // Just "9510": a bus or a block?
       const b = await findTheBlock({ block: asked.bus }, context).catch(() => null);
-      if (b && b.kind === 'answer') return question('Bus or block ' + asked.bus + '?', [{ label: 'Bus ' + asked.bus, set: { bus: asked.bus } }, { label: 'Block ' + asked.bus, set: { block: asked.bus } }], null);
+      if (b && b.kind === 'answer') return question('Bus or block ' + asked.bus + '?', [{ label: 'Bus ' + asked.bus, set: { bus: asked.bus } }, { label: 'Block ' + asked.bus, set: { block: asked.bus } }], asked);
     }
     return asked && asked.bus ? await findTheBus(asked.bus, context) : asked && asked.block ? await findTheBlock(asked, context) : await find(asked, context);
   } catch (_) { return message(NO_DATA, asked); }
@@ -463,7 +552,7 @@ export async function answer(asked, context = {}) {
 
 async function find(asked, ctx) {
   const q = merge(null, asked), today = ctx.today || todayIso();
-  if (!q.runs.length) return question('Which run, bus or block number?', [], q);
+  if (!q.runs.length) return question(q.want ? 'Which ' + q.want + ' number?' : 'Which run, bus or block number?', [], q);
   if (q.runs.length > 1) return question('Which run?', q.runs.map(r => ({ label: 'Run ' + r, set: { runs: [r] } })), q);
   const runNo = q.runs[0];
 
