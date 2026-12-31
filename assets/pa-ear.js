@@ -7,7 +7,8 @@
 //
 //   supported                 can this browser run it
 //   isHere()                  Promise: already downloaded to this phone
-//   load(onProgress)          download once (0..1), start it; Promise
+//   download(onProgress)      get it once (0..1); Promise. Goes on where an earlier try stopped
+//   load()                    start it (gets it first if need be); Promise
 //   listen({ onStart, onLevel }) -> { done: Promise<{ text, why }>, stop() }
 //        call it straight from the tap (auto: a follow-up without one). why: '' | 'nothing' | 'silent' (the mic
 //        gives no sound at all) | 'denied' | 'failed'. The mic is closed when done.
@@ -50,25 +51,56 @@ function store(mode, work) {
 const has = name => store('readonly', s => s.count(HOME + '/' + name)).then(n => n > 0);
 export const isHere = () => supported ? Promise.all([has('extracted.ok'), has('downloaded.ok')]).then(a => a[0] || a[1]).catch(() => false) : Promise.resolve(false);
 
-async function download(onProgress) {
-  const res = await fetch(MODEL);
-  if (!res.ok) throw new Error('download ' + res.status);
-  const all = new Uint8Array(MODEL_BYTES), rd = res.body.getReader();
-  let n = 0;
-  for (;;) {
-    const { done, value } = await rd.read();
-    if (done) break;
-    if (n + value.length > MODEL_BYTES) throw new Error('download size');
-    all.set(value, n); n += value.length;
-    onProgress(n / MODEL_BYTES);
+// In pieces, each kept on the phone as it comes: the app changes pages, and that
+// stops a download.
+const PIECE = 3e6, PARTS = 'pa_ear_parts';
+function parts(mode, work) {
+  return new Promise((ok, no) => {
+    const o = indexedDB.open(PARTS, 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('p');
+    o.onerror = () => no(o.error);
+    o.onsuccess = () => {
+      const db = o.result, tx = db.transaction('p', mode), r = work(tx.objectStore('p'));
+      tx.oncomplete = () => { db.close(); ok(r && r.result); };
+      tx.onerror = tx.onabort = () => { db.close(); no(tx.error); };
+    };
+  });
+}
+let coming = null, tell = [];
+export function download(onProgress = () => {}) {
+  tell.push(onProgress);
+  if (!coming) coming = isHere().then(v => v || fetchAll(x => tell.forEach(f => f(x)))).finally(() => { coming = null; tell = []; });
+  return coming;
+}
+async function fetchAll(onProgress) {
+  const all = new Uint8Array(MODEL_BYTES);
+  for (let at = 0; at < MODEL_BYTES; at += PIECE) {
+    const size = Math.min(PIECE, MODEL_BYTES - at), key = MODEL_BYTES + ':' + at;
+    const had = await parts('readonly', s => s.get(key)).catch(() => null);
+    if (had && had.length === size) { all.set(had, at); onProgress((at + size) / MODEL_BYTES); continue; }
+    const res = await fetch(MODEL, { headers: { Range: `bytes=${at}-${at + size - 1}` } });
+    if (!res.ok) throw new Error('download ' + res.status);
+    // A server without ranges sends it all, from the start.
+    let n = res.status === 206 ? at : 0;
+    const to = res.status === 206 ? at + size : MODEL_BYTES, rd = res.body.getReader();
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      if (n + value.length > to) throw new Error('download size');
+      all.set(value, n); n += value.length;
+      onProgress(n / MODEL_BYTES);
+    }
+    if (n !== to) throw new Error('download size');
+    if (res.status !== 206) break;
+    await parts('readwrite', s => s.put(all.slice(at, at + size), key)).catch(() => {});       // no room: go on without
   }
-  if (n !== MODEL_BYTES) throw new Error('download size');
   const now = new Date();
   await store('readwrite', s => {
     s.put({ timestamp: now, mode: 16877 }, HOME);
     s.put({ timestamp: now, mode: 33206, contents: all }, HOME + '/downloaded.tar.gz');
     s.put({ timestamp: now, mode: 33206, contents: new Uint8Array(0) }, HOME + '/downloaded.ok');
-  });
+    }).catch(e => { throw Object.assign(new Error('no room: ' + e), { full: true }); });
+  await parts('readwrite', s => s.clear()).catch(() => {});
 }
 
 // ---- the recognizer -----------------------------------------------------------
@@ -76,11 +108,10 @@ async function download(onProgress) {
 // Every chunk, remove and final result gets one reply, in order: `old` of them still
 // belong to earlier questions and don't count.
 let worker = null, loading = null, ready = false, rate = 0, hears = () => {}, sent = 0, got = 0, old = 0;
-export function load(onProgress = () => {}) {
+export function load() {
   if (loading) return loading;
   loading = (async () => {
-    if (!await isHere()) await download(onProgress);
-    onProgress(1);
+    await download();
     await new Promise((ok, no) => {
       worker = new Worker(DIR + 'vosk.worker.js', { type: 'module' });
       worker.onerror = e => no(new Error('worker ' + (e.message || '')));
