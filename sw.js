@@ -45,6 +45,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;          // gstatic, SEPTA, fonts: browser default
+  if (url.pathname.endsWith('/ear/model-en.bin')) return;   // 40 MB, kept by pa-ear.js itself
   e.respondWith((async () => {
     try {
       const res = await fetch(req, { cache: 'no-cache' });  // always revalidate with the server

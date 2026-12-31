@@ -93,6 +93,12 @@ assert.deepEqual(questionFromUrl('?run=411&ask=pullout'), { runs: ['411'], asks:
 assert.equal(questionFromUrl('?pick=older'), null);
 assert.deepEqual(questionFromUrl('?run=411').runs, ['411']);
 assert.equal(questionFromUrl('?bus=3160').bus, '3160');
+// the iPhone listener's words (pa-ear-words.js)
+{ const { clean, sentences } = await import('../assets/pa-ear-words.js');
+  const c = (t, run, bus = '', block = '') => { const p = P(clean(t)); assert.deepEqual([p.runs, p.bus, p.block], [run ? [run] : [], bus, block], t + ' -> ' + clean(t)); };
+  c('run four eleven', '411'); c('one five sixty one what time is it pulling out', '561'); c('block nine two when zero', '', '', '9210');
+  c('[unk]', ''); assert.deepEqual(P(clean('run three thirteen what time does it pulling')).asks, ['pullin']); assert.deepEqual(P(clean('run five callow hill what route is run on')).depot.family, 'callowhill');
+  assert.ok(sentences().length > 500 && sentences().every(x => /^[a-z ]+$|^\[unk\]$/.test(x))); }
 // buses
 const bus = (t, b) => assert.equal(P(t).bus, b, t);
 bus('bus 3160', '3160'); bus('bus number thirty one sixty', '3160'); bus('where is bus 31 60', '3160'); bus('3160', '3160'); bus('what run is bus 709 on', '709');

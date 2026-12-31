@@ -65,6 +65,8 @@
 .pav-hint { font-size: 18px; color: #3a4660; margin-top: 6px; }
 .pav-type { min-height: 44px; margin-top: 4px; padding: 0 14px; border: 0; background: none; color: #0b4ea2; font: 600 18px 'IBM Plex Sans Condensed', system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
 .pav.hearing .pav-mic { animation: pav-pulse 1.3s ease-out infinite; }
+/* iPhone: the ring follows the voice (--lv, 0 to 1). */
+.pav[style*="--lv"].hearing .pav-mic { animation: none; box-shadow: 0 0 0 calc(4px + var(--lv) * 26px) rgba(200,16,46,.3); }
 @keyframes pav-pulse { 0% { box-shadow: 0 0 0 0 rgba(200,16,46,.55); } 100% { box-shadow: 0 0 0 26px rgba(200,16,46,0); } }
 @media (prefers-reduced-motion: reduce) { .pav.hearing .pav-mic { animation: none; box-shadow: 0 0 0 8px rgba(200,16,46,.3); } }
 @media (max-width: 359px) { .pav-pair { font-size: 30px; gap: 18px; } .pav-piece { font-size: 24px; } }
