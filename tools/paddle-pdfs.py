@@ -6,7 +6,8 @@ pages out of the file needs a copy on our own site. For every PDF linked from
 the current picks' data/<district>/pdfs.csv this writes, under data/paddle-pdfs/:
 
   <path>.pdf    SEPTA's file, unchanged
-  <path>.json   {"7": ["54", 2], ...}   first page -> [run number, pages]
+  <path>.json   {"7": ["54", 2], ...}   first page -> [run number, pages], and
+                a list of the blank pages among them, if any: ["4", 4, [1]]
 
 where <path> is the link without https://www4.septa.org/picking/pdf/.
 
@@ -63,6 +64,18 @@ def fetch(path):
     return f
 
 
+def span(pages, first, count, run):
+    """[run, pages, [blank ones]]. SEPTA sometimes leaves a blank page inside a
+    run ("1 of 4", blank, "2 of 4"...), so the run ends at its "4 of 4"."""
+    for n in range(count, count + 6):
+        t = pages[first + n - 2] if first + n - 2 < len(pages) else ''
+        no = re.search(r'Run\s*#\s*:\s*(\w+)', t)
+        if no and no[1].lstrip('0') == run.lstrip('0') and re.search(rf'Page\s*:\s*{count}\s+of\s+{count}\b', t):
+            blank = [i for i in range(n) if not pages[first - 1 + i].strip()]
+            return [run, n, blank] if blank else [run, n]
+    return [run, count]
+
+
 def index(f, runs):
     text = subprocess.run(['pdftotext', '-layout', str(f), '-'], capture_output=True, check=True)
     pages = text.stdout.decode('utf-8', 'replace').split('\f')
@@ -72,7 +85,7 @@ def index(f, runs):
         no = re.search(r'Run\s*#\s*:\s*(\w+)', t)
         of = re.search(r'Page\s*:\s*1\s+of\s+(\d+)', t)
         if no and of and no[1].lstrip('0') == run.lstrip('0'):
-            out[str(p)] = [run, int(of[1])]
+            out[str(p)] = span(pages, p, int(of[1]), run)
         else:
             bad.append(f'{run} (page {p})')
     return out, bad

@@ -201,7 +201,7 @@ def one(pdf, index):
     t = subprocess.run(['pdftotext', '-bbox', str(pdf), '-'], capture_output=True, text=True).stdout
     pages = [page_lines(p) for p in t.split('<page ')[1:]]
     res = {}
-    for first, (runno, n) in index.items():
+    for first, (runno, n, *_) in index.items():
         pg = pages[int(first) - 1:int(first) - 1 + n]
         vers = []
         for p in pg:

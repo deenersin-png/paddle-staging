@@ -102,7 +102,7 @@ def heads(path):
     t = subprocess.run(['pdftotext', '-bbox', str(f), '-'], capture_output=True, text=True, check=True).stdout
     pages = [pt.page_lines(p) for p in t.split('<page ')[1:]]
     out = {}
-    for first, (_, n) in json.loads(ix.read_text()).items():
+    for first, (_, n, *_) in json.loads(ix.read_text()).items():
         vs = [head(p, pt) for p in pages[int(first) - 1:int(first) - 1 + n] if pt.PIECE.search(p)]
         out[int(first)] = vs if vs and all(vs) else []
     return path, out

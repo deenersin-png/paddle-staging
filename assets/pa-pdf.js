@@ -1,18 +1,13 @@
-// Paddle PDF links on a computer.
+// Paddle PDF links.
 //
-// Adobe's browser add-on takes over PDFs opened in a tab and ignores the
-// "#page=7" at the end of the link, so every run opened at page 1. On a
-// computer the links therefore open paddle.html, which shows only that run's
-// pages in the browser's own PDF viewer, ready to print. Phones and tablets
-// keep the direct link. Loaded on every page by assets/pa-menu.js.
+// Every PADDLE link in the app opens paddle.html, which shows only that run's
+// pages and can print only that run (deen). Opening SEPTA's file itself often
+// started at page 1: phones, and Adobe's browser add-on, ignore the "#page=7"
+// at the end of the link. Loaded on every page by assets/pa-menu.js.
 (function () {
   'use strict';
   if (window.__paPdf) return;
   window.__paPdf = true;
-
-  var ua = navigator.userAgent;
-  var tablet = /Android|iPhone|iPad|iPod|Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  if (tablet) return;
 
   var me = document.currentScript && document.currentScript.src;
   var VIEWER = new URL('../paddle.html', me || new URL('assets/', location.href)).href;

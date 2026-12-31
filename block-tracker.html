@@ -1312,6 +1312,9 @@ function runCrossesMidnight(row) {
 // One pick run (a CSV row) into byBlock: its pieces on today's clock (u.pm),
 // pull-outs / pull-ins, run chips. Shared by loadPaddleData and the Trip
 // Sheets day buttons (loadPickDay).
+// What every run number opens: the printed paddle of that run (print-paddle.html).
+const PRINT_PADDLE = (slug, runNo, day) => 'print-paddle.html?' + new URLSearchParams({
+  depot: slug.replace(/(-alt)?-(fall|spring|summer|winter)-?\d{4}$/i, ''), run: runNo, day: day.toLowerCase() });
 function pickAddRun(byBlock, u, depot, depotRoutes, nightBlocks) {
   const clock = t => { const m = clockToMin(String(t || '').trim()); return isFinite(m) ? m : null; };
   const { row, pm } = u;
@@ -1431,7 +1434,7 @@ async function loadPaddleData() {
           // Paddle App's viewer does.
           const phone = window.innerWidth <= 768;
           const link = ((phone ? row.moblink || row.pclink : row.pclink || row.moblink) || '').trim();
-          if (link) runLink.set(String(row.runno), link);
+          if (link) runLink.set(String(row.runno), PRINT_PADDLE(p.slug, row.runno, p.label));
         }
         return (linksOf[keyOf(p)] = runLink);
       };
@@ -4124,7 +4127,7 @@ async function loadPickDay(label) {
       if (!row.runno || (row.day || '') !== label) continue;
       const phone = window.innerWidth <= 768;
       const link = ((phone ? row.moblink || row.pclink : row.pclink || row.moblink) || '').trim();
-      if (link) links.set(String(row.runno), link);
+      if (link) links.set(String(row.runno), PRINT_PADDLE(district.name, row.runno, label));
     }
     for (const row of rowsForDate(parseCSV(csv), variants, district.name, label, on)) {
       const night = isNightRunStart(runStartMin(row));

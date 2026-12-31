@@ -58,6 +58,8 @@ html:has(.sw-sheet[open]){overflow:hidden}
 .sw-side > *{display:block}
 .sw-side b{font-size:17px;font-weight:600;color:var(--bright)}
 .sw-side a{display:inline-block;padding:6px 0;color:var(--amber);font-weight:600}
+.sw-paddle{display:flex!important;flex-wrap:wrap;gap:8px;margin-top:6px}
+.sw-paddle a{padding:7px 14px;border-radius:8px;background:#0b4ea2;color:#fff;font-size:15px}
 .sw-side .sw-note{font-size:16px;margin-top:4px}
 .sw-swap{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line2);border-radius:8px}
 .sw-swap .sw-side{padding:12px}

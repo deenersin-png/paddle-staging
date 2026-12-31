@@ -164,14 +164,9 @@
     .sheet{width:11in;max-width:none;margin:0;box-shadow:none;transform-origin:0 0}
     .septa-page{width:auto;max-width:100%;margin:10px 0}
   }
-  .pick2{display:inline-flex;gap:12px;align-items:center;font-size:13px;margin-left:auto}
-  .pick2 label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
-  .pick2 input{width:16px;height:16px}
-  .pick2:not([hidden]) + .print{margin-left:0}
   .septa-page{max-width:11in;padding:.4in;text-align:center}
   .septa-page img{width:100%;height:auto;display:block;border:1px solid var(--line)}
   .septa-page .msg{font-size:13px;color:var(--soft);text-align:left}
-  body.no-ours #sheet, body.no-septa #septa{opacity:.35}
   @page{size:letter landscape;margin:.4in}
   @media print{
     html,body{background:#fff}
@@ -179,9 +174,7 @@
     .sheet{box-shadow:none;margin:0;padding:0;max-width:none}
     .septa-page{break-after:page}
     .septa-page img{border:0;max-height:7.6in;width:auto;max-width:100%;margin:0 auto}
-    body.no-ours #sheet{display:none} body.no-ours .septa-page{break-after:auto}
     body.hide-ours .septa-page{break-after:auto}
-    body.no-septa #septa{display:none}
     thead{display:table-header-group}
   }
 </style>
@@ -189,17 +182,14 @@
 <body>
 <div class="bar">
   <a class="back" href="home.html">‹ My Run</a>
-  <span class="pick2" id="pick2" hidden>Print:
-    <label><input type="checkbox" id="pSepta" checked> SEPTA paddle</label>
-    <label><input type="checkbox" id="pOurs" checked> Paddle App</label></span>
   <button class="print" id="print" type="button" disabled>🖨 Print / Save as PDF</button>
-  <div class="hint">In the print window choose your printer, or “Save as PDF”.</div>
+  <div class="hint"><b id="two" hidden>Prints 2 pages: SEPTA’s first page and the Paddle App page.</b> In the print window choose your printer, or “Save as PDF”.</div>
 </div>
 <!-- SEPTA's own paddle first (the run's first page), then ours (deen, Dec 25). -->
 <div class="differ" id="differ" hidden></div>
 <div class="sheet septa-page" id="septa" hidden></div>
 <div class="sheet" id="sheet"><div class="msg">Loading the paddle…</div></div>
-<style>.differ{max-width:10.2in;margin:10px auto;padding:10px 14px;background:#fff4dc;border:1px solid #d98200;border-radius:8px;color:#5c3500;font:14px/19px system-ui,sans-serif}@media print{.differ{display:none}}body.hide-ours #sheet, body.hide-ours #pick2{display:none!important}</style>
+<style>.differ{max-width:10.2in;margin:10px auto;padding:10px 14px;background:#fff4dc;border:1px solid #d98200;border-radius:8px;color:#5c3500;font:14px/19px system-ui,sans-serif}@media print{.differ{display:none}}body.hide-ours #sheet{display:none!important}</style>
 
 <script src="assets/pa-trip-num.js"></script>
 <script src="assets/pa-qr.js"></script>
@@ -250,7 +240,12 @@ function fitPaddle() {
   const z = sheet.style.zoom; sheet.style.zoom = ''; cp.style.zoom = '';
   const page = 9.9 * 96;                        // landscape letter less margins, a little to spare
   const need = Math.max(cp.scrollWidth, ...[...cp.querySelectorAll('table')].map(t => t.scrollWidth));
-  if (need > page + 6) cp.style.zoom = String(Math.floor(page / need * 1000) / 1000);
+  let fit = need > page + 6 ? Math.floor(page / need * 1000) / 1000 : 1;
+  if (fit < 1) cp.style.zoom = String(fit);
+  // Never a second sheet: a long run gets smaller until it fits the page's
+  // height too (letter less margins, a little to spare).
+  const tall = () => sheet.lastElementChild.getBoundingClientRect().bottom - sheet.firstElementChild.getBoundingClientRect().top;
+  while (tall() > 7.5 * 96 && fit > .45) cp.style.zoom = String(fit = Math.round((fit - .02) * 1000) / 1000);
   sheet.style.zoom = z;
 }
 addEventListener('beforeprint', () => { sheet.style.zoom = ''; });
@@ -492,9 +487,10 @@ async function main() {
   if (!q.get('layout') && run.pieces.filter(x => String(x.startType).toUpperCase() === 'CG').length >= 3) opts.layout = 'tight';
   // SEPTA's run list or live schedule says something else than the paddle: "!" (screen only).
   S.runDiffers(slug, dayType, run.runNo).then(l => { $('differ').replaceChildren(...l.map(t => { const d = document.createElement('div'); d.textContent = '❗ ' + t; return d; })); $('differ').hidden = !l.length; }).catch(() => {});
-  showSepta(slug, dayType, run);
   render();
   document.title = 'Paddle · Run ' + run.runNo + ' · ' + S.fmtDate(iso);
+  // Always both pages, no choice (deen): Print waits for SEPTA's.
+  await showSepta(slug, dayType, run);
   $('print').disabled = false;
   if (q.get('print') === '1') setTimeout(() => window.print(), 300);
 }
@@ -588,21 +584,13 @@ async function showSepta(slug, dayType, run) {
     img.src = out.toDataURL('image/png');
     box.innerHTML = '';
     box.append(img);
-    $('pick2').hidden = false;
+    $('two').hidden = !!window.HIDE_OURS;
+    await img.decode();
   } catch (e) {
     console.warn(e);
     box.innerHTML = '<div class="msg">Couldn’t load it here. <a target="_blank" rel="noopener" data-direct href="' + esc(link) + '">Open SEPTA’s PDF</a></div>';
   }
 }
-const syncPick = () => {
-  if (window.HIDE_OURS) $('pOurs').checked = false;
-  document.body.classList.toggle('no-ours', !$('pOurs').checked);
-  document.body.classList.toggle('no-septa', !$('pSepta').checked || $('septa').hidden);
-  $('print').disabled = !$('pOurs').checked && !$('pSepta').checked;
-};
-$('pOurs').addEventListener('change', syncPick);
-$('pSepta').addEventListener('change', syncPick);
-
 // The sheet from the model, with this device's options.
 function render() {
   sheet.classList.toggle('big', !!opts.big);
