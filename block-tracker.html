@@ -3017,7 +3017,7 @@ if (ALL_TRIPS_PAGE && 'scrollRestoration' in history) history.scrollRestoration 
 const VIEW_MODES = ['dir', 'both', 'detours'];
 function savedMode() { if (ALL_TRIPS_PAGE) return 'all'; try { const m = localStorage.getItem('bt_view'); return VIEW_MODES.includes(m) ? m : 'both'; } catch(e) { return 'both'; } }
 function saveMode(m) { if (ALL_TRIPS_PAGE) return; try { localStorage.setItem('bt_view', m); } catch(e) {} }
-const view = { mode: savedMode(), dir: '', follow: false, run: '', blk: '', tsMiss: '', tsPrevRoute: null, tsDay: '', tsDayLoading: false, atDir: '', scrollNow: ALL_TRIPS_PAGE };  // blk / tsMiss / tsPrevRoute: Trip Sheets search (see tripSheetSearch)  // run: All Trips shows only this run (depot|runno); atDir: All Trips shows only this direction ('' = Both)
+const view = { mode: savedMode(), dir: '', follow: false, run: '', blk: '', tsMiss: '', tsPrevRoute: null, tsDay: '', tsDayLoading: false, atPick: {}, scrollNow: ALL_TRIPS_PAGE };  // blk / tsMiss / tsPrevRoute: Trip Sheets search (see tripSheetSearch)  // run: All Trips shows only this run (depot|runno); atPick: the direction tapped on Trip Sheets, per route / searched run or block (see atDir)
 let lastCards = [];     // annotated cards of the last render (the route's, or a search's)
 let lastEmptyHtml = ''; // message for a direction view when there are no cards
 let refreshing = false; // refresh spinner state, kept across bar redraws
@@ -3045,6 +3045,17 @@ function currentDir() {
   const saved = savedDir(state.route);
   if (dirs.includes(saved)) return saved;
   return dirs[0] || (lastCards[0] ? canonDir(lastCards[0].Direction) : '');
+}
+
+// Trip Sheets: the direction on show ('' = Both). A route starts on its first
+// one (EB or NB); one run's or block's sheet starts on Both, so none of its
+// trips are hidden. A tap on the bottom bar is kept for that route or sheet.
+const atKey = () => state.route + '|' + (view.run || view.blk || '');
+function atDir() {
+  if (!ALL_TRIPS_PAGE) return '';
+  const dirs = routeDirs(), pick = view.atPick[atKey()];
+  if (pick === '' || dirs.includes(pick)) return pick;
+  return !view.run && !view.blk && dirs.length > 1 ? dirs[0] : '';
 }
 
 // A bottom-bar tap (or a swipe): switch view; a direction pick is remembered.
@@ -3145,12 +3156,13 @@ function renderBottomBar() {
   const cur = view.mode === 'dir' ? currentDir() : '';
   let h = '';
   if (ALL_TRIPS_PAGE) {
-    // All Trips: [EB/SB] [Both] [WB/NB], this route's own directions; Both is the default.
-    const es = dirs.find(d => /east|south/i.test(d)) || dirs[0];
-    const wn = dirs.find(d => d !== es) || null;
-    const btn = (d, label) => '<button type="button" class="page-dot' + (d != null && view.atDir === d ? ' active' : '') +
+    // Trip Sheets: [EB/NB] [WB/SB] [Both] [refresh] (deen), the first one the
+    // default (atDir); lit from the start while the timetable loads.
+    const lit = sched.loaded ? atDir() : view.run || view.blk ? '' : dirs[0] || null;
+    const btn = (d, label) => '<button type="button" class="page-dot' + (d != null && lit === d ? ' active' : '') +
       '" data-at-dir="' + esc(d || '') + '"' + (d == null ? ' disabled' : '') + '>' + esc(label) + '</button>';
-    h += (es ? btn(es, dirShort(es)) : btn(null, '—')) + btn('', 'Both') + (wn ? btn(wn, dirShort(wn)) : btn(null, '—'));
+    for (let i = 0; i < 2; i++) h += dirs[i] ? btn(dirs[i], dirShort(dirs[i])) : btn(null, '—');
+    h += btn('', 'Both');
     h += '<button type="button" class="refresh-btn' + (refreshing ? ' spinning' : '') + '" data-refresh aria-label="Refresh now">&#8635;</button>';
     if (bar.innerHTML !== h) bar.innerHTML = h;
     return;
@@ -3432,7 +3444,7 @@ function allTripsCardHtml(it, anim, idx) {
   // and follower (it.tagCls). A bus on layover shows LAYOVER here instead.
   // "#39"; with the direction ("#39-EB") where both directions share the
   // list: Trip Sheets' Both view and a "Run 452 only" sheet.
-  const withDir = view.run || (ALL_TRIPS_PAGE && !view.atDir);
+  const withDir = view.run || (ALL_TRIPS_PAGE && !atDir());
   const numTag = (n, cls) => '<span class="at-nth' + (cls ? ' ' + cls : '') + '">#' + (n || '?') + (withDir ? '-' + esc(dirShort(it.dir)) : '') + '</span>';
   const nth = it.from ? '<span class="at-nth from">FROM ' + esc(it.from.route) + '</span>'
     : it.layover ? '<span class="at-nth lay">LAYOVER</span>'
@@ -4208,8 +4220,8 @@ function buildAllTripsList(anim) {
   if (view.run) items = items.filter(it => runsOnBlockDuring(it.blk, it.s, it.e).some(r => runKey(r) === view.run));
   // Trip Sheets search, 4 digits: that block's trips.
   if (view.blk) items = items.filter(it => it.blk === view.blk);
-  if (view.atDir && !routeDirs().includes(view.atDir)) view.atDir = '';
-  if (view.atDir && ALL_TRIPS_PAGE) items = items.filter(it => it.dir === view.atDir);
+  const onlyDir = atDir();
+  if (onlyDir) items = items.filter(it => it.dir === onlyDir);
   const buses = new Set(items.map(it => it.blk)).size;
   const nTrips = items.length + (items.length === 1 ? ' trip' : ' trips');
   // Trip Sheets search found no such run / block: say so.
@@ -4217,7 +4229,7 @@ function buildAllTripsList(anim) {
     '<div class="at-empty">' + view.tsMiss + '</div>';
   let h = '<div class="section-label' + (anim ? ' fade-in' : '') + '">Trip Sheets · ' +
     (ALL_TRIPS_PAGE && view.tsDay ? esc(view.tsDay) + ' · ' : '') +
-    (view.atDir ? esc(dirShort(view.atDir)) + ' · ' : '') +
+    (onlyDir ? esc(dirShort(onlyDir)) + ' · ' : '') +
     (view.run ? 'Run ' + esc(runNo) + ' · ' + nTrips
      : view.blk ? 'Block ' + esc(view.blk) + ' · ' + nTrips
      : buses + (buses === 1 ? ' bus' : ' buses')) + '</div>';
@@ -4686,9 +4698,9 @@ function manageLayoverTimers() {
   document.getElementById('rbRefresh').addEventListener('click', () => refreshNow());
   document.getElementById('bottomBar').addEventListener('click', e => {
     if (e.target.closest('[data-refresh]')) { refreshNow(); return; }
-    // All Trips: EB/SB only · Both · WB/NB only.
+    // Trip Sheets: EB/NB only · WB/SB only · Both.
     const df = e.target.closest('[data-at-dir]');
-    if (df) { if (!df.disabled) { view.atDir = df.dataset.atDir || ''; view.scrollNow = true; lastHTML = ''; drawView(true); } return; }
+    if (df) { if (!df.disabled) { view.atPick[atKey()] = df.dataset.atDir || ''; view.scrollNow = true; lastHTML = ''; drawView(true); } return; }
     const b = e.target.closest('[data-view]');
     if (b && !b.disabled) selectView(b.dataset.view, b.dataset.dir || '');
   });
