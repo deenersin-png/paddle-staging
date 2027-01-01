@@ -89,7 +89,6 @@ async function onAuthChange(e) {
       profile = await store.loadProfile();
       // The server answered, so its word can send them to setup.
       requireSetup(profile);
-      altNotice(user.uid, profile);
     } catch (err) {
       // Offline or refused: keep the copy saved on this device.
       console.warn('[pa] profile load failed', err.code || err.message);
@@ -375,68 +374,6 @@ async function requireSetup(p) {
   try {
     if (!(await store.hasRunsOnServer()) && user) location.href = SETUP_PAGE;
   } catch (_) { /* unreachable: leave them where they are */ }
-}
-
-// ---- one-time notice: alternate days fixed (deen, Dec 29 2026) -------------
-// Every account holder sees it once on this device, on whichever page they
-// open first. New accounts never had the error, so they are marked as told.
-// Nothing shows after Feb 15 2027, the season's last alternate day.
-
-const ALT_NOTICE = 'pa_alt_fixed_v1_';
-const ALT_NOTICE_UNTIL = new Date(2027, 1, 16);
-
-async function altNotice(uid, p) {
-  const key = ALT_NOTICE + uid;
-  const told = () => { try { localStorage.setItem(key, '1'); } catch (_) {} };
-  try { if (localStorage.getItem(key)) return; } catch (_) { return; }   // can't remember it: don't nag
-  if (new Date() >= ALT_NOTICE_UNTIL || document.getElementById('alt-fixed')) return;
-  if (incomplete(p)) { told(); return; }
-  try { if (!(await store.hasRunsOnServer())) { told(); return; } } catch (_) { return; }
-  if (!user || user.uid !== uid || document.getElementById('alt-fixed')) return;
-
-  const ov = el('div', 'pa-overlay pa-root');
-  ov.id = 'alt-fixed';
-  ov.setAttribute('role', 'dialog');
-  ov.setAttribute('aria-modal', 'true');
-  ov.setAttribute('aria-label', 'Alternate days are fixed');
-  const card = el('div', 'pa-card');
-  const head = el('div', 'pa-card-head');
-  const title = el('div', 'pa-card-title');
-  title.textContent = 'Alternate days are fixed';
-  head.appendChild(title);
-  const body = el('div', 'pa-card-body');
-  [
-    'On alternate days, My Run was using your regular weekday run. That was wrong, and it is fixed now.',
-    'The countdown, alerts, hours and pay now follow your alternate run on those days.',
-    'Is your run number different on an alternate day? Open Schedule, tap that day and enter your alternate run.',
-    'Please check your run and times against SEPTA’s paddle.'
-  ].forEach(t => {
-    const line = el('p');
-    line.textContent = t;
-    line.style.cssText = 'margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--pa-bright)';
-    body.appendChild(line);
-  });
-  const close = () => { told(); ov.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
-  const ok = el('button', 'pa-submit');
-  ok.type = 'button';
-  ok.textContent = 'OK';
-  ok.addEventListener('click', close);
-  const edit = el('button', 'pa-ghost');
-  edit.type = 'button';
-  edit.textContent = 'Edit my days';
-  edit.style.marginTop = '10px';
-  edit.addEventListener('click', () => {
-    close();
-    const tab = onSetupPage() && document.querySelector('.tab[data-view="schedule"]');
-    if (tab) { tab.click(); window.scrollTo(0, 0); } else location.href = 'home.html?view=schedule';
-  });
-  body.append(ok, edit);
-  card.append(head, body);
-  ov.appendChild(card);
-  document.body.appendChild(ov);
-  document.addEventListener('keydown', onKey);
-  ok.focus();
 }
 
 // ---- signed-in -------------------------------------------------------------
