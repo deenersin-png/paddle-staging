@@ -169,11 +169,11 @@ async function hearIos(my, auto) {
   const s = rec = ear.listen({
     auto,
     onStart: () => { if (my === turn) listening(); },
-    onLevel: v => { if (my === turn && panel) panel.style.setProperty('--lv', Math.min(1, v * 3).toFixed(2)); }
+    onLevel: v => { if (my === turn && panel) panel.style.setProperty('--lv', Math.min(1, v).toFixed(2)); }
   });
   ear.load().catch(() => { broken = true; s.stop(); });
   micOpen = s.done;
-  const { text, why, peak } = await s.done;
+  const { text, why, mic } = await s.done;
   if (micOpen === s.done) micOpen = null;
   if (rec === s) { rec = null; stopListening(); }
   if (my !== turn) return;
@@ -182,7 +182,7 @@ async function hearIos(my, auto) {
   if (why === 'denied') return typeInstead('The microphone is off for this app. Type a number, or allow the microphone in your phone’s settings.');
   if (why === 'silent' && !again) { again = true; return hearIos(my, auto); }        // a dead mic: open it once more
   again = false;
-  missed(why === 'nothing' ? '' : 'Mic: ' + why + ' ' + Math.round((peak || 0) * 100));
+  missed('Mic: ' + why + ' ' + mic);
 }
 /** Nothing understood: ask again, out loud, and listen. After a few times, wait for a tap. */
 function missed(note) {

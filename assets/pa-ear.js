@@ -9,13 +9,14 @@
 //   isHere()                  Promise: already downloaded to this phone
 //   download(onProgress)      get it once (0..1); Promise. Goes on where an earlier try stopped
 //   load()                    start it (gets it first if need be); Promise
-//   listen({ onStart, onLevel }) -> { done: Promise<{ text, why }>, stop() }
+//   listen({ onStart, onLevel }) -> { done: Promise<{ text, why, mic }>, stop() }
 //        call it straight from the tap (auto: a follow-up without one). why: '' | 'nothing' | 'silent' (the mic
 //        gives no sound at all) | 'denied' | 'failed'. The mic is closed when done.
 //
 // It may listen before load() is through: the sound is kept until then.
 // ==========================================================================
 import { sentences, clean } from './pa-ear-words.js';
+import { gain } from './pa-ear-gain.js';
 
 const DIR = new URL('ear/', import.meta.url).href;
 const MODEL = DIR + 'model-en.bin', MODEL_BYTES = 41137796;
@@ -142,10 +143,15 @@ function send(data, sampleRate) {
 
 // ---- one question ---------------------------------------------------------------
 
+// Two ways to open the mic. The iPhone's own voice processing is made for phone calls:
+// it may take a voice from farther away for noise and turn it down. So the plain mic
+// comes first, made louder here; after a question with nothing heard, the other way.
+let plain = true;
 let lastCtx = null;            // the last question's AudioContext, for a follow-up that no tap starts
 export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } = {}) {
   let ctx = null, stream = null, src = null, node = null, over = false, finish, kept = [], timer = 0;
-  let said = '', now = '', changed = 0, loud = 0, ended = false, openedAt = 0, hearingAt = 0, peak = 0;
+  let said = '', now = '', changed = 0, loud = 0, ended = false, openedAt = 0, hearingAt = 0;
+  const louder = gain(), way = plain;
   const done = new Promise(ok => { finish = ok; });
   const end = async why => {
     if (over) return;
@@ -162,8 +168,9 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
     hears = () => {};
     old = sent;
     if (ctx) await Promise.race([ctx.suspend().catch(() => {}), new Promise(r => setTimeout(r, 600))]);
+    if (why === 'nothing' || why === 'silent') plain = !way;
     const text = clean((said + ' ' + now).trim());
-    finish({ text: why ? '' : text, why: why || (text ? '' : 'nothing'), peak });
+    finish({ text: why ? '' : text, why: why || (text ? '' : 'nothing'), mic: `${way ? 'plain' : 'phone'} ${Math.round(louder.peak * 1000)}/${Math.round(louder.noise * 1000)}` });
   };
   hears = m => {
     if (m.error) { console.warn('listener', m.error); return end('failed'); }
@@ -176,7 +183,7 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
       if (auto && lastCtx && lastCtx.state !== 'closed') ctx = lastCtx;
       else { if (lastCtx) lastCtx.close().catch(() => {}); ctx = lastCtx = new AC(); }
       const wake = ctx.resume();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: !way, noiseSuppression: !way, autoGainControl: !way } });
       if (over) { stream.getTracks().forEach(t => t.stop()); return; }
       await Promise.race([wake, new Promise(r => setTimeout(r, 500))]);
       if (ctx.state !== 'running') ctx.resume().catch(() => {});       // allowed once the mic is open
@@ -185,10 +192,9 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
     node = ctx.createScriptProcessor(4096, 1, 1);
     node.onaudioprocess = e => {
       const d = new Float32Array(e.inputBuffer.getChannelData(0));
-      let top = 0;
-      for (let i = 0; i < d.length; i += 4) top = Math.max(top, Math.abs(d[i]));
-      peak = Math.max(peak, top); onLevel(top);
-      if (top > Math.max(.02, peak * .15)) loud = Date.now();
+      const v = louder(d);
+      onLevel(v.level);
+      if (v.loud) loud = Date.now();
       for (let i = 0; i < d.length; i++) d[i] *= 32768;                    // the recognizer counts in 16 bits
       kept.push(d);
       if (!ready) return;
@@ -201,7 +207,7 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
     onStart();
     timer = setInterval(() => {
       const t = Date.now(), some = (said + now).replace(/\[unk\]/g, '').trim();
-      if (!peak && t - openedAt > SILENT_MS) return end('silent');
+      if (!louder.peak && t - openedAt > SILENT_MS) return end('silent');
       if (!hearingAt) { if (t - openedAt > 45000) end('failed'); return; }
       // Over: no new words, and quiet, too (unless the recognizer itself found the end).
       if (some && t - changed > QUIET_MS && (ended || t - loud > QUIET_MS)) return end();

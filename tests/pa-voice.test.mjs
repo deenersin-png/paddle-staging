@@ -191,4 +191,16 @@ for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json
 broken = 'saturday.csv'; 
 const { clearCaches } = await import('../assets/pa-schedule.js'); clearCaches();
 assert.equal((await ask('run 411 pull out saturday')).kind, 'message');
+// A far voice is made as loud as a near one, and silence does not count as speech.
+{
+  const { gain } = await import('../assets/pa-ear-gain.js');
+  for (const loudest of [.01, .03, .5]) {
+    const g = gain(), piece = a => Float32Array.from({ length: 4096 }, (_, i) => a * Math.sin(i / 7));
+    let quiet, voice, out;
+    for (let i = 0; i < 6; i++) quiet = g(piece(loudest / 20));
+    for (let i = 0; i < 4; i++) voice = g(out = piece(loudest));
+    const top = Math.max(...out);
+    if (quiet.loud || quiet.level || !voice.loud || top < .25 || top > .31) throw new Error('gain ' + loudest + ' ' + top);
+  }
+}
 console.log('ok,', n, 'runs checked');
