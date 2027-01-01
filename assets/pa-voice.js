@@ -117,30 +117,14 @@ function sayAnswer(done) {
   return u;
 }
 
-// ---- the "talk now" sound ----------------------------------------------------
-// Two short rising notes (deen). On an iPhone they come just before the mic opens:
-// with the mic open, sound goes to the quiet earpiece, and the mic would hear them.
+// ---- the signal to talk -------------------------------------------------------
+// Other browsers; the app's own listener plays it itself.
 let bell = null;
 function bellReady() {                                // in the tap, or it stays silent
   const AC = window.AudioContext || window.webkitAudioContext;
-  if (AC && (!bell || bell.state === 'closed')) bell = new AC();
-  if (bell && bell.state !== 'running') bell.resume().catch(() => {});
-}
-async function ding() {
-  if (!bell) return;
-  audio(WAYS[way]);
-  try {
-    await Promise.race([bell.resume(), wait(300)]);
-    if (bell.state !== 'running') return;
-    const t = bell.currentTime + .02;
-    [[660, 0], [990, .11]].forEach(([hz, at]) => {
-      const o = bell.createOscillator(), g = bell.createGain();
-      o.frequency.value = hz;
-      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(.5, t + at + .012); g.gain.exponentialRampToValueAtTime(.001, t + at + .15);
-      o.connect(g).connect(bell.destination); o.start(t + at); o.stop(t + at + .16);
-    });
-    await wait(250);                                 // the second note is fading: people start talking now
-  } catch (_) {} finally { audio('auto'); }
+  if (IOS || !AC || /Android/.test(navigator.userAgent)) return;      // Android has its own
+  if (!bell) bell = new AC();
+  bell.resume().catch(() => {});
 }
 
 // ---- listening ------------------------------------------------------------
@@ -193,7 +177,7 @@ async function hearIos(my, auto) {
   ear.load().catch(() => {});                        // it may still be starting: the sound is kept
   let broken = false;
   const s = rec = ear.listen({
-    auto, ding: () => my === turn ? ding() : null,
+    auto,
     onStart: () => { if (my === turn) listening(); },
     onLevel: v => { if (my === turn && panel) panel.style.setProperty('--lv', Math.min(1, v).toFixed(2)); }
   });
@@ -206,7 +190,7 @@ async function hearIos(my, auto) {
   if (text) { again = false; return heard([text]); }
   if (broken) { here = false; return typeInstead('The mic didn’t start. Close the app and open it again, or type a number.'); }
   if (why === 'denied') return typeInstead('The microphone is off for this app. Type a number, or allow the microphone in your phone’s settings.');
-  if (why === 'silent' && !again) { again = true; return hearIos(my, auto); }        // a dead mic: open it once more
+  if (why === 'silent' && !again) { again = true; audio('play-and-record'); return hearIos(my, auto); }        // a dead mic: open it once more
   again = false;
   missed('Mic: ' + why + ' ' + mic);
 }
@@ -291,7 +275,7 @@ function hear(my) {
     if (fail === 'denied') return typeInstead('The microphone is off for this app. Type a number, or allow the microphone in your phone’s settings.');
     missed();
   };
-  r.onstart = () => { if (my === turn && !done) { listening(); if (!/Android/.test(navigator.userAgent)) ding(); clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
+  r.onstart = () => { if (my === turn && !done) { listening(); if (bell && bell.state === 'running') ear.notes(bell); clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
   r.onresult = e => {
     // Whole sentence so far, once per alternative the phone offers.
     const n = Math.max(...Array.from(e.results, x => x.length));
