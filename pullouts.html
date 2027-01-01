@@ -61,7 +61,6 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-ev.in .po-time{background:#6a3fc1}
 .po-ev.in .po-time .po-due{color:#6a3fc1}
 .po-ev.next .po-time .po-due{background:#ffd400;color:#2b2200}
-.po-ev .po-time .po-due.late{color:#c8102e}
 /* The last 15 minutes: gray but readable, for a bus that is late (deen). */
 .po-ev.past{opacity:.75;filter:grayscale(1)}
 /* Every card is short (deen) - time, run, PADDLE, To / From; a tap on it (not on
@@ -191,12 +190,13 @@ let doneShown = false;              // the "all of today's ... are complete" ban
 let placeSel = '';
 const RECENT = 15;                  // minutes a past one stays with the current ones
 // Pull ins of today: e.late = minutes the live bus is behind (- early), see applyLive.
-const dueAt = e => e.min + (e.late || 0);
+// A card's time: a pull out's from the depot; a pull in's is when the bus gets to
+// its last terminal (the From time), live - not the depot, riders wait there (deen).
+const arrives = e => (e.place ? e.place.at + e.min - e.at : e.min) + (e.late || 0);
+const dueAt = e => (e.isIn ? arrives(e) : e.min);
 const isPast = (e, now) => dueAt(e) < now - 2;
 const isRecent = (e, now) => isPast(e, now) && dueAt(e) >= now - RECENT;
-// When a pull in's bus gets to its last terminal (the From time), live.
-const arrives = e => (e.place ? e.place.at + e.min - e.at : e.min) + (e.late || 0);
-const byArrival = (a, b) => arrives(a) - arrives(b) || dueAt(a) - dueAt(b) || Number(a.x.run.runNo) - Number(b.x.run.runNo);
+const byArrival = (a, b) => arrives(a) - arrives(b) || a.min - b.min || Number(a.x.run.runNo) - Number(b.x.run.runNo);
 // The list: pull outs by time, pull ins by arrival at the From terminal (deen);
 // today the ones already in come first, so past / next stay in one piece.
 function inView() {
@@ -394,7 +394,7 @@ async function build() {
       run.pieces.forEach((p, i) => {
         const base = { x, url, piece: i, block: p.block, route: p.routeLabel, p };
         if (String(p.startType).toUpperCase() === 'O' && p.startMin != null) out.push({ ...base, min: p.startMin, at: p.startMin });
-        if (String(p.endType).toUpperCase() === 'I' && p.endMin != null) inn.push({ ...base, min: p.endMin, at: p.endMin });
+        if (String(p.endType).toUpperCase() === 'I' && p.endMin != null) inn.push({ ...base, isIn: true, min: p.endMin, at: p.endMin });
       });
     }
     const byTime = (a, b) => a.min - b.min || Number(a.x.run.runNo) - Number(b.x.run.runNo);
@@ -442,7 +442,7 @@ async function build() {
           const m = p.endMin + set.shift;
           // Last night's runs: only the pull-ins after midnight (and, just after
           // midnight, those of the last 2 hours: one may be late).
-          if (!set.lastNight || m >= Math.min(0, now - 120)) inn.push({ ...base, min: m, at: p.endMin });
+          if (!set.lastNight || m >= Math.min(0, now - 120)) inn.push({ ...base, isIn: true, min: m, at: p.endMin });
         }
       });
     }
@@ -493,13 +493,17 @@ async function nextDay(kind) {
           const ms = minToMs(iso, min);
           // Already on today's list (a night liner pulling out after 11 PM).
           if (ms <= Date.now()) return;
-          cand.push({ ms, min, at: min, x, url: urlOf(links, dt, x.run.runNo), piece: i, block: pc.block, route: pc.routeLabel, p: pc });
+          cand.push({ isIn: !isOut, ms, min, at: min, x, url: urlOf(links, dt, x.run.runNo), piece: i, block: pc.block, route: pc.routeLabel, p: pc });
         });
       }
       await addRoutes({ out: cand, in: [] });
       let hits = cand;
       if (place || kind === 'in') {
         await Promise.all(hits.map(async c => { c.place = await placeOf(c.x.run, c.piece, kind); }));
+        if (kind === 'in') {
+          for (const c of hits) c.ms += (arrives(c) - c.min) * 60000;
+          hits = hits.filter(c => c.ms > Date.now());
+        }
         if (place) hits = hits.filter(c => c.place && c.place.group === place);
       }
       if (hits.length) return { iso, k, dt, list: hits.sort(kind === 'in' ? byArrival : (a, b) => a.ms - b.ms || Number(a.x.run.runNo) - Number(b.x.run.runNo)) };
@@ -549,11 +553,11 @@ async function fillNext() {
   if (my !== nextSeq || !box.isConnected) return;
   if (!nx) { box.textContent = 'No ' + (kind === 'out' ? 'pull out' : 'pull in') + onlyText() + ' in the next week.'; return; }
   const first = nx.list[0], d = new Date(nx.iso + 'T12:00:00');
-  box.innerHTML = (kind === 'out' ? 'Next pull out' : 'Next pull in') + ': <b>' + esc(dayWord(first.ms)) + ' at ' + esc(fmtClock(first.min)) + '</b>, ' +
+  box.innerHTML = (kind === 'out' ? 'Next pull out' : 'Next pull in') + ': <b>' + esc(dayWord(first.ms)) + ' at ' + esc(fmtClock(dueAt(first))) + '</b>, ' +
     '<span class="po-cd" data-ms="' + first.ms + '">' + esc(countdown(first.ms)) + '</span>.';
   days.innerHTML = '<div class="po-day-h">' + (nx.k === 1 ? 'Tomorrow · ' : '') + esc(d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })) +
     '<span class="po-sub">' + nx.list.length + ' ' + (kind === 'out' ? 'pull out' : 'pull in') + (nx.list.length === 1 ? '' : 's') + ' · ' + esc(dayLabel(nx.dt)) + ' schedule</span></div>';
-  const els = nx.list.map((e, i) => evCard(e, 'po-nx' + (i ? '' : ' next'), dueText(e.min + nx.k * 1440, nowMin())));
+  const els = nx.list.map((e, i) => evCard(e, 'po-nx' + (i ? '' : ' next'), dueText(dueAt(e) + nx.k * 1440, nowMin())));
   days.append(...els);
   PaTags.resolveBlockTags(days);
   nextShown = nx;
@@ -572,14 +576,10 @@ setInterval(() => {
   if (ms <= Date.now()) { nextCache.clear(); nextShown = null; build(); }
 }, 1000);
 
-// The top line's right end. A pull in whose bus runs late / early: when it really
-// gets to the depot, "1:40 AM", beside the scheduled time (deen); else "in 5 min".
-const dueOf = (e, now) => (e.late && !isPast(e, now) ? fmtClock(dueAt(e)) : dueText(dueAt(e), now));
+// The top line's clock and "in 5 min" (a pull in's change with the live bus).
 function setDue(e, now) {
-  const el = e.el.querySelector('.po-due'), live = !!e.late && !isPast(e, now);
-  el.textContent = dueOf(e, now);
-  el.classList.toggle('late', live && e.late > 0);
-  if (live) el.title = 'Expected at the depot'; else el.removeAttribute('title');
+  e.el.querySelector('.po-clock').textContent = fmtClock(dueAt(e));
+  e.el.querySelector('.po-due').textContent = dueText(dueAt(e), now);
 }
 function dueText(min, now) {
   const d = min - now;
@@ -604,10 +604,10 @@ function evCard(e, cls, due) {
   const top = document.createElement('div');
   top.className = 'po-time';
   top.innerHTML = '<span class="po-kind">' + (view === 'out' ? 'OUT' : 'IN') + '</span>' +
-    '<span class="po-clock">' + esc(fmtClock(e.min)) + '</span>' +
+    '<span class="po-clock">' + esc(fmtClock(dueAt(e))) + '</span>' +
     // Block tag: the route the block runs at that moment ("21/9140").
     '<span class="po-where">' + PaTags.blockTag(e.rt, e.block) + '</span>' +
-    (due ? '<span class="po-due" data-min="' + e.min + '">' + esc(due) + '</span>' : '');
+    (due ? '<span class="po-due" data-min="' + dueAt(e) + '">' + esc(due) + '</span>' : '');
   const c = card(modelFromRun(r), { paddleUrl: e.url, printUrl: printPaddleUrl($('depotSelect').dataset.slug, r.runNo, r.dayType) });
   const seg = c.querySelectorAll('.prc-seg')[e.piece];
   if (seg) seg.classList.add('po-hit');
@@ -656,8 +656,7 @@ function render(scroll) {
     const past = !other && (allDone || i < nextIdx);
     if (past && !isRecent(e, now)) return;       // older ones are not on the page (deen)
     // All done: the last 15 minutes stay on top, before the next day's.
-    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueOf(e, now)));
-    if (!other) setDue(e, now);
+    (allDone ? $('poRecent') : box).appendChild(evCard(e, (past ? 'past' : '') + (i === nextIdx ? ' next' : ''), other ? '' : dueText(dueAt(e), now)));
   });
   PaTags.resolveBlockTags(box);
   if (scroll && (other || allDone)) window.scrollTo(0, 0);
@@ -706,7 +705,7 @@ function tick() {
       if (e.el) { if (at === e.el) at = at.nextElementSibling; e.el.remove(); e.el = null; }
       return;
     }
-    if (!e.el) { evCard(e, '', dueOf(e, now)); made = true; }   // a late one is back
+    if (!e.el) { evCard(e, '', dueText(dueAt(e), now)); made = true; }   // a late one is back
     const el = e.el;
     if (el === at) at = at.nextElementSibling; else box.insertBefore(el, at);
     el.classList.toggle('past', past);
