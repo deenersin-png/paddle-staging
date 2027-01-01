@@ -42,6 +42,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
 .po-time .po-kind{font-size:11px;letter-spacing:.08em;padding:2px 6px;border-radius:3px;background:rgba(255,255,255,.2)}
 .po-time .po-clock{font-size:16px;white-space:nowrap}
 .po-time .po-kind,.po-time .po-due{flex:none}
+.po-ev.in .po-time .po-kind{letter-spacing:.02em;padding:2px 5px}
 /* Always one line (deen): a narrow phone gets smaller text, never a second line. */
 @media (max-width:380px){
   .po-ev .prc-stack .po-time.prc-top{gap:5px;padding-left:9px;padding-right:7px}
@@ -54,6 +55,7 @@ body{background:#eef2f8;color:#08122b;font-family:'IBM Plex Sans Condensed',syst
   .po-ev .prc-stack .po-time.prc-top{gap:4px}
   .po-time .po-clock{font-size:13px}
   .po-time .pa-blk,.po-time .po-due{font-size:11px;padding:2px 4px}
+  .po-ev.in .po-time .po-kind{font-size:9px;letter-spacing:0;padding:2px 3px}
 }
 .po-time .po-where{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .po-time .pa-blk{box-shadow:0 0 0 1px rgba(255,255,255,.55)}
@@ -603,7 +605,7 @@ function evCard(e, cls, due) {
   const r = e.x.run;
   const top = document.createElement('div');
   top.className = 'po-time';
-  top.innerHTML = '<span class="po-kind">' + (view === 'out' ? 'OUT' : 'IN') + '</span>' +
+  top.innerHTML = '<span class="po-kind">' + (view === 'out' ? 'OUT' : 'ARRIVAL') + '</span>' +
     '<span class="po-clock">' + esc(fmtClock(dueAt(e))) + '</span>' +
     // Block tag: the route the block runs at that moment ("21/9140").
     '<span class="po-where">' + PaTags.blockTag(e.rt, e.block) + '</span>' +
