@@ -167,6 +167,17 @@ for (const day of ['weekday', 'saturday', 'sunday']) {
 console.log('ok, ' + blocks + ' blocks checked');
 if (process.env.BLOCKS) process.exit(0);
 
+// A "21-42" piece: the live bus tells which route; without one, and without the timetable, both are named.
+{ const at = (h, m) => new Date(2027, 0, 4, h, m), run = (now, buses) => answer({ runs: ['101'], asks: ['route'], depot: { label: 'Callowhill Bus', kinds: [] } }, { today: '2027-01-04', now, onlineBuses: async () => buses });
+  const b = [{ vehicleId: '3160', block: '9101', route: '42', late: 0, destination: 'X' }];
+  let x = await run(at(9, 0), b);
+  assert.equal(x.facts[0].big[0], '42'); assert.match(x.all.rows[0].route, /^42 now$/); assert.match(x.say, /is on route 42 now/);
+  x = await run(at(12, 0), b); assert.equal(x.facts[0].big[0], '21, 42');                // pulled in at 11:04: the bus is another run's
+  x = await run(at(9, 0), null); assert.equal(x.facts[0].big[0], '21, 42'); assert.match(x.all.say, /Routes 21 and 42, block/);
+  x = await answer({ block: '9101' }, { today: '2027-01-04', now: at(9, 0), findOnBlock: async () => ({ ok: true, buses: b, all: b }) });
+  assert.deepEqual(x.routes, ['42']);
+}
+
 // Every run, every day type: each time said is one the paddle file prints.
 let n = 0;
 for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json', ROOT))).districts) for (const day of ['weekday', 'saturday', 'sunday']) {

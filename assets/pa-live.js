@@ -309,7 +309,7 @@ export function knownBus(block, route, busyAt = () => false, sinceTs = 0) {
 // ---- one bus by its number (voice questions, pa-voice-core.js) ---------------
 const SEEN_MAX_S = 15 * 60;            // the feed keeps some buses for hours after their last signal
 /** Every bus online now, the latest signal first; null = SEPTA did not answer. */
-async function onlineBuses() {
+export async function onlineBuses() {
   let raw;
   try { raw = await request(ALL_ENDPOINTS, ''); } catch (_) { return null; }
   if (!raw || !Array.isArray(raw.routes) || !raw.routes.length) return null;

@@ -117,6 +117,32 @@ function sayAnswer(done) {
   return u;
 }
 
+// ---- the "talk now" sound ----------------------------------------------------
+// Two short rising notes (deen). On an iPhone they come just before the mic opens:
+// with the mic open, sound goes to the quiet earpiece, and the mic would hear them.
+let bell = null;
+function bellReady() {                                // in the tap, or it stays silent
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (AC && (!bell || bell.state === 'closed')) bell = new AC();
+  if (bell && bell.state !== 'running') bell.resume().catch(() => {});
+}
+async function ding() {
+  if (!bell) return;
+  audio(WAYS[way]);
+  try {
+    await Promise.race([bell.resume(), wait(300)]);
+    if (bell.state !== 'running') return;
+    const t = bell.currentTime + .02;
+    [[660, 0], [990, .11]].forEach(([hz, at]) => {
+      const o = bell.createOscillator(), g = bell.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(.5, t + at + .012); g.gain.exponentialRampToValueAtTime(.001, t + at + .15);
+      o.connect(g).connect(bell.destination); o.start(t + at); o.stop(t + at + .16);
+    });
+    await wait(250);                                 // the second note is fading: people start talking now
+  } catch (_) {} finally { audio('auto'); }
+}
+
 // ---- listening ------------------------------------------------------------
 
 let rec = null;             // the running session: { stop() }
@@ -145,7 +171,7 @@ function listen(auto) {
   if (!canHear) { typeInstead('Voice isn’t available in this browser. Type a number.'); return; }
   stopListening();
   const my = ++turn;
-  if (!auto) autos = 0;
+  if (!auto) { autos = 0; bellReady(); }
   hush(); audio('auto');
   if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
   else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
@@ -167,7 +193,7 @@ async function hearIos(my, auto) {
   ear.load().catch(() => {});                        // it may still be starting: the sound is kept
   let broken = false;
   const s = rec = ear.listen({
-    auto,
+    auto, ding: () => my === turn ? ding() : null,
     onStart: () => { if (my === turn) listening(); },
     onLevel: v => { if (my === turn && panel) panel.style.setProperty('--lv', Math.min(1, v).toFixed(2)); }
   });
@@ -265,7 +291,7 @@ function hear(my) {
     if (fail === 'denied') return typeInstead('The microphone is off for this app. Type a number, or allow the microphone in your phone’s settings.');
     missed();
   };
-  r.onstart = () => { if (my === turn && !done) { listening(); clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
+  r.onstart = () => { if (my === turn && !done) { listening(); if (!/Android/.test(navigator.userAgent)) ding(); clearTimeout(deaf); deaf = setTimeout(finish, HEAR_MS); } };
   r.onresult = e => {
     // Whole sentence so far, once per alternative the phone offers.
     const n = Math.max(...Array.from(e.results, x => x.length));

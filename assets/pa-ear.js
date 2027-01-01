@@ -9,11 +9,12 @@
 //   isHere()                  Promise: already downloaded to this phone
 //   download(onProgress)      get it once (0..1); Promise. Goes on where an earlier try stopped
 //   load()                    start it (gets it first if need be); Promise
-//   listen({ onStart, onLevel }) -> { done: Promise<{ text, why, mic }>, stop() }
+//   listen({ ding, onStart, onLevel }) -> { done: Promise<{ text, why, mic }>, stop() }
 //        call it straight from the tap (auto: a follow-up without one). why: '' | 'nothing' | 'silent' (the mic
 //        gives no sound at all) | 'denied' | 'failed'. The mic is closed when done.
 //
-// It may listen before load() is through: the sound is kept until then.
+// `ding` plays the sound that says "talk now"; it comes when the mic is allowed, just
+// before it opens. It may listen before load() is through: the sound is kept until then.
 // ==========================================================================
 import { sentences, clean } from './pa-ear-words.js';
 import { gain } from './pa-ear-gain.js';
@@ -147,8 +148,10 @@ function send(data, sampleRate) {
 // it may take a voice from farther away for noise and turn it down. So the plain mic
 // comes first, made louder here; after a question with nothing heard, the other way.
 let plain = true;
+const ASKS_MS = 9 * 60000;     // the iPhone forgets an allowed mic about 10 minutes after its last use
+let allowedAt = 0;
 let lastCtx = null;            // the last question's AudioContext, for a follow-up that no tap starts
-export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } = {}) {
+export function listen({ onStart = () => {}, onLevel = () => {}, ding = null, auto = false } = {}) {
   let ctx = null, stream = null, src = null, node = null, over = false, finish, kept = [], timer = 0;
   let said = '', now = '', changed = 0, loud = 0, ended = false, openedAt = 0, hearingAt = 0;
   const louder = gain(), way = plain;
@@ -183,8 +186,18 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
       if (auto && lastCtx && lastCtx.state !== 'closed') ctx = lastCtx;
       else { if (lastCtx) lastCtx.close().catch(() => {}); ctx = lastCtx = new AC(); }
       const wake = ctx.resume();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: !way, noiseSuppression: !way, autoGainControl: !way } });
-      if (over) { stream.getTracks().forEach(t => t.stop()); return; }
+      const open = () => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: !way, noiseSuppression: !way, autoGainControl: !way } });
+      const shut = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+      // The iPhone may ask for the mic first, and that answer is not the moment to talk:
+      // then the mic is closed again for the sound. Otherwise the sound comes right away.
+      let asks = !!ding && Date.now() - allowedAt > ASKS_MS;
+      if (ding && !asks) await ding();
+      const t = Date.now();
+      if (!over) stream = await open();
+      if (ding && !asks && Date.now() - t > 1500) asks = true;
+      if (asks && !over) { shut(); await ding(); if (!over) stream = await open(); }
+      if (stream) allowedAt = Date.now();
+      if (over) return shut();
       await Promise.race([wake, new Promise(r => setTimeout(r, 500))]);
       if (ctx.state !== 'running') ctx.resume().catch(() => {});       // allowed once the mic is open
     } catch (e) { return end(e && /NotAllowed|Security/.test(e.name) ? 'denied' : 'failed'); }

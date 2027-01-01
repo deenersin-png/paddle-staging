@@ -21,10 +21,10 @@
 // ==========================================================================
 import {
   PADDLE_BASE, loadSeasons, seasonFor, loadCalendarDays, loadCalendarOverrides, dayTypeFor, loadPaddle,
-  loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES, gtfsRoutesOfLabel,
+  loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES, gtfsRoutesOfLabel, routesOfLabel,
   getRun, pieceTrips, blockStatus, minToMs, isoDate, daysBetween, shortPlace
 } from './pa-schedule.js';
-import { findBus, findOnBlock, sightings, aliasesOf } from './pa-live.js';
+import { findBus, findOnBlock, onlineBuses, sightings, aliasesOf } from './pa-live.js';
 
 export const ASKS = ['pullout', 'pullin', 'finish', 'route', 'block'];
 
@@ -272,9 +272,39 @@ const isRelief = t => /^R/i.test(t || '');
 // "1:20 AM the next day": minutes count from midnight of the run's day.
 const near = min => min >= 1440 ? ' the next day' : min < 0 ? ' the evening before' : '';
 const clock = min => fmtClock(min) + near(min);
-// "9101" out loud as four digits, "21-42" as two routes.
+// "9101" out loud as four digits, "21-42", when it is not known which, as "21 or 42".
 const sayBlock = b => String(b).split('').join(' ');
-const sayRoute = r => String(r).replace(/[-\/]/g, ' and ').replace(/([A-Z])(\d)/g, '$1 $2');
+const sayRoute = r => String(r).replace(/[-\/]/g, isPair(r) ? ' or ' : ' and ').replace(/([A-Z])(\d)/g, '$1 $2');
+
+// ---- two routes on one paddle line -------------------------------------------
+// "21-42": the paddle doesn't say which of the two. The live bus on the block does,
+// while the piece is running (deen, Dec 31); without one, the timetable's trips.
+const isPair = label => /^(\d+-\d+|D1-D2)$/i.test(String(label || '').trim());
+const within = (p, ms, or) => Promise.race([p, new Promise(ok => setTimeout(ok, ms, or))]);
+/** Puts `real` = { routes, when } on the run's two-route pieces. `buses`: the live ones
+ *  on its blocks [{ block, route, late }], or a promise of them; `now` null = another day. */
+async function nameRoutes(run, d, type, iso, now, buses) {
+  const pairs = run.pieces.filter(p => isPair(p.routeLabel) && p.startMin != null && p.endMin != null);
+  if (!pairs.length || !iso) return run;
+  const [live, full] = await Promise.all([now ? within(Promise.resolve(buses).catch(() => []), 5000, []) : [], within(getRun(d.slug, type, run.runNo, iso).catch(() => null), 5000, null)]);
+  await Promise.all(pairs.map(async p => {
+    const parts = routesOfLabel(p.routeLabel), at = now && now.getHours() * 60 + now.getMinutes();
+    const on = late => now && p.startMin <= at - late && at - late < p.endMin;
+    const bus = (live || []).find(b => b.block === p.block && on(b.late) && onRoute(p, b.route));
+    if (bus) { p.real = { routes: [parts.find(r => aliasesOf(r).includes(bus.route)) || bus.route], when: 'now' }; return; }
+    const mine = full && full.pieces.find(x => x.block === p.block && x.startMin === p.startMin);
+    const trips = mine ? await within(pieceTrips(mine, type).catch(() => []), 5000, []) : [];
+    // A trip the public schedule lacks has no sure route.
+    if (!trips.length || trips.some(t => t.diff && t.diff.kind === 'missing')) return;
+    const t = on(0) && (trips.find(t => t.s <= at && at <= t.e) || trips.find(t => t.s > at));
+    p.real = t ? { routes: [t.route], when: (t.s <= at ? 'now' : 'next') + ', by the schedule' } : { routes: parts.filter(r => trips.some(t => t.route === r)), when: '' };
+    if (!p.real.routes.length) delete p.real;
+  }));
+  return run;
+}
+const routesOf = p => p.real ? p.real.routes : isPair(p.routeLabel) ? routesOfLabel(p.routeLabel) : [p.routeLabel];
+const routeText = p => routesOf(p).join(', ') + (p.real && p.real.when ? ' ' + p.real.when : '');
+const routeSay = p => (routesOf(p).length > 1 ? 'Routes ' : 'Route ') + list(routesOf(p).map(sayRoute)) + (p.real && p.real.when ? ' ' + p.real.when : '');
 
 /** One asked thing of a run: { label, big: [large lines], say }. */
 function fact(ask, run) {
@@ -298,7 +328,8 @@ function fact(ask, run) {
       : { label: 'Finishes', big: [clock(run.finishMin)], say: 'finishes at ' + clock(run.finishMin) };
   }
   if (ask === 'route') {
-    const r = [...new Set(P.map(p => p.routeLabel).filter(Boolean))];
+    const now = P.find(p => p.real && p.real.when), r = [...new Set(P.filter(p => p.routeLabel).flatMap(routesOf))];
+    if (now) return { label: 'Route ' + now.real.when, big: now.real.routes, note: r.length > 1 ? 'Routes of the whole run: ' + r.join(', ') : '', say: 'is on route ' + sayRoute(now.real.routes[0]) + ' ' + now.real.when };
     return r.length ? { label: r.length > 1 ? 'Routes' : 'Route', big: [r.join(', ')], say: (r.length > 1 ? 'is on routes ' : 'is on route ') + list(r.map(sayRoute)) }
       : { label: 'Route', big: ['Not on the paddle'], say: 'has no route on the paddle' };
   }
@@ -317,7 +348,7 @@ const SAY_TO = { 'Pull in': 'pull in', Relief: 'relief', 'Route change': 'route 
 /** Everything about a run at once: { start, finish, pay, rows, say }. */
 function whole(run) {
   const rows = run.pieces.map(p => ({
-    route: p.routeLabel, block: p.block,
+    route: routeText(p), routeSay: routeSay(p), block: p.block,
     from: markOf(p.startType), s: p.startMin == null ? '' : clock(p.startMin), to: markOf(p.endType), e: p.endMin == null ? '' : clock(p.endMin)
   }));
   const start = run.reportMin == null ? '' : clock(run.reportMin), finish = run.finishMin == null ? '' : clock(run.finishMin);
@@ -326,7 +357,7 @@ function whole(run) {
   let was = '';
   for (const r of rows) {
     const id = r.route + '|' + r.block;
-    say.push([id === was ? '' : 'Route ' + sayRoute(r.route) + ', block ' + sayBlock(r.block), r.s && (SAY_FROM[r.from] || 'from') + ' ' + r.s, r.e && (SAY_TO[r.to] || 'until') + ' ' + r.e].filter(Boolean).join(', '));
+    say.push([id === was ? '' : r.routeSay + ', block ' + sayBlock(r.block), r.s && (SAY_FROM[r.from] || 'from') + ' ' + r.s, r.e && (SAY_TO[r.to] || 'until') + ' ' + r.e].filter(Boolean).join(', '));
     was = id;
   }
   return { start, finish, pay: run.payText, swing: run.swingDur, rows, say: say.filter(Boolean).join('. ') };
@@ -402,7 +433,7 @@ async function offFeed(seen, rows, online, today, now) {
     for (const f of out) {
       const run = await getRun(f.d.slug, f.type, f.run.runNo, f.iso);
       const p = run && run.pieces.find(p => p.block === seen.block && p.startMin === f.piece.startMin);
-      if (p) for (const t of await pieceTrips(p, f.type)) trips.push({ ...t, on: f.piece.routeLabel });
+      if (p) for (const t of await pieceTrips(p, f.type)) trips.push({ ...t, on: isPair(f.piece.routeLabel) && !(t.diff && t.diff.kind === 'missing') ? t.route : f.piece.routeLabel });
     }
     const st = blockStatus(trips.sort((a, b) => a.s - b.s), min);
     if (!st) return null;
@@ -456,7 +487,8 @@ async function findTheBus(vid, ctx) {
     const text = hits.length ? 'More than one run is on this block now: ' + hits.map(h => h.run.runNo + ' ' + h.d.label).join(', ') + '.' : 'No paddle has a run on this block right now.';
     return { ...out, note: text, say: head + text };
   }
-  const { d, type, iso, run } = hits[0], all = whole(run);
+  const { d, type, iso, run } = hits[0];
+  const all = whole(await nameRoutes(run, d, type, iso, iso === today ? now : null, off ? [] : [bus]));
   return { ...out, run: run.runNo, depot: d.label, when: DAY_TITLE[type] + (iso === today ? '' : ' · ' + fmtDate(iso)), all,
     say: head + 'By the paddle, this is run ' + run.runNo + ', ' + d.label + '. It ' + all.say + '.',
     differs: await runDiffers(d.slug, type, run.runNo).catch(() => []), paddle: printPaddleUrl(d.slug, run.runNo, type, iso) };
@@ -497,6 +529,7 @@ async function findTheBlock(asked, ctx) {
   const which = iso === today ? 'today' : iso ? 'on ' + DAY_NAMES[dowOf(iso)] : 'on the ' + DAY_TITLE[day.alt ? 'alternate' : day.type].toLowerCase();
   if (!hits.length) return question('There is no block ' + block + ' ' + which + '. Which block number?', [], null);
   const L = live && await live, buses = L ? L.buses : [];
+  await Promise.all(hits.map(h => h.sure && nameRoutes(h.run, h, h.type, iso, iso === today ? now : null, buses)));
   let rest = null;
   if (L && L.ok && !buses.length) {
     try {
@@ -512,14 +545,17 @@ async function findTheBlock(asked, ctx) {
     let was = null;
     for (const p of h.run.pieces) {
       if (p.block !== block) { was = null; continue; }
-      if (was && /^CG$/i.test(was.endType)) { if (!was.routes.includes(p.routeLabel)) was.routes.push(p.routeLabel); was.endType = p.endType; was.endMin = p.endMin; }
-      else rows.push(was = { h, routes: [p.routeLabel], startType: p.startType, startMin: p.startMin, endType: p.endType, endMin: p.endMin });
+      if (was && /^CG$/i.test(was.endType)) { was.pieces.push(p); was.endType = p.endType; was.endMin = p.endMin; }
+      else rows.push(was = { h, pieces: [p], startType: p.startType, startMin: p.startMin, endType: p.endType, endMin: p.endMin });
     }
   }
   rows.sort((a, b) => a.startMin - b.startMin);
-  const one = hits.length === 1 ? hits[0] : null, routes = [...new Set(rows.flatMap(r => r.routes))];
-  const list2 = rows.map(({ h, routes, startType, startMin, endType, endMin }) => ({
-    run: h.run.runNo, depot: h.depot, routes: routes.join(', '),
+  const one = hits.length === 1 ? hits[0] : null, pieces = rows.flatMap(r => r.pieces);
+  // The live bus tells the route of a two-route block; on layover, its next trip does.
+  const now1 = pieces.some(p => isPair(p.routeLabel)) && (buses.length === 1 ? buses[0].route : rest && rest.nextRoute);
+  const routes = now1 && !isPair(now1) ? [now1] : [...new Set(pieces.flatMap(routesOf))];
+  const list2 = rows.map(({ h, pieces, startType, startMin, endType, endMin }) => ({
+    run: h.run.runNo, depot: h.depot, routes: [...new Set(pieces.map(routeText))].join(', '),
     from: markOf(startType), s: h.sure && startMin != null ? clock(startMin) : '', to: markOf(endType), e: h.sure && endMin != null ? clock(endMin) : '',
     note: h.sure ? [h.run.reportMin != null && 'Run starts ' + clock(h.run.reportMin), h.run.finishMin != null && 'finishes ' + clock(h.run.finishMin)].filter(Boolean).join(', ') : 'Not the same every weekday: check the paddle'
   }));
@@ -624,6 +660,8 @@ async function find(asked, ctx) {
   }
   const run = normalizeRun(mine, type);
   if (!run || !run.pieces.length) return message(NO_DATA, q);
+  const hasPair = iso && run.pieces.some(p => isPair(p.routeLabel));
+  if (hasPair) await nameRoutes(run, d, type, iso, iso === today ? ctx.now || new Date() : null, iso === today ? (ctx.onlineBuses || onlineBuses)() : []);
   const facts = q.asks.map(k => fact(k, run)), all = whole(run);
   const when = [iso ? (iso === today ? 'Today, ' : '') + fmtDate(iso) : '', q.version && !iso ? q.version : '', DAY_TITLE[type], other ? season.label : ''].filter(Boolean).join(' · ');
   const lead = 'Run ' + runNo + ', ' + d.label + (iso === today ? (type === 'alternate' ? ', alternate schedule' : '') : ', ' + dayName(type)) + ', ';
