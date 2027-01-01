@@ -183,17 +183,21 @@ const AUTO_MAX = 3;
 let autos = 0;
 const listenNext = my => { if (my === turn && pending && voice() && autos < AUTO_MAX && !panel.hidden && !document.hidden) { autos++; listen(true); } };
 
+// Google Analytics counts that the mic was used and that it got an answer. Never what was asked.
+const count = name => { try { if (typeof window.gtag === 'function') window.gtag('event', name); } catch (_) {} };
+let tapped = false;                   // a tap on the mic that is not counted yet
 function listen(auto) {
   if (!canHear) { typeInstead('Voice isn’t available in this browser. Type a number.'); return; }
   stopListening();
   const my = ++turn;
+  tapped = !auto;
   if (!auto) { autos = 0; bellReady(); unlock(); warm().catch(() => {}); }
   hush(); audio('auto');
   if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
   else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
   if (IOS) hearIos(my, auto); else if (micOpen) micClosed().then(() => { if (my === turn) hear(my); }); else hear(my);
 }
-const listening = () => { showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
+const listening = () => { if (tapped) { tapped = false; count('voice_search_used'); } showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
 
 /** Tell the listener the chosen depot's runs and blocks. */
 let aimedAt = '';
@@ -342,7 +346,7 @@ function heard(texts) {
     if (!p.depot) p.depot = o.depot;
     if (!p.day) p.day = o.day;
   }
-  ask(p);
+  ask(p, true);
 }
 
 // ---- the screen -----------------------------------------------------------
@@ -381,7 +385,7 @@ function build() {
       $('pav-hint').textContent = 'Trying sound ' + (way + 1) + ' of ' + WAYS.length + '. Turn the volume up and the silent switch off, too.';
       setTimeout(() => sayAnswer(), 300);
     }
-    else if (k === 'opt') ask(pending.options[+b.dataset.i].set);
+    else if (k === 'opt') ask(pending.options[+b.dataset.i].set, pending.spoken);
   });
   $('pav-form').addEventListener('submit', e => { e.preventDefault(); typed(''); });
   box().addEventListener('input', () => { const d = box().value.replace(/\D/g, ''); if (d !== box().value) box().value = d; kinds(); });
@@ -439,7 +443,7 @@ function typeInstead(text) {
 }
 
 /** Answer what was asked, together with an open follow-up. */
-async function ask(p) {
+async function ask(p, spoken) {
   // "Yes" to "Did you say run 112?".
   if (p.yes && !p.runs.length && !p.bus && !p.block && pending && pending.options.length === 1) p = pending.options[0].set;
   const my = ++turn, asked = merge(pending && pending.asked, p);
@@ -448,7 +452,8 @@ async function ask(p) {
   const a = await answer(asked, context());
   if (my !== turn) return;
   if (a.kind !== 'question') autos = 0;
-  pending = a.kind === 'question' ? a : null;
+  pending = a.kind === 'question' ? { ...a, spoken } : null;
+  if (spoken && a.kind === 'answer') count('voice_search_answer');
   present(a);
 }
 /** Show an answer or a question, and say it. */
