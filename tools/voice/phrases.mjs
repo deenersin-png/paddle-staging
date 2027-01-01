@@ -14,7 +14,7 @@ for (const k of ['starts at', 'finishes at', 'it starts at', 'it finishes at', '
   'pull out', 'pull in', 'relief', 'route change', 'from', 'until', 'break', 'back from break', 'and', 'or',
   'run', 'runs', 'or run', 'bus', 'or block', 'bus or block', 'block', 'blocks', 'is on block', 'is on blocks', 'it is on block', 'it is on blocks',
   'route', 'routes', 'on route', 'is on route', 'is on routes', 'it is on route', 'it is on routes', 'by the paddle, this is run', 'did you say run', 'has no run', 'there is no block',
-  'its next trip leaves at', 'next trip', 'it was last seen on route', 'i can’t look up bus', 'so i can’t look up bus']) add(k, k[0].toUpperCase() + k.slice(1) + ' |');
+  'its next trip leaves at', 'next trip', 'it was last seen on route', 'i can’t look up bus', 'so i can’t look up bus', 'i don’t recognize bus']) add(k, k[0].toUpperCase() + k.slice(1) + ' |');
 for (const k of ['the next day', 'the evening before', 'hours', 'now', 'next', 'by the schedule', 'today', 'alternate schedule', 'on time', 'minute late', 'minutes late', 'minute early', 'minutes early',
   'check the paddle', 'check the paddle.', 'which day', 'which depot', 'which run', 'which run number', 'which bus number', 'which block number', 'which run, bus or block number', 'i didn’t get that',
   'is currently offline', 'it is most likely not in service', 'is on it now', 'has it', 'no bus is online on it right now', 'is not the same every weekday', 'has more than one version',
@@ -23,7 +23,9 @@ for (const k of ['the next day', 'the evening before', 'hours', 'now', 'next', '
   'i don’t know that date', 'no pick in the app covers that day', 'i couldn’t check septa’s calendar', 'which schedule', 'has no pull out', 'it has no pull out', 'has no pull in', 'it has no pull in',
   'has no pull out time on the paddle', 'it has no pull out time on the paddle', 'has no pull in time on the paddle', 'it has no pull in time on the paddle', 'has no finish time on the paddle', 'it has no finish time on the paddle',
   'has no route on the paddle', 'it has no route on the paddle', 'has no block on the paddle', 'it has no block on the paddle', 'septa has two versions of run', 'and i can’t tell which one is today’s', 'and i can’t tell which one is for that day',
-  'on the weekday schedule', 'on the alternate weekday schedule', 'on the saturday schedule', 'on the sunday schedule', 'it is on layover', 'has no live signal right now', 'no live signal', 'the terminal']) add(k, k[0].toUpperCase() + k.slice(1).replace(/septa/gi, 'Septa').replace(/\bi\b/g, 'I') + (/^(which|try)/.test(k) && !/try/.test(k) ? '?' : '.'));
+  'on the weekday schedule', 'on the alternate weekday schedule', 'on the saturday schedule', 'on the sunday schedule', 'it is on layover', 'has no live signal right now', 'no live signal', 'the terminal',
+  'please check the number', 'i don’t know where it last ran', 'on any paddle this pick', 'does not run', 'does not run today', 'is not on the paddle', 'is not on the paddle today',
+  ...['weekdays', 'regular weekdays', 'alternate weekdays', 'saturdays', 'sundays'].flatMap(d => [d, 'it runs on ' + d])]) add(k, k[0].toUpperCase() + k.slice(1).replace(/septa/gi, 'Septa').replace(/\bi\b/g, 'I') + (/^(which|try)/.test(k) && !/try/.test(k) ? '?' : '.'));
 for (let i = 1; i < 10; i++) add(`point ${i} hours`, `point ${'one two three four five six seven eight nine'.split(' ')[i - 1]} hours.`);
 for (const d of ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) { add('on ' + d, 'On ' + d + '.'); add('it was last seen on ' + d, 'It was last seen on ' + d + ','); }
 add('it was last seen', 'It was last seen |'); add('pay', 'Pay,');

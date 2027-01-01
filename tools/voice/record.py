@@ -7,6 +7,8 @@ Needs: pip install sherpa-onnx numpy vosk; ffmpeg. Kokoro: github.com/k2-fsa/she
 tts-models (Apache 2.0). Voice: af_heart (deen's pick, Jan 1 2027). Recordings are kept in the work
 folder by their text, so a second run only records what is new. names.txt: local names the voice says
 wrong, and a spelling that makes it say them right; change a line there and run this again. A full run takes about 20 minutes.
+With "add" at the end only the new texts are recorded and put behind the clips there are (a minute); then the work
+folder can be empty. Our own assets/ear/model-en.bin, unpacked, does as the vosk model.
 """
 import sys, json, os, re, hashlib, subprocess
 from multiprocessing import Pool
@@ -33,7 +35,7 @@ def numbers():
 
 
 NAMES = dict(l.strip().split(' ', 1) for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'names.txt')) if l.strip())
-spell = lambda say: re.sub('[A-Za-z]+', lambda m: NAMES.get(m[0].lower(), m[0]), say)
+spell = lambda say: re.sub('[A-Za-z]+', lambda m: NAMES.get(m[0].lower(), m[0]), say.replace('’', "'"))          # the voice leaves out "don’t" with a curly one
 full = lambda say: spell(say[:-2] + ' eight.' if say.endswith(' |') else say)
 raw = lambda text: f'{WORK}/{hashlib.sha1(text.encode()).hexdigest()[:16]}.npy'
 
@@ -54,14 +56,14 @@ def record(text):
     np.save(raw(text), (x * 32000).clip(-32767, 32767).astype('<i2'))
 
 
-def words(x):
-    """Where each word is: [{ word, start, end }] in seconds."""
+def words(x, text):
+    """Where each word of the text is: [{ word, start, end }] in seconds."""
     global model
     from vosk import Model, KaldiRecognizer, SetLogLevel
     SetLogLevel(-1)
     model = model or Model(V)
     y = np.interp(np.arange(0, len(x), 1.5), np.arange(len(x)), x).astype('<i2')
-    k = KaldiRecognizer(model, 16000); k.SetWords(True); k.AcceptWaveform(y.tobytes() + bytes(16000))
+    k = KaldiRecognizer(model, 16000, json.dumps([re.sub("[^a-z' ]", '', text.lower().replace('’', "'")), '[unk]'])); k.SetWords(True); k.AcceptWaveform(y.tobytes() + bytes(16000))
     return json.loads(k.FinalResult()).get('result', [])
 
 
@@ -70,7 +72,7 @@ def clip(a):
     key, say = a
     x = np.load(raw(full(say))).astype(np.float32); note = ''
     if say.endswith(' |'):
-        w = words(x)
+        w = words(x, full(say))
         if not w or w[-1]['word'] not in ('eight', 'ate', 'a', 'hate'): note = 'CUT? ' + ' '.join(q['word'] for q in w)
         # The quietest spot around the start of "eight".
         at = int((w[-1]['start'] if w else len(x) / RATE * .6) * RATE); lo, hi = max(0, at - int(.09 * RATE)), at + int(.05 * RATE); n = 240
@@ -90,9 +92,15 @@ if __name__ == '__main__':
     lst, work = sys.argv[1], sys.argv[2]; os.makedirs(work, exist_ok=True)
     L = {**numbers(), **json.load(open(lst))}
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../assets/say/'); os.makedirs(out, exist_ok=True)
+    have = []
+    if sys.argv[5:] == ['add']:
+        old = json.load(open(out + 'clips.json')); was = open(out + old['file'], 'rb').read(); at = 0
+        for k, n in old['clips']:
+            have.append((k, was[at:at + n], '')); at += n
+        L = {k: v for k, v in L.items() if k not in dict(old['clips'])}
     with Pool(os.cpu_count(), start, sys.argv[2:5]) as p:
         list(p.imap_unordered(record, sorted({full(s) for s in L.values()}), 8))
-        C = p.map(clip, sorted(L.items()), 16)
+        C = have + p.map(clip, sorted(L.items()), 16)
     for k, _, note in C:
         if note: print(k, '|', note)
     data = b''.join(c[1] for c in C); name = 'clips-' + hashlib.sha1(data).hexdigest()[:10] + '.bin'

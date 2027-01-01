@@ -6,8 +6,9 @@
 // and the sound never leaves the phone. Files and licenses: assets/ear/.
 //
 //   supported                 can this browser run it
-//   isHere()                  Promise: already downloaded to this phone
-//   download(onProgress)      get it once (0..1); Promise. Goes on where an earlier try stopped
+//   isHere()                  Promise: already downloaded to this phone (an older one counts, too)
+//   download()                get it once; Promise. Goes on where an earlier try stopped
+//   refresh()                 an older one is here: get the new one and put it in its place
 //   load()                    start it (gets it first if need be); Promise
 //   aim({ runs, blocks })     the numbers of the chosen depot, heard more easily from the next question on
 //   listen({ onStart, onLevel }) -> { done: Promise<{ text, why, mic }>, stop() }
@@ -23,6 +24,8 @@ import { gain } from './pa-ear-gain.js';
 const DIR = new URL('ear/', import.meta.url).href;
 // Since Jan 2027 16 MB instead of 41 (assets/ear/README.md). A phone that has the big one keeps
 // it, except on staging, where the small one is to be tried.
+// For a new file, change MODEL (another "?...") and MODEL_BYTES: a phone goes on with the one it
+// has until the new one is there, and nobody notices (deen). Nothing else makes it load again.
 const STAGING = /staging/.test(location.pathname);
 const MODEL = DIR + 'model-en.bin' + (STAGING ? '?small' : ''), MODEL_BYTES = 16213024;
 const AC = window.AudioContext || window.webkitAudioContext;
@@ -38,9 +41,11 @@ const SILENT_MS = 2500;     // not even noise: the mic is dead
 
 // ---- the files, once per phone -----------------------------------------------
 // The worker keeps them in the IndexedDB of its file system ("/vosk"); the
-// download is put there from here, so that it can show how far it is.
+// download is put there from here, in pieces.
 
-const HOME = '/vosk/' + MODEL.replace(/[\W]/g, '_');
+const homeOf = url => '/vosk/' + url.replace(/[\W]/g, '_');
+const HOME = homeOf(MODEL), ANY = homeOf(DIR + 'model-en');
+const family = () => IDBKeyRange.bound(ANY, ANY + '\uffff');         // every version of it
 function store(mode, work) {
   return new Promise((ok, no) => {
     const o = indexedDB.open('/vosk', 21);
@@ -56,8 +61,13 @@ function store(mode, work) {
     };
   });
 }
-const has = name => store('readonly', s => s.count(HOME + '/' + name)).then(n => n > 0);
-export const isHere = () => supported ? Promise.all([has('extracted.ok'), has('downloaded.ok')]).then(a => a[0] || a[1]).catch(() => false) : Promise.resolve(false);
+/** Where the listener to use is kept: the current one, else an older one, else ''. */
+async function home() {
+  if (!supported) return '';
+  const all = (await store('readonly', s => s.getAllKeys(family())).catch(() => null) || []).map(k => String(k).match(/^(.*)\/(?:extracted|downloaded)\.ok$/)).filter(Boolean).map(m => m[1]);
+  return all.includes(HOME) ? HOME : all[0] || '';
+}
+export const isHere = () => home().then(h => !!h);
 
 // In pieces, each kept on the phone as it comes: the app changes pages, and that
 // stops a download.
@@ -74,20 +84,18 @@ function parts(mode, work) {
     };
   });
 }
-let coming = null, tell = [];
-export function download(onProgress = () => {}) {
-  tell.push(onProgress);
-  if (!coming) coming = isHere().then(v => v || fetchAll(x => tell.forEach(f => f(x)))).finally(() => { coming = null; tell = []; });
+let coming = null, placing = null;
+export function download() {
+  if (!coming) coming = home().then(h => h === HOME || fetchAll()).finally(() => { coming = null; });
   return coming;
 }
-async function fetchAll(onProgress) {
-  // Two at once would fill the phone's memory: the worker reads all that is stored.
-  if (STAGING) { const old = '/vosk/' + (DIR + 'model-en.bin').replace(/[\W]/g, '_'); await store('readwrite', s => s.delete(IDBKeyRange.bound(old, old + '/\uffff'))).catch(() => {}); }
+export const refresh = () => home().then(h => { if (h && h !== HOME) return download(); });
+async function fetchAll() {
   const all = new Uint8Array(MODEL_BYTES);
   for (let at = 0; at < MODEL_BYTES; at += PIECE) {
-    const size = Math.min(PIECE, MODEL_BYTES - at), key = MODEL_BYTES + ':' + at;
+    const size = Math.min(PIECE, MODEL_BYTES - at), key = MODEL + ':' + at;
     const had = await parts('readonly', s => s.get(key)).catch(() => null);
-    if (had && had.length === size) { all.set(had, at); onProgress((at + size) / MODEL_BYTES); continue; }
+    if (had && had.length === size) { all.set(had, at); continue; }
     const res = await fetch(MODEL, { headers: { Range: `bytes=${at}-${at + size - 1}` } });
     if (!res.ok) throw new Error('download ' + res.status);
     // A server without ranges sends it all, from the start.
@@ -98,14 +106,22 @@ async function fetchAll(onProgress) {
       if (done) break;
       if (n + value.length > to) throw new Error('download size');
       all.set(value, n); n += value.length;
-      onProgress(n / MODEL_BYTES);
     }
     if (n !== to) throw new Error('download size');
     if (res.status !== 206) break;
     await parts('readwrite', s => s.put(all.slice(at, at + size), key)).catch(() => {});       // no room: go on without
   }
+  // An older one that is running stays: its worker would write its files back. The pieces are
+  // kept, so the next time the app opens only this last step is left.
+  if (loading && await home()) return;
+  placing = place(all).finally(() => { placing = null; });
+  await placing;
+}
+async function place(all) {
   const now = new Date();
   await store('readwrite', s => {
+    // Two at once would fill the phone's memory: the worker reads all that is stored.
+    s.delete(family());
     s.put({ timestamp: now, mode: 16877 }, HOME);
     s.put({ timestamp: now, mode: 33206, contents: all }, HOME + '/downloaded.tar.gz');
     s.put({ timestamp: now, mode: 33206, contents: new Uint8Array(0) }, HOME + '/downloaded.ok');
@@ -121,7 +137,9 @@ let worker = null, loading = null, ready = false, rate = 0, hears = () => {}, se
 export function load() {
   if (loading) return loading;
   loading = (async () => {
-    await download();
+    if (placing) await placing.catch(() => {});
+    let at = await home();
+    if (!at) { await download(); at = HOME; }
     await new Promise((ok, no) => {
       worker = new Worker(DIR + 'vosk.worker.js', { type: 'module' });
       worker.onerror = e => no(new Error('worker ' + (e.message || '')));
@@ -134,7 +152,7 @@ export function load() {
         else if (m.event === 'result') hears({ part: m.result.text || '' });
       };
       worker.postMessage({ action: 'set', key: 'logLevel', value: -1 });
-      worker.postMessage({ action: 'load', modelUrl: MODEL, wasmUrl: DIR + 'vosk.wasm' });
+      worker.postMessage({ action: 'load', modelUrl: at === HOME ? MODEL : at.slice('/vosk/'.length), wasmUrl: DIR + 'vosk.wasm' });
     });
     ready = true;
   })().catch(e => { loading = null; ready = false; rate = sent = got = old = 0; if (worker) worker.terminate(); worker = null; throw e; });

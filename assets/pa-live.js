@@ -321,11 +321,32 @@ export async function onlineBuses() {
   }
   return out.sort((a, b) => b.ts - a.ts);
 }
+// The poller's state.json, kept for a minute: one question can need it twice.
+let state = null, stateAt = 0;
+function trackerState() {
+  const now = Date.now();
+  if (!state || now - stateAt > 60000) {
+    stateAt = now;
+    const mine = state = fetch(STATE_URL + '?t=' + now).then(r => { if (!r.ok) throw new Error('state ' + r.status); return r.json(); }).catch(e => { if (state === mine) state = null; throw e; });
+  }
+  return state;
+}
+// SEPTA publishes no list of its bus numbers. These are the numbers each order of buses and
+// trolleys got (cptdb.ca/wiki/index.php/SEPTA, Jan 2027; 130-154 and 3745-3863 from the live feed).
+// It can be behind: a new bus counts as known as soon as the poller has seen it once.
+const FLEET = [[100, 154], [701, 710], [800, 837], [900, 924], [2320, 2337], [3000, 3863], [4600, 4634], [7300, 7484], [8120, 8559], [8600, 8689], [9000, 9111]];
+/** Is there such a bus: 'seen' (by the poller, months back), 'range' (fits the fleet, never
+ *  seen) or '' (neither). Throws when the poller's list doesn't load. */
+export async function knownNumber(vid) {
+  const st = await trackerState(), n = +vid;
+  if (Object.values(st.blocks || {}).some(b => +b.vehicleId === n) || readPairs().some(r => +r[2] === n)) return 'seen';
+  return FLEET.some(([a, b]) => n >= a && n <= b) ? 'range' : '';
+}
 const SEEN_DAYS = 14;                  // as the Live page's search: older sightings don't count
 /** Where buses were last seen, newest first: [{ vehicleId, block, route, ts }], one
  *  per block and route, from the poller's state.json and what this phone saw. */
 export async function sightings() {
-  const now = Date.now(), st = await (await fetch(STATE_URL + '?t=' + now)).json();
+  const now = Date.now(), st = await trackerState();
   return [...Object.values(st.blocks || {}).map(b => ({ vehicleId: String(b.vehicleId || ''), block: String(b.blockId || ''), route: String(b.routeId || ''), ts: b.lastSeenAtMs || b.endedAtMs || 0 })),
     ...readPairs().map(r => ({ block: r[0], route: r[1], vehicleId: r[2], ts: r[3] }))]
     .filter(r => r.block && /^\d+$/.test(r.vehicleId) && +r.vehicleId && r.ts > now - SEEN_DAYS * 86400000).sort((a, b) => b.ts - a.ts);

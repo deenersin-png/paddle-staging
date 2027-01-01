@@ -24,7 +24,7 @@ import {
   loadRunVariants, normalizeRun, runDiffers, printPaddleUrl, fmtClock, todayIso, addDays, dowOf, dayLabel, fmtDate, DAY_NAMES, gtfsRoutesOfLabel, routesOfLabel,
   getRun, pieceTrips, blockStatus, minToMs, isoDate, daysBetween, shortPlace
 } from './pa-schedule.js';
-import { findBus, findOnBlock, onlineBuses, sightings, aliasesOf } from './pa-live.js';
+import { findBus, findOnBlock, onlineBuses, sightings, knownNumber, aliasesOf } from './pa-live.js';
 
 export const ASKS = ['pullout', 'pullin', 'finish', 'route', 'block'];
 
@@ -494,6 +494,11 @@ async function findTheBus(vid, ctx) {
     const seen = rows.find(r => r.vehicleId === vid);
     if (seen) off = await offFeed(seen, rows, fleet || [], today, now).catch(() => undefined);
     if (!off) {
+      // "Offline" only for a bus there is (deen): a number nobody knows may be a mistake. Never
+      // "doesn't exist", a new bus can be missing from the list. No list: just offline.
+      const known = seen ? 'seen' : await (ctx.knownNumber || knownNumber)(vid).catch(() => 'seen');
+      if (!known) return { kind: 'message', say: 'I don’t recognize bus ' + vid + '. Please check the number.', aloud: 'I don’t recognize bus ' + n + '. Please check the number.', asked: null };
+      if (known === 'range') return { kind: 'message', say: 'Bus ' + vid + ' is currently offline.', aloud: 'Bus ' + n + ' is currently offline. I don’t know where it last ran.', note: 'I don’t know where it last ran.', asked: null };
       const day = seen ? seenDay(seen.ts, now) : '', on = seen ? 'route ' : '';
       const tail = off === null && seen ? ' It is most likely not in service.' : '';     // undefined: the schedule didn't load
       return { kind: 'message', say: 'Bus ' + vid + ' is currently offline.',
@@ -522,6 +527,27 @@ async function findTheBus(vid, ctx) {
 }
 
 // ---- a block number --------------------------------------------------------
+
+/** When a block runs that is not on the asked day's paddles:
+ *  { days: ['weekdays', 'Saturdays'], runs: [{ run, depot }] }; no days = on no paddle of the pick. */
+async function blockDays(block, season, man) {
+  const altMan = await need(season.manifest.replace(/^manifest[-_]/, 'manifest-alternate-'));
+  const alts = new Set(((altMan && altMan.districts) || []).map(d => d.label)), on = new Set(), runs = new Map();
+  await Promise.all(man.districts.flatMap(x => ['weekday', 'alternate', 'saturday', 'sunday'].map(async type => {
+    const label = x.label || x.name;
+    if (type === 'alternate' && !alts.has(label)) return;
+    const rows = await loadPaddle(x.name, type);
+    if (!rows.size) throw new Error('no paddle ' + x.name + ' ' + type);
+    for (const row of rows.values()) {
+      if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some(i => String(row['b' + i] || '').trim() === block)) continue;
+      const run = String(row.runno).trim();
+      on.add(type); runs.set(label + '|' + run, { run, depot: label });
+      if (type === 'weekday' && !alts.has(label)) on.add('alternate');       // this depot's weekday paddle is for both
+    }
+  })));
+  const days = [on.has('weekday') ? (on.has('alternate') ? 'weekdays' : 'regular weekdays') : on.has('alternate') && 'alternate weekdays', on.has('saturday') && 'Saturdays', on.has('sunday') && 'Sundays'].filter(Boolean);
+  return { days, runs: [...runs.values()] };
+}
 
 /** The runs on a block that day over every depot's paddles, and the bus on it now. */
 async function findTheBlock(asked, ctx) {
@@ -554,8 +580,21 @@ async function findTheBlock(asked, ctx) {
     }
   }));
   const which = iso === today ? 'today' : iso ? 'on ' + DAY_NAMES[dowOf(iso)] : 'on the ' + DAY_TITLE[day.alt ? 'alternate' : day.type].toLowerCase();
-  if (!hits.length) return question('There is no block ' + block + ' ' + which + '. Which block number?', [], null);
   const L = live && await live, buses = L ? L.buses : [];
+  if (!hits.length) {
+    // A real block that is off that day, or a number on no paddle at all (deen).
+    const other = await blockDays(block, season, man).catch(() => null);
+    if (!other) return question('There is no block ' + block + ' ' + which + '. Which block number?', [], null);
+    const on = num => buses.map(b => ' Bus ' + num(b.vehicleId) + ' is on it now, ' + lateText(b.late) + '.').join('');
+    if (!other.days.length) {
+      const text = num => 'There is no block ' + num(block) + ' on any paddle this pick.' + on(num);
+      if (buses.length) return { ...message(text(String)), aloud: text(sayBlock) };
+      return { ...question(text(String) + ' Which block number?', [], null), aloud: text(sayBlock) + ' Which block number?' };
+    }
+    const text = num => 'Block ' + num(block) + (buses.length ? ' is not on the paddle ' : ' does not run ') + which + '.' + on(num) +
+      ' It runs on ' + list(other.days) + (other.runs.length === 1 ? ', run ' + other.runs[0].run + ', ' + other.runs[0].depot : '') + '.';
+    return { ...message(text(String)), aloud: text(sayBlock), days: other.days };
+  }
   await Promise.all(hits.map(h => h.sure && nameRoutes(h.run, h, h.type, iso, iso === today ? now : null, buses)));
   let rest = null;
   if (L && L.ok && !buses.length) {
@@ -607,7 +646,7 @@ export async function answer(asked, context = {}) {
     if (asked && asked.bus && asked.bare) {
       // Just "9510": a bus or a block?
       const b = await findTheBlock({ block: asked.bus }, context).catch(() => null);
-      if (b && b.kind === 'answer') return question('Bus or block ' + asked.bus + '?', [{ label: 'Bus ' + asked.bus, set: { bus: asked.bus } }, { label: 'Block ' + asked.bus, set: { block: asked.bus } }], asked);
+      if (b && (b.kind === 'answer' || b.days)) return question('Bus or block ' + asked.bus + '?', [{ label: 'Bus ' + asked.bus, set: { bus: asked.bus } }, { label: 'Block ' + asked.bus, set: { block: asked.bus } }], asked);
     }
     return asked && asked.bus ? await findTheBus(asked.bus, context) : asked && asked.block ? await findTheBlock(asked, context) : await find(asked, context);
   } catch (_) { return message(NO_DATA, asked); }

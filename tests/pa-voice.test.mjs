@@ -139,7 +139,27 @@ assert.deepEqual(questionFromUrl('?run=5&ask=pull-out&depot=Victory%20M&day=satu
   a = await ask('where is the bus', F([])); assert.match(a.say, /Which bus number/); { const m = merge(a.asked, P('3160')); assert.equal(m.bus, '3160'); assert.equal(m.bare, false); }
   a = await ask('run', F([])); assert.match(a.say, /Which run number/); assert.deepEqual(merge(a.asked, P('411')).runs, ['411']);
   assert.equal(questionFromUrl('?block=9510').block, '9510');
+  (await import('../assets/pa-schedule.js')).clearCaches();
   broken = '/saturday.csv'; a = await ask('block 9510 on saturday', F([])); broken = null; assert.equal(a.kind, 'message'); }
+// "Offline" is only said of a bus there is; a real block that is off today is told from one that is on no paddle.
+{ const N = (known, rows = []) => t => ask(t, { ...C, findBus: async () => ({ ok: true, bus: null, all: [] }), sightings: async () => rows, knownNumber: known, findOnBlock: async () => ({ ok: true, buses: [] }) });
+  a = await N(async () => '')('bus 9999'); assert.equal(a.say, 'I don’t recognize bus 9999. Please check the number.'); assert.doesNotMatch(a.aloud, /offline/);
+  a = await N(async () => 'range')('bus 3555'); assert.equal(a.aloud, 'Bus 3 5 5 5 is currently offline. I don’t know where it last ran.');
+  a = await N(async () => 'seen')('bus 3555'); assert.equal(a.aloud, 'Bus 3 5 5 5 is currently offline.');
+  a = await N(async () => { throw new Error('no list'); })('bus 9999'); assert.equal(a.say, 'Bus 9999 is currently offline.');
+  a = await N(async () => '', [{ vehicleId: '9999', block: '9510', route: '52', ts: Date.now() - 3 * 864e5 }])('bus 9999'); assert.match(a.say, /currently offline/);
+  const sun = { ...C, today: '2027-01-01' }, F = (buses = []) => ({ ...sun, findOnBlock: async () => ({ ok: true, buses }) });
+  a = await ask('block 3555', F()); assert.equal(a.say, 'Block 3555 does not run today. It runs on weekdays, run 655, Midvale.');
+  a = await ask('3555', F()); assert.deepEqual(a.options.map(o => o.label), ['Bus 3555', 'Block 3555']);
+  a = await ask('block 3555', F([{ vehicleId: '3160', route: '4', block: '3555', late: 2 }])); assert.equal(a.say, 'Block 3555 is not on the paddle today. Bus 3160 is on it now, 2 minutes late. It runs on weekdays, run 655, Midvale.');
+  a = await ask('block 3555 on saturday', F()); assert.match(a.say, /^Block 3555 does not run on (the saturday schedule|Saturday)\. It runs on weekdays/);
+  a = await ask('block 9999', F()); assert.equal(a.kind, 'question'); assert.equal(a.say, 'There is no block 9999 on any paddle this pick. Which block number?');
+  broken = '/saturday.csv'; const { clearCaches } = await import('../assets/pa-schedule.js'); clearCaches();
+  a = await ask('block 9999', F()); broken = null; clearCaches(); assert.match(a.say, /^There is no block 9999 today\./);
+  const { knownNumber } = await import('../assets/pa-live.js'), was = globalThis.fetch;
+  globalThis.fetch = async () => reply(JSON.stringify({ blocks: { a: { vehicleId: '3999', blockId: '1' } } }));
+  assert.deepEqual(await Promise.all(['3999', '3555', '9999', '5555', '808', '0'].map(knownNumber)), ['seen', 'range', '', '', 'range', '']);
+  globalThis.fetch = was; }
 // Every 25th block; all of them in parts: BLOCKS=0/8 node tests/pa-voice.test.mjs ... BLOCKS=7/8
 let blocks = 0, nth = 0;
 const [part, parts] = (process.env.BLOCKS || '0/25').split('/').map(Number);
@@ -250,6 +270,10 @@ for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json
     n++;
   }
 }
+// The answers about unknown numbers are in the app's own voice, too.
+for (const t of ['I don’t recognize bus 9 9 9 9. Please check the number.', 'Bus 3 5 5 5 is currently offline. I don’t know where it last ran.', 'There is no block 9 9 9 9 on any paddle this pick. Which block number?',
+  ...['today', 'on Monday', 'on the saturday schedule', 'on the alternate weekday schedule'].flatMap(w => ['does not run', 'is not on the paddle'].map(x => 'Block 3 5 5 5 ' + x + ' ' + w + '. Bus 3 1 6 0 is on it now, on time.')),
+  ...['weekdays', 'regular weekdays and Sundays', 'alternate weekdays', 'weekdays, Saturdays and Sundays', 'Saturdays and Sundays', 'Sundays'].map(d => 'It runs on ' + d + ', run 655, Midvale.')]) assert.ok(plan(t, k => clips.has(k), phrases), t);
 // Nothing is guessed when a download fails (a new day's file, not one already loaded).
 broken = 'saturday.csv'; 
 const { clearCaches } = await import('../assets/pa-schedule.js'); clearCaches();

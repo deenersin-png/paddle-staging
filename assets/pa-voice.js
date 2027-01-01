@@ -9,7 +9,7 @@
 // deen, Jan 2027); only a text it has no clips for goes to the phone's voice.
 // Listening is the browser's own speech recognition: no server, no key. iPhones use the app's own listener instead
 // (pa-ear.js): the first tap on the mic gets it in the background, without a
-// question (deen), and it goes on over page changes. Meanwhile, or without a mic,
+// word about it (deen), and it goes on over page changes. Meanwhile, or without a mic,
 // a number box with Run, Bus and Block takes the question. It opens the phone's
 // number pad, never the letters (deen).
 //
@@ -194,7 +194,7 @@ function listen(auto) {
   if (!auto) { autos = 0; bellReady(); unlock(); warm().catch(() => {}); }
   hush(); audio('auto');
   if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
-  else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
+  else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, !IOS ? 'Get ready…' : here ? 'If your iPhone asks, tap Allow' : ' ');
   if (IOS) hearIos(my, auto); else if (micOpen) micClosed().then(() => { if (my === turn) hear(my); }); else hear(my);
 }
 const listening = () => { if (tapped) { tapped = false; count('voice_search_used'); } showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
@@ -217,7 +217,7 @@ async function hearIos(my, auto) {
   if (!here) {
     here = await ear.isHere();
     if (my !== turn) return;
-    if (!here) return setUp();
+    if (!here) return setUp(auto);
   }
   aim();
   ear.load().catch(() => {});                        // it may still be starting: the sound is kept
@@ -248,62 +248,48 @@ function missed(note) {
   present({ ...q, aloud: 'I didn’t get that. ' + q.say, note });
 }
 
-// Getting the listener, in the background: the app and the number box stay usable. A
+// Getting the listener, in the background: nothing on the screen speaks of it (deen, Jan 2027).
+// Until it is here a tap on the mic shows the number box; then the mic is simply there. A
 // download that was cut off (another page, no signal) goes on where it stopped.
 const WANT_KEY = 'pa_voice_setup';
 const RETRY_MS = [3000, 10000, 30000, 60000];
-let getting = null, got = 0;          // the running setup, and how far it is (0 to 1)
+let getting = null, stuck = false, full = false;      // the running download; gave up until the next tap or page; no room on the phone
 const voice = () => canHear && !getting && !stuck;
-let stuck = '';                       // gave up for now: a tap tries again
-function setUp() {
+function setUp(auto) {
   try { localStorage.setItem(WANT_KEY, '1'); } catch (_) {}
+  const noRoom = full;
   getEar();
-  show(`<div class="pav-say pav-first">Getting voice search ready…</div><div class="pav-eg">Just this first time. You can type a number now.</div>`);
+  // Not after a question of the app: that stays, to be answered by typing or a button.
+  if (!auto) show(`<div class="pav-say">${noRoom ? 'Voice search needs more free space on this phone. Type a number.' : 'Type a run, bus or block number.'}</div>`);
+  $('pav-hint').textContent = '';
   showForm(true, false);
 }
 function getEar() {
   if (getting) return getting;
-  stuck = '';
+  stuck = full = false;
   getting = (async () => {
     for (let i = 0; ; i++) {
-      try { await ear.download(v => { got = v; setupLine(); }); here = true; break; } catch (e) {
+      try { await ear.download(); here = true; break; } catch (e) {
         console.warn('listener', e);
-        if (e.full || i >= RETRY_MS.length) { stuck = e.full ? 'Voice search needs more free space on this phone.' : 'Voice search isn’t ready. Check your signal.'; break; }
+        if (e.full || i >= RETRY_MS.length) { stuck = true; full = !!e.full; break; }
         await wait(RETRY_MS[i]);
       }
     }
     getting = null;
-    setupLine();
+    micRow();
     if (!here) return;
     try { localStorage.removeItem(WANT_KEY); } catch (_) {}
+    aim();
     if (panel && !panel.hidden) {
       ear.load().catch(() => {});
-      const s = $('pav-say');
-      $('pav-hint').textContent = 'Voice search is ready. Tap and ask.';
-      if (s && /^Getting voice/.test(s.textContent)) { s.textContent = 'Voice search is ready. Tap the mic and ask.'; const eg = $('pav-eg'); if (eg) eg.remove(); $('pav-hint').textContent = ''; if (!$('pav-form').contains(document.activeElement)) showForm(false); }
-    } else tip('Voice search is ready. Tap the mic and ask.', 6000);
+      if (!$('pav-form').hidden && !$('pav-hint').textContent) $('pav-hint').textContent = 'Or tap the mic and ask';
+    }
   })();
-  setupLine();
+  micRow();
   return getting;
 }
-/** The small line at the bottom of the panel, in place of the mic. It names no size (deen, Jan 2027); privacy.html does. */
-function setupLine() {
-  if (!panel) return;
-  const on = !!getting || stuck;
-  $('pav-setup').hidden = !on;
-  $('pav-row').hidden = on || !canHear;
-  if (on) $('pav-hint').textContent = '';
-  $('pav-setup').classList.toggle('stuck', !!stuck);
-  panel.querySelector('.pav-setup span').textContent = stuck || 'Getting voice search ready…';
-  $('pav-bar').style.setProperty('--got', (got * 100).toFixed(1) + '%');
-}
-/** A short note next to the round button. */
-let tipTimer = 0;
-function tip(text, ms) {
-  note.textContent = text; note.hidden = false;
-  clearTimeout(tipTimer);
-  tipTimer = setTimeout(() => { note.hidden = true; }, ms);
-}
+/** The mic is in the panel only when it can hear. */
+function micRow() { if (panel) $('pav-row').hidden = !voice(); }
 
 /** Other browsers: their own recognition. */
 function hear(my) {
@@ -360,12 +346,11 @@ function build() {
     <div class="pav-foot">
       <form class="pav-form" hidden><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" aria-label="Run, bus or block number" placeholder="Number" autocomplete="off">
         <div class="pav-kinds"><button type="button" data-pav="kind" data-k="run" disabled>Run</button><button type="button" data-pav="kind" data-k="bus" disabled>Bus</button><button type="button" data-pav="kind" data-k="block" disabled>Block</button></div></form>
-      <div class="pav-setup" hidden><span></span><div class="pav-bar"></div><button type="button" class="pav-type" data-pav="retry">Try again</button></div>
       <div class="pav-row"><button type="button" class="pav-mic" data-pav="mic" aria-label="Ask by voice">${MIC}</button></div>
       <div class="pav-hint" aria-live="polite"></div>
       <button type="button" class="pav-type" data-pav="type">Type a number</button>${IOS ? '<button type="button" class="pav-type pav-mute" data-pav="mute" hidden>No sound?</button>' : ''}
     </div>`;
-  setupLine();
+  micRow();
   document.body.appendChild(panel);
   panel.addEventListener('click', e => {
     const b = e.target.closest('[data-pav]');
@@ -374,7 +359,6 @@ function build() {
     if (k !== 'close') unlock();
     if (k === 'close') close();
     else if (k === 'mic') listen();
-    else if (k === 'retry') getEar();
     else if (k === 'kind') typed(b.dataset.k);
     else if (k === 'type') { ++turn; stopListening(); hush(); showForm(true); $('pav-hint').textContent = voice() ? 'Or tap the mic and ask' : ''; }
     else if (k === 'hear') { if (rec) { ++turn; stopListening(); } b.textContent = 'Hear it again'; b.classList.remove('go'); sayAnswer(); }
@@ -412,8 +396,7 @@ function open() {
   panel.hidden = false;
   document.body.classList.add('pam-lock');
   showForm(!voice(), false);
-  setupLine();
-  note.hidden = true;
+  micRow();
 }
 function close() {
   ++turn; pending = null;
@@ -508,11 +491,12 @@ fab.addEventListener('click', () => {
 });
 const room = document.createElement('div');
 room.className = 'pav-room';
-const note = document.createElement('div');
-note.className = 'pav-tip'; note.hidden = true; note.setAttribute('role', 'status');
-document.body.append(room, fab, note);
-// A setup that another page began.
-if (IOS && canHear) ear.isHere().then(v => { try { if (!v && localStorage.getItem(WANT_KEY)) getEar(); } catch (_) {} });
+document.body.append(room, fab);
+// A download that another page began; and a newer listener, once the page has settled.
+if (IOS && canHear) ear.isHere().then(v => {
+  if (v) setTimeout(() => ear.refresh().catch(e => console.warn('listener', e)), 15000);
+  else try { if (localStorage.getItem(WANT_KEY)) getEar(); } catch (_) {}
+});
 
 const linked = questionFromUrl(location.search);
 if (linked) { open(); ask(linked); }

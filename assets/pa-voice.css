@@ -58,14 +58,6 @@
 .pav-kinds { display: flex; gap: 8px; margin-top: 8px; }
 .pav-kinds button { flex: 1; height: 54px; border: 2px solid #0b4ea2; border-radius: 12px; background: #0b4ea2; color: #fff; font: 600 21px 'IBM Plex Sans Condensed', system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
 .pav-kinds button:disabled { background: none; border-color: #a9b4c6; color: #59657c; cursor: default; }
-/* Getting the listener, the first time. */
-.pav-setup { font-size: 16px; color: #3a4660; }
-.pav-bar { height: 4px; margin: 6px auto 4px; max-width: 240px; border-radius: 2px; background: linear-gradient(#0b4ea2, #0b4ea2) 0 / var(--got, 0%) 100% no-repeat #cfd8e6; }
-.pav:has(.pav-first) .pav-setup:not(.stuck) span { display: none; }
-.pav-setup .pav-type, .pav-setup.stuck .pav-bar { display: none; }
-.pav-setup.stuck .pav-type { display: inline-block; }
-.pav-tip { position: fixed; z-index: 890; right: calc(max(16px, env(safe-area-inset-right)) + 78px); bottom: calc(30px + env(safe-area-inset-bottom)); max-width: 230px; padding: 10px 14px; border-radius: 12px; background: #08122b; color: #fff; font: 600 17px/1.3 'IBM Plex Sans Condensed', system-ui, sans-serif; }
-.pav-tip[hidden] { display: none; }
 /* The text box goes above the text: a phone's keyboard covers the bottom. */
 .pav.typing .pav-top { order: -2; }
 .pav.typing .pav-foot { order: -1; border-top: 0; border-bottom: 1px solid rgba(10,30,70,.14); }
@@ -88,7 +80,6 @@
 @media screen and (min-width:769px) and (min-height:500px) {
   .pav { left: 0; right: 0; width: var(--pa-col); margin: 0 auto; }
   .pav-fab { right: calc(50% - var(--pa-col) / 2 + 18px); }
-  .pav-tip { right: calc(50% - var(--pa-col) / 2 + 96px); }
   .pav-big { font-size: 80px; }
   .pav.many .pav-big, .pav-big.long { font-size: 48px; }
 }
