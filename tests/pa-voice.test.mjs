@@ -193,6 +193,20 @@ if (process.env.BLOCKS) process.exit(0);
   x = await go('one two oh four'); assert.equal(x.run, '204');
 }
 
+// What the app's own listener hears (pa-ear-words.js): real mishearings, with an accent too.
+const { clean, sentences } = await import('../assets/pa-ear-words.js');
+for (const [heard, run] of [['one twelve', '112'], ['run one twelve', '112'], ['run one one two', '112'], ['one run two', '112'], ['one what twelve', '112'], ['when one two', '112'], ['run one pull', '112'], ['run one pull what time is it pulling out', '112'],
+  ['run one hundred pull', '112'], ['one pull', '112'], ['twenty run eight seventy four', '874'], ['oh four run nine eighty seven', '987'], ['run one pull out', '1'], ['run forty one pull out', '41'], ['run four eleven pull in', '411'], ['run one pulling', '1']])
+  assert.deepEqual(P(clean(heard)).runs, [run], 'heard: ' + heard + ' -> ' + clean(heard));
+assert.equal(P(clean('oh block twenty five forty two')).block, '2542');
+{
+  const all = new Set(sentences());                       // each run number can be heard
+  for (const t of ['run one twelve', 'run four eleven', 'run eight hundred', 'run nine oh nine', 'run fifty one']) assert(all.has(t), t);
+  const { depotNumbers } = await import('../assets/pa-voice-core.js');
+  const mine = await depotNumbers({ depot: 'Callowhill Bus' });
+  assert(mine.runs.includes('112') && mine.blocks.includes('9510') && mine.runs.length > 150, 'numbers of the depot');
+  assert(sentences(mine).filter(x => x === 'one twelve').length === 2 && sentences(mine).includes('block ninety five ten'));
+}
 // The app's own voice has a clip for every word of the answers.
 const { plan } = await import('../assets/pa-say.js');
 const clips = new Set(JSON.parse(fs.readFileSync(new URL('assets/say/clips.json', ROOT))).clips.map(c => c[0]));

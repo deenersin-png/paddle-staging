@@ -222,6 +222,20 @@ export function questionFromUrl(search) {
   return merge(null, out);
 }
 
+/** The run and block numbers of the chosen depot, every day type: what the listener should expect. */
+export async function depotNumbers(ctx = {}) {
+  const today = todayIso(), seasons = await loadSeasons();
+  const season = (ctx.season && seasons.find(s => s.id === ctx.season)) || seasonFor(seasons, today), man = season && await need(season.manifest);
+  const d = man && (man.districts || []).find(d => d.label === ctx.depot), runs = new Set(), blocks = new Set();
+  if (d) await Promise.all(['weekday', 'saturday', 'sunday', 'alternate'].map(async type => {
+    for (const [no, r] of await loadPaddle(d.name, type).catch(() => new Map())) {
+      runs.add(no);
+      for (let i = 1; i <= 10; i++) if (/^\d{4}$/.test(r['b' + i] || '')) blocks.add(r['b' + i]);
+    }
+  }));
+  return { runs: [...runs], blocks: [...blocks] };
+}
+
 // ---- finding the answer ---------------------------------------------------
 
 const question = (say, options, asked) => ({ kind: 'question', say, options, asked });

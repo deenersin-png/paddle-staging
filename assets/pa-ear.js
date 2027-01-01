@@ -9,6 +9,7 @@
 //   isHere()                  Promise: already downloaded to this phone
 //   download(onProgress)      get it once (0..1); Promise. Goes on where an earlier try stopped
 //   load()                    start it (gets it first if need be); Promise
+//   aim({ runs, blocks })     the numbers of the chosen depot, heard more easily from the next question on
 //   listen({ onStart, onLevel }) -> { done: Promise<{ text, why, mic }>, stop() }
 //        call it straight from the tap (auto: a follow-up without one). why: '' | 'nothing' | 'silent' (the mic
 //        gives no sound at all) | 'denied' | 'failed'. The mic is closed when done.
@@ -139,11 +140,14 @@ export function load() {
   })().catch(e => { loading = null; ready = false; rate = sent = got = old = 0; if (worker) worker.terminate(); worker = null; throw e; });
   return loading;
 }
-function send(data, sampleRate) {
-  if (rate !== sampleRate) {
+let mine = {}, aimed = null;
+export function aim(numbers) { if (JSON.stringify(numbers) !== JSON.stringify(aimed || mine)) aimed = numbers; }
+function send(data, sampleRate, first) {
+  if (rate !== sampleRate || (first && aimed)) {
+    if (aimed) { mine = aimed; aimed = null; }
     if (rate) { sent++; old++; worker.postMessage({ action: 'remove', recognizerId: 'q' }); }
     rate = sampleRate;
-    worker.postMessage({ action: 'create', recognizerId: 'q', sampleRate, grammar: JSON.stringify(sentences()) });
+    worker.postMessage({ action: 'create', recognizerId: 'q', sampleRate, grammar: JSON.stringify(sentences(mine)) });
   }
   sent++;
   worker.postMessage({ action: 'audioChunk', recognizerId: 'q', data, sampleRate }, [data.buffer]);
@@ -230,9 +234,8 @@ export function listen({ onStart = () => {}, onLevel = () => {}, auto = false } 
       for (let i = 0; i < d.length; i++) d[i] *= 32768;                    // the recognizer counts in 16 bits
       kept.push(d);
       if (!ready) return;
-      for (const k of kept) send(k, ctx.sampleRate);
+      for (const k of kept) { send(k, ctx.sampleRate, !hearingAt); if (!hearingAt) hearingAt = Date.now(); }
       kept = [];
-      if (!hearingAt) hearingAt = Date.now();
     };
     src.connect(node); node.connect(ctx.destination);  // no output is written: silence
     openedAt = Date.now();

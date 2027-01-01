@@ -32,7 +32,7 @@
 //  - A page may not speak before it is touched, so an answer opened by a link
 //    can stay silent: the button then says "Hear it".
 // ==========================================================================
-import { parseQuestion, merge, answer, questionFromUrl } from './pa-voice-core.js';
+import { parseQuestion, merge, answer, questionFromUrl, depotNumbers } from './pa-voice-core.js';
 import * as ear from './pa-ear.js';
 import { sound, load as warm } from './pa-say.js';
 
@@ -96,7 +96,13 @@ function speak(text, done) {
   synth.speak(u);
   return u;
 }
-const hush = () => { voiceNow = null; player.pause(); player.onended = player.onerror = player.onplaying = null; if (synth) synth.cancel(); };
+const hush = () => {
+  voiceNow = null;
+  player.onended = player.onerror = player.onplaying = null;
+  // Emptied, not just paused: a loaded player keeps a hold on the iPhone's sound while the mic is open.
+  if (player.src) { player.pause(); player.removeAttribute('src'); player.load(); }
+  if (synth) synth.cancel();
+};
 
 /** Read the answer; if the browser won't (page not touched yet), say so on the button. */
 function readOut(text, listenAfter) {
@@ -189,9 +195,18 @@ function listen(auto) {
 }
 const listening = () => { showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
 
+/** Tell the listener the chosen depot's runs and blocks. */
+let aimedAt = '';
+function aim() {
+  const c = context(), k = JSON.stringify(c);
+  if (!IOS || k === aimedAt) return;
+  aimedAt = k;
+  depotNumbers(c).then(n => { if (aimedAt === k) ear.aim(n); }).catch(() => { aimedAt = ''; });
+}
+
 /** iPhone: the app's own listener. The first time, setUp() gets it. */
 let here = false, again = false, lineOk = false;
-if (IOS) ear.isHere().then(v => { here = here || v; });   // known before the tap: the mic must open right in it
+if (IOS) ear.isHere().then(v => { here = here || v; if (v) setTimeout(aim, 2500); });   // known before the tap: the mic must open right in it
 async function hearIos(my, auto) {
   // A line in the tap itself lets the answer speak later.
   if (!lineOk) { lineOk = true; const u = speak(' '); if (u) u.volume = 0; }        // and the phone's voice, should it be needed
@@ -200,6 +215,7 @@ async function hearIos(my, auto) {
     if (my !== turn) return;
     if (!here) return setUp();
   }
+  aim();
   ear.load().catch(() => {});                        // it may still be starting: the sound is kept
   let broken = false;
   const s = rec = ear.listen({
