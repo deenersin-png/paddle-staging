@@ -5,9 +5,10 @@
 
 Needs: pip install sherpa-onnx numpy vosk; ffmpeg. Kokoro: github.com/k2-fsa/sherpa-onnx, release
 tts-models (Apache 2.0). Voice: af_heart (deen's pick, Jan 1 2027). Recordings are kept in the work
-folder by their text, so a second run only records what is new. A full run takes about 20 minutes.
+folder by their text, so a second run only records what is new. names.txt: local names the voice says
+wrong, and a spelling that makes it say them right; change a line there and run this again. A full run takes about 20 minutes.
 """
-import sys, json, os, hashlib, subprocess
+import sys, json, os, re, hashlib, subprocess
 from multiprocessing import Pool
 import numpy as np
 
@@ -31,7 +32,9 @@ def numbers():
     return L
 
 
-full = lambda say: say[:-2] + ' eight.' if say.endswith(' |') else say
+NAMES = dict(l.strip().split(' ', 1) for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'names.txt')) if l.strip())
+spell = lambda say: re.sub('[A-Za-z]+', lambda m: NAMES.get(m[0].lower(), m[0]), say)
+full = lambda say: spell(say[:-2] + ' eight.' if say.endswith(' |') else say)
 raw = lambda text: f'{WORK}/{hashlib.sha1(text.encode()).hexdigest()[:16]}.npy'
 
 

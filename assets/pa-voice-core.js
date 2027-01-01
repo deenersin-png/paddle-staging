@@ -71,7 +71,7 @@ const DEPOT_WORDS = [
   [/\b(allegheny|alleghany|alleghenny|allegany|alligheny)\b/, 'allegheny'],
   [/\b(frontier|front tier|frontiers)\b/, 'frontier'],
   [/\b(southern)\b/, 'southern'],
-  [/\b(comly|comley|comely|calmly|commly|comlee|combly)\b/, 'comly'],
+  [/\b(comly|comley|comely|calmly|commly|comlee|combly|commonly|com lee|calm lee)\b/, 'comly'],
   [/\b(victory)\b/, 'victory']
 ];
 
@@ -227,12 +227,14 @@ export async function depotNumbers(ctx = {}) {
   const today = todayIso(), seasons = await loadSeasons();
   const season = (ctx.season && seasons.find(s => s.id === ctx.season)) || seasonFor(seasons, today), man = season && await need(season.manifest);
   const d = man && (man.districts || []).find(d => d.label === ctx.depot), runs = new Set(), blocks = new Set();
-  if (d) await Promise.all(['weekday', 'saturday', 'sunday', 'alternate'].map(async type => {
+  // Victory is one depot to its drivers: all its parts.
+  const all = d && /^Victory/.test(d.label) ? man.districts.filter(x => /^Victory/.test(x.label)) : d ? [d] : [];
+  await Promise.all(all.flatMap(d => ['weekday', 'saturday', 'sunday', 'alternate'].map(async type => {
     for (const [no, r] of await loadPaddle(d.name, type).catch(() => new Map())) {
       runs.add(no);
       for (let i = 1; i <= 10; i++) if (/^\d{4}$/.test(r['b' + i] || '')) blocks.add(r['b' + i]);
     }
-  }));
+  })));
   return { runs: [...runs], blocks: [...blocks] };
 }
 
@@ -654,8 +656,8 @@ async function find(asked, ctx) {
   if (said && !said.family && !said.label && !(selected && said.kinds.some(k => k !== 'bus') && depotsFor(said, districts, selected).length)) said = null;
   const pool = said ? depotsFor(said, districts, selected) : selected ? [selected] : districts;
   if (!pool.length) return question('Which depot?', districts.map(d => ({ label: d.label, set: { depot: { label: d.label, kinds: [] } } })), { ...q, depot: null });
-  const have = (await Promise.all(pool.map(load))).filter(x => x.row);
-  const name = said && said.family && pool.length > 1 ? dayLabel(said.family) : pool.length === 1 ? pool[0].label : 'Any depot';
+  let have = (await Promise.all(pool.map(load))).filter(x => x.row);
+  let name = said && said.family && pool.length > 1 ? dayLabel(said.family) : pool.length === 1 ? pool[0].label : 'Any depot';
   // Heard "run 12" or "one fifty one", which this depot doesn't have, but it has the number
   // that sounds like it: ask, don't guess.
   const sounds = q.maybe && q.maybe !== runNo ? q.maybe : +runNo >= 10 && +runNo < 100 ? '1' + runNo : '';
@@ -664,6 +666,15 @@ async function find(asked, ctx) {
     const pick = n => ({ label: 'Run ' + n, set: { runs: [n] } }), left = { ...q, runs: [], maybe: '', either: true };
     if (there && !have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Did you say run ' + sounds + '?', [pick(sounds)], left);
     if (there) return question('Run ' + runNo + ' or run ' + sounds + '?', [pick(runNo), pick(sounds)], left);
+  }
+  // Drivers say "Victory", "Victory bus" or "Victory trolley", never D1/D2 (deen): a number the
+  // depot doesn't have is looked up in its other parts. Callowhill Bus and Rail likewise.
+  if (!have.length) {
+    const part = words(pool[0].label)[0], kin = districts.filter(d => words(d.label)[0] === part);
+    if (pool.every(d => kin.includes(d)) && kin.length > pool.length) {
+      have = (await Promise.all(kin.filter(d => !pool.includes(d)).map(load))).filter(x => x.row);
+      name = dayLabel(part);
+    }
   }
   if (!have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Which run number?', [], { ...q, runs: [] });
   const own = said && !said.kinds.length && selected && have.find(x => x.d === selected);

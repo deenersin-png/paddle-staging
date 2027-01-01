@@ -10,7 +10,8 @@ const STARTS = ['tell me', 'okay', 'uh', 'um', 'hey', 'what about', 'show me', '
 const pair = n => n < 10 ? 'oh ' + two(n) : two(n);
 const digits = s => [...s].map(c => c === '0' ? 'zero' : ONES[c - 1]).join(' ');
 const DAYS = 'today tomorrow monday tuesday wednesday thursday friday saturday sunday weekday'.split(' ');
-const DEPOTS = ['callow hill', 'callow hill bus', 'callow hill rail', 'frankford', 'mid vale', 'elmwood', 'allegheny', 'frontier', 'southern', 'victory'];
+const DEPOTS = ['callow hill', 'callow hill bus', 'callow hill rail', 'frankford', 'frankford bus', 'frankford rail', 'mid vale', 'elmwood', 'allegheny', 'frontier', 'southern',
+  'victory', 'victory bus', 'victory trolley', 'calmly', 'comely'];     // Comly is not in the dictionary: these two sound like it
 const ENDS = ['what time is it pulling out', 'what time does it pull out', 'what time does it pull in', 'what time is it pulling in', 'pull out', 'pull in', 'pull out time', 'pull in time',
   'what time does it finish', 'when does it finish', 'when does it pull out', 'what time do i finish', 'when do i finish', 'finish', 'finish time', 'start time', 'what route is it on', 'what block is it on', 'route', 'block number', ...DAYS, ...DEPOTS];
 
@@ -53,6 +54,7 @@ export function clean(text) {
     // "Tell me" or "okay" heard as a number in front: "twenty run eight seventy four", "oh block two ...".
     .replace(new RegExp('^(?: ' + NUM + ')+(?= (?:bus|block) )'), '')
     .replace(new RegExp('^(?: ' + NUM + ')+(?= run ' + NUM + ' ' + NUM + ' )'), '')
+    .replace(new RegExp('(?<= ' + DIGIT + ' oh )on(?= )', 'g'), 'one')            // "nine oh one"
     // "Twelve" heard as "pull": only "out" or "in" can follow a real one.
     .replace(new RegExp('(?<= ' + DIGIT + ' )pull(?= (?!out |in |pulling ))', 'g'), 'twelve')
     .replace(new RegExp('(?<= ' + DIGIT + ' )pull $'), 'twelve ')

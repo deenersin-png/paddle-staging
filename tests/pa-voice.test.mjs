@@ -215,6 +215,20 @@ const voiced = t => { const p = plan(t, k => clips.has(k), phrases); if (!p) mut
 assert.deepEqual(voiced('Run 411, Callowhill Bus, pulls out at 6:42 AM and 2:10 PM.'), ['run', 'n411', .13, 'callowhill bus', .13, 'pulls out at', '6:42 am', 'and', '2:10 pm']);
 assert.deepEqual(voiced('Bus 3 0 0 5 is on route T 1, block 9 0 0 0, 1 minute late. Pay, 9.3 hours'), ['bus', 'n30', 's05', 'is on route', 't 1', .13, 'block', 'n9000', .13, 'n1', 'minute late', .34, 'pay', .13, 'n9', 'point 3 hours']);
 assert.equal(plan('Run 411 goes to Mars', k => clips.has(k), phrases), null);
+// Drivers never say D1/D2: any part of Victory finds the run (deen, Jan 2027).
+{ const V = (t, depot) => ask(t, { today: '2027-01-04', depot });
+  for (const [t, sel, want] of [['run 951 victory', 'Comly', 'Victory D1/D2 Bus'], ['run 951 victory bus', 'Comly', 'Victory D1/D2 Bus'], ['run 901 victory', 'Comly', 'Victory D1/D2 Trolley'],
+    ['run 901 victory trolley', 'Comly', 'Victory D1/D2 Trolley'], ['run 901 victory bus', 'Comly', 'Victory D1/D2 Trolley'], ['run 557 victory trolley', 'Comly', 'Victory Bus'],
+    ['run 801 victory', 'Comly', 'Victory M'], ['run 951', 'Victory Bus', 'Victory D1/D2 Bus'], ['run 901', 'Victory Bus', 'Victory D1/D2 Trolley'], ['run 801', 'Callowhill Bus', 'Callowhill Rail']]) {
+    a = await V(t, sel); assert.equal(a.depot, want, t + ' / ' + sel + ': ' + a.say);
+  }
+  a = await V('run 999 victory bus', 'Comly'); assert.equal(a.kind, 'question'); assert.match(a.say, /^Victory has no run 999/);
+  a = await V('run 908', 'Southern'); assert.match(a.say, /^Southern has no run 908/);
+}
+
+assert.deepEqual(P(clean('run nine oh on victory bus')).runs, ['901']);
+{ const { depotNumbers } = await import('../assets/pa-voice-core.js'), v = await depotNumbers({ depot: 'Victory Bus' }); for (const n of ['1', '801', '901', '951']) assert.ok(v.runs.includes(n), n); }
+
 // Every run, every day type: each time said is one the paddle file prints.
 let n = 0;
 for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json', ROOT))).districts) for (const day of ['weekday', 'saturday', 'sunday']) {
