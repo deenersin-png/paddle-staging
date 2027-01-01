@@ -72,6 +72,21 @@ const UNCONFIGURED_MSG =
   + 'assets/pa-firebase.js to enable sign-in. Every tool on this site works '
   + 'without an account.';
 
+// Google Analytics: which depots sign in, as depot_callowhill_bus. Once a day per phone,
+// the depot's name only, nothing else from the account.
+const DEPOT_SEEN = 'pa_depot_counted';
+function countDepot(p) {
+  const key = depotKeyOf(p?.depotKey);           // the key: a label can be 'Callowhill' or 'Callowhill Bus'
+  const name = ({ callowhillb: 'callowhill_bus', frankfordb: 'frankford_bus', victory: 'victory_bus' }[key] || key).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 34);
+  if (!name || typeof window.gtag !== 'function') return;
+  try {
+    const mark = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) + ' ' + name;
+    if (localStorage.getItem(DEPOT_SEEN) === mark) return;
+    localStorage.setItem(DEPOT_SEEN, mark);          // storage blocked: not counted, rather than on every page
+    window.gtag('event', 'depot_' + name);
+  } catch (_) {}
+}
+
 async function onAuthChange(e) {
   user = e.detail.user;
   if (user) {
@@ -93,6 +108,7 @@ async function onAuthChange(e) {
       // Offline or refused: keep the copy saved on this device.
       console.warn('[pa] profile load failed', err.code || err.message);
     }
+    if (user) countDepot(profile);
     // The paddle viewer gets a one-line "next run" strip under its header.
     // Only pages with the depot picker qualify, and only once signed in, so
     // the tools stay exactly as light as they are for everyone else.
