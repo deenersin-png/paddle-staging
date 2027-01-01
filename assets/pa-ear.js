@@ -22,7 +22,10 @@ import { gain } from './pa-ear-gain.js';
 const DIR = new URL('ear/', import.meta.url).href;
 const MODEL = DIR + 'model-en.bin', MODEL_BYTES = 41137796;
 const AC = window.AudioContext || window.webkitAudioContext;
-export const supported = !!(window.WebAssembly && window.Worker && window.indexedDB && AC && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// iOS 16.4 brought what the recognizer needs (WebAssembly SIMD) together with lookbehind, which
+// is easy to ask for. Older iPhones get the number box and no download.
+const recent = (() => { try { return new RegExp('(?<=a)b').test('ab'); } catch (_) { return false; } })();
+export const supported = !!(recent && window.WebAssembly && window.Worker && window.indexedDB && AC && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 export const megabytes = Math.round(MODEL_BYTES / 1e6);
 
 const NOTHING_MS = 8000;    // no words at all for this long

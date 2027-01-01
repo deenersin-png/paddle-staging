@@ -192,7 +192,7 @@ async function hearIos(my, auto) {
   if (why === 'denied') return typeInstead('The microphone is off for this app. Type a number, or allow the microphone in your phone’s settings.');
   if (why === 'silent' && !again) { again = true; audio('play-and-record'); return hearIos(my, auto); }        // a dead mic: open it once more
   again = false;
-  missed('Mic: ' + why + ' ' + mic);
+  missed(/staging/.test(location.pathname) ? 'Mic: ' + why + ' ' + mic : '');      // for deen's tests only
 }
 /** Nothing understood: ask again, out loud, and listen. After a few times, wait for a tap. */
 function missed(note) {
