@@ -5,8 +5,9 @@
 // "Bus 3160" where that bus is and its run, "Block 9510" its runs and bus. The user's own words are never shown or
 // kept. The answers come from pa-voice-core.js (the app's paddle data only).
 //
-// Listening is the browser's own speech recognition, reading out its speech
-// synthesis: no server, no key. iPhones use the app's own listener instead
+// The answer is read out with the app's own recorded American voice (pa-say.js;
+// deen, Jan 2027); only a text it has no clips for goes to the phone's voice.
+// Listening is the browser's own speech recognition: no server, no key. iPhones use the app's own listener instead
 // (pa-ear.js): the first tap on the mic gets it in the background, without a
 // question (deen), and it goes on over page changes. Meanwhile, or without a mic,
 // a number box with Run, Bus and Block takes the question. It opens the phone's
@@ -33,6 +34,7 @@
 // ==========================================================================
 import { parseQuestion, merge, answer, questionFromUrl } from './pa-voice-core.js';
 import * as ear from './pa-ear.js';
+import { sound, load as warm } from './pa-say.js';
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = window.speechSynthesis || null;
@@ -59,7 +61,7 @@ function context() {
 
 // ---- reading out loud -----------------------------------------------------
 
-const WAYS = ['playback', 'auto', 'transient'];        // navigator.audioSession types for the answer
+const WAYS = ['playback', 'auto', 'transient', 'phone'];        // navigator.audioSession types for the answer; 'phone': the phone's own voice
 const WAY_KEY = 'pa_voice_sound';
 let way = 0;
 try { way = Math.max(0, WAYS.indexOf(localStorage.getItem(WAY_KEY))); } catch (_) {}
@@ -68,21 +70,33 @@ function audio(type) {
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-let voiceNow = null;        // kept: browsers drop a line whose object is gone
+// The app's own voice (pa-say.js) plays as one sound file. Starting a silent load in a tap is
+// what lets an iPhone play it later; nothing sounds and the mic is left alone.
+const player = new Audio();
+player.preload = 'auto';
+let canPlay = false, toPlay = { text: null, file: null };
+const HUSHED = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQIAAAAAAA==';
+function unlock() { if (canPlay) return; canPlay = true; player.src = HUSHED; player.load(); }
+/** The text's sound file, or null: then the phone's voice reads it. Made while the mic closes. */
+function soundOf(text) {
+  if (toPlay.text !== text) { toPlay.file && toPlay.file.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); }); toPlay = { text, file: Promise.race([sound(text), wait(6000)]).then(b => b ? URL.createObjectURL(b) : null).catch(() => null).then(u => { if (!u) toPlay.text = null; return u; }) }; }
+  return toPlay.file;
+}
+
+let voiceNow = null, line = null;        // kept: browsers drop a line whose object is gone
 function speak(text, done) {
   let over = false;
   const end = () => { if (!over) { over = true; if (done) done(); } };
   if (!synth || !window.SpeechSynthesisUtterance) { end(); return; }
   if (synth.speaking || synth.pending) synth.cancel();
   if (synth.paused) synth.resume();
-  const u = voiceNow = new SpeechSynthesisUtterance(text);
+  const u = line = new SpeechSynthesisUtterance(text);
   u.lang = 'en-US'; u.volume = 1;
   u.onend = u.onerror = end;
-  u.onstart = () => { u.started = true; };
   synth.speak(u);
   return u;
 }
-const hush = () => { if (synth) synth.cancel(); };
+const hush = () => { voiceNow = null; player.pause(); player.onended = player.onerror = player.onplaying = null; if (synth) synth.cancel(); };
 
 /** Read the answer; if the browser won't (page not touched yet), say so on the button. */
 function readOut(text, listenAfter) {
@@ -90,8 +104,9 @@ function readOut(text, listenAfter) {
   if ($('pav-mute')) $('pav-mute').hidden = false;
   const my = turn, b = panel.querySelector('[data-pav="hear"]');
   const next = () => { if (listenAfter) listenNext(my); };
-  if (!synth) { if (b) b.hidden = true; next(); return; }
+  soundOf(text);
   micClosed().then(async () => {
+    await soundOf(text);
     for (const again of [false, true]) {
       if (my !== turn) return;
       let ended = false;
@@ -100,11 +115,11 @@ function readOut(text, listenAfter) {
       if (u.started) {
         if (!listenAfter) return;
         // Some iPhones never tell the end of a line.
-        for (let i = 0; i < text.length + 20 && !ended && my === turn; i++) await wait(100);
+        for (let i = 0; i < text.length * 1.5 + 20 && !ended && my === turn; i++) await wait(100);
         await wait(250);
         return next();
       }
-      if (!again && my === turn) { synth.cancel(); await wait(200); }        // iPhones can get stuck: once more
+      if (!again && my === turn) { hush(); await wait(200); }        // iPhones can get stuck: once more
     }
     if (my === turn && b) { b.textContent = 'Hear it'; b.classList.add('go'); }
     next();
@@ -112,8 +127,19 @@ function readOut(text, listenAfter) {
 }
 /** Speak the answer over the speaker; the audio session goes back after it. */
 function sayAnswer(done) {
-  audio(WAYS[way]);
-  const u = speak(lastSay, () => { if (voiceNow === u) audio('auto'); if (done) done(); });
+  hush();
+  audio(WAYS[way] === 'phone' ? 'playback' : WAYS[way]);
+  const text = lastSay, u = voiceNow = { started: false };
+  let over = false;
+  const end = () => { if (over) return; over = true; if (voiceNow === u) audio('auto'); if (done) done(); };
+  (WAYS[way] === 'phone' ? Promise.resolve(null) : soundOf(text)).then(url => {
+    if (voiceNow !== u) return;
+    if (!url) { const s = speak(text, end); if (s) s.onstart = () => { u.started = true; }; return; }
+    player.onplaying = () => { u.started = true; };
+    player.onended = player.onerror = end;
+    player.src = url;
+    player.play().catch(end);
+  });
   return u;
 }
 
@@ -155,7 +181,7 @@ function listen(auto) {
   if (!canHear) { typeInstead('Voice isn’t available in this browser. Type a number.'); return; }
   stopListening();
   const my = ++turn;
-  if (!auto) { autos = 0; bellReady(); }
+  if (!auto) { autos = 0; bellReady(); unlock(); warm().catch(() => {}); }
   hush(); audio('auto');
   if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
   else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, IOS && here ? 'If your iPhone asks, tap Allow' : 'Get ready…');
@@ -164,11 +190,11 @@ function listen(auto) {
 const listening = () => { showForm(false); if (!pending) panel.querySelector('.pav-say').textContent = 'Listening…'; panel.classList.add('hearing'); $('pav-hint').textContent = 'Listening…'; };
 
 /** iPhone: the app's own listener. The first time, setUp() gets it. */
-let here = false, again = false;
+let here = false, again = false, lineOk = false;
 if (IOS) ear.isHere().then(v => { here = here || v; });   // known before the tap: the mic must open right in it
 async function hearIos(my, auto) {
   // A line in the tap itself lets the answer speak later.
-  if (!(voiceNow && voiceNow.started)) { const u = speak(' '); if (u) u.volume = 0; }
+  if (!lineOk) { lineOk = true; const u = speak(' '); if (u) u.volume = 0; }        // and the phone's voice, should it be needed
   if (!here) {
     here = await ear.isHere();
     if (my !== turn) return;
@@ -212,7 +238,7 @@ let stuck = '';                       // gave up for now: a tap tries again
 function setUp() {
   try { localStorage.setItem(WANT_KEY, '1'); } catch (_) {}
   getEar();
-  show(`<div class="pav-say">Getting voice ready…</div><div class="pav-eg">You can keep using the app. Or type a run, bus or block number now.</div>`);
+  show(`<div class="pav-say pav-first">Getting voice search ready…</div><div class="pav-eg">Just this first time. You can type a number now.</div>`);
   showForm(true, false);
 }
 function getEar() {
@@ -222,7 +248,7 @@ function getEar() {
     for (let i = 0; ; i++) {
       try { await ear.download(v => { got = v; setupLine(); }); here = true; break; } catch (e) {
         console.warn('listener', e);
-        if (e.full || i >= RETRY_MS.length) { stuck = e.full ? 'Voice needs more free space on this phone.' : 'Voice isn’t ready. Check your signal.'; break; }
+        if (e.full || i >= RETRY_MS.length) { stuck = e.full ? 'Voice search needs more free space on this phone.' : 'Voice search isn’t ready. Check your signal.'; break; }
         await wait(RETRY_MS[i]);
       }
     }
@@ -233,14 +259,14 @@ function getEar() {
     if (panel && !panel.hidden) {
       ear.load().catch(() => {});
       const s = $('pav-say');
-      $('pav-hint').textContent = 'Voice is ready. Tap and ask.';
-      if (s && /^Getting voice/.test(s.textContent)) { s.textContent = 'Voice is ready. Tap the mic and ask.'; const eg = $('pav-eg'); if (eg) eg.remove(); $('pav-hint').textContent = ''; if (!$('pav-form').contains(document.activeElement)) showForm(false); }
-    } else tip('Voice is ready. Tap the mic and ask.', 6000);
+      $('pav-hint').textContent = 'Voice search is ready. Tap and ask.';
+      if (s && /^Getting voice/.test(s.textContent)) { s.textContent = 'Voice search is ready. Tap the mic and ask.'; const eg = $('pav-eg'); if (eg) eg.remove(); $('pav-hint').textContent = ''; if (!$('pav-form').contains(document.activeElement)) showForm(false); }
+    } else tip('Voice search is ready. Tap the mic and ask.', 6000);
   })();
   setupLine();
   return getting;
 }
-/** The small line at the bottom of the panel, in place of the mic. */
+/** The small line at the bottom of the panel, in place of the mic. It names no size (deen, Jan 2027); privacy.html does. */
 function setupLine() {
   if (!panel) return;
   const on = !!getting || stuck;
@@ -248,7 +274,7 @@ function setupLine() {
   $('pav-row').hidden = on || !canHear;
   if (on) $('pav-hint').textContent = '';
   $('pav-setup').classList.toggle('stuck', !!stuck);
-  panel.querySelector('.pav-setup span').textContent = stuck || 'Getting voice ready, one time only (' + ear.megabytes + ' MB)';
+  panel.querySelector('.pav-setup span').textContent = stuck || 'Getting voice search ready…';
   $('pav-bar').style.setProperty('--got', (got * 100).toFixed(1) + '%');
 }
 /** A short note next to the round button. */
@@ -325,6 +351,7 @@ function build() {
     const b = e.target.closest('[data-pav]');
     if (!b) return;
     const k = b.dataset.pav;
+    if (k !== 'close') unlock();
     if (k === 'close') close();
     else if (k === 'mic') listen();
     else if (k === 'retry') getEar();

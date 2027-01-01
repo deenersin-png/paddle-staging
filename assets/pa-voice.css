@@ -61,6 +61,7 @@
 /* Getting the listener, the first time. */
 .pav-setup { font-size: 16px; color: #3a4660; }
 .pav-bar { height: 4px; margin: 6px auto 4px; max-width: 240px; border-radius: 2px; background: linear-gradient(#0b4ea2, #0b4ea2) 0 / var(--got, 0%) 100% no-repeat #cfd8e6; }
+.pav:has(.pav-first) .pav-setup:not(.stuck) span { display: none; }
 .pav-setup .pav-type, .pav-setup.stuck .pav-bar { display: none; }
 .pav-setup.stuck .pav-type { display: inline-block; }
 .pav-tip { position: fixed; z-index: 890; right: calc(max(16px, env(safe-area-inset-right)) + 78px); bottom: calc(30px + env(safe-area-inset-bottom)); max-width: 230px; padding: 10px 14px; border-radius: 12px; background: #08122b; color: #fff; font: 600 17px/1.3 'IBM Plex Sans Condensed', system-ui, sans-serif; }

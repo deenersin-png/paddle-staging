@@ -193,6 +193,14 @@ if (process.env.BLOCKS) process.exit(0);
   x = await go('one two oh four'); assert.equal(x.run, '204');
 }
 
+// The app's own voice has a clip for every word of the answers.
+const { plan } = await import('../assets/pa-say.js');
+const clips = new Set(JSON.parse(fs.readFileSync(new URL('assets/say/clips.json', ROOT))).clips.map(c => c[0]));
+const phrases = [...clips].filter(k => !/^([ns]\d+|\d+:\d\d [ap]m)$/.test(k)).sort((a, b) => b.length - a.length), mute = new Set();
+const voiced = t => { const p = plan(t, k => clips.has(k), phrases); if (!p) mute.add(t); return p; };
+assert.deepEqual(voiced('Run 411, Callowhill Bus, pulls out at 6:42 AM and 2:10 PM.'), ['run', 'n411', .13, 'callowhill bus', .13, 'pulls out at', '6:42 am', 'and', '2:10 pm']);
+assert.deepEqual(voiced('Bus 3 0 0 5 is on route T 1, block 9 0 0 0, 1 minute late. Pay, 9.3 hours'), ['bus', 'n30', 's05', 'is on route', 't 1', .13, 'block', 'n9000', .13, 'n1', 'minute late', .34, 'pay', .13, 'n9', 'point 3 hours']);
+assert.equal(plan('Run 411 goes to Mars', k => clips.has(k), phrases), null);
 // Every run, every day type: each time said is one the paddle file prints.
 let n = 0;
 for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json', ROOT))).districts) for (const day of ['weekday', 'saturday', 'sunday']) {
@@ -204,6 +212,7 @@ for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json
     if (count[r.runno] > 1) continue;
     const x = await answer({ runs: [r.runno], asks: ['pullout', 'pullin', 'finish', 'route', 'block'], depot: { label: d.label, kinds: [] }, day: { type: day } }, {});
     assert.equal(x.kind, 'answer', d.name + day + r.runno + x.say);
+    voiced(x.say);
     const col = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], plain = s => s.replace(/ (the next day|the evening before)$/, '');
     const outs = col.filter(i => r['potype' + i] === 'O').map(i => t12(r['pot' + i])), ins = col.filter(i => r['pitype' + i] === 'I').map(i => t12(r['pit' + i]));
     if (outs.length) assert.deepEqual(x.facts[0].big.map(plain), outs, d.name + day + r.runno); else assert.match(x.facts[0].label, /relief/, d.name + day + r.runno);
@@ -230,3 +239,4 @@ assert.equal((await ask('run 411 pull out saturday')).kind, 'message');
   }
 }
 console.log('ok,', n, 'runs checked');
+if (mute.size) console.log('The phone\'s voice reads', mute.size, 'answers (record them: tools/voice/), e.g.', [...mute][0]);

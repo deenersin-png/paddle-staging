@@ -20,13 +20,15 @@ import { sentences, clean } from './pa-ear-words.js';
 import { gain } from './pa-ear-gain.js';
 
 const DIR = new URL('ear/', import.meta.url).href;
-const MODEL = DIR + 'model-en.bin', MODEL_BYTES = 41137796;
+// Since Jan 2027 16 MB instead of 41 (assets/ear/README.md). A phone that has the big one keeps
+// it, except on staging, where the small one is to be tried.
+const STAGING = /staging/.test(location.pathname);
+const MODEL = DIR + 'model-en.bin' + (STAGING ? '?small' : ''), MODEL_BYTES = 16213024;
 const AC = window.AudioContext || window.webkitAudioContext;
 // iOS 16.4 brought what the recognizer needs (WebAssembly SIMD) together with lookbehind, which
 // is easy to ask for. Older iPhones get the number box and no download.
 const recent = (() => { try { return new RegExp('(?<=a)b').test('ab'); } catch (_) { return false; } })();
 export const supported = !!(recent && window.WebAssembly && window.Worker && window.indexedDB && AC && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-export const megabytes = Math.round(MODEL_BYTES / 1e6);
 
 const NOTHING_MS = 8000;    // no words at all for this long
 const QUIET_MS = 900;       // no new words for this long: the question is over
@@ -78,6 +80,8 @@ export function download(onProgress = () => {}) {
   return coming;
 }
 async function fetchAll(onProgress) {
+  // Two at once would fill the phone's memory: the worker reads all that is stored.
+  if (STAGING) { const old = '/vosk/' + (DIR + 'model-en.bin').replace(/[\W]/g, '_'); await store('readwrite', s => s.delete(IDBKeyRange.bound(old, old + '/\uffff'))).catch(() => {}); }
   const all = new Uint8Array(MODEL_BYTES);
   for (let at = 0; at < MODEL_BYTES; at += PIECE) {
     const size = Math.min(PIECE, MODEL_BYTES - at), key = MODEL_BYTES + ':' + at;
