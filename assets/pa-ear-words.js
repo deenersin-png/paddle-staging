@@ -26,7 +26,7 @@ export function sentences() {
   ENDS.forEach((e, i) => out.push(e));
   runs.forEach((r, i) => { if (i % 12 === 0) out.push('what time does run ' + r + ' ' + ['pull out', 'pull in', 'finish'][i / 12 % 3], 'what route is run ' + r + ' on', 'what block is run ' + r + ' on'); });
   fours.forEach((f, i) => { if (i % 20 === 0) out.push('where is bus ' + f, 'what run is bus ' + f + ' on', 'what bus is on block ' + f); });
-  out.push('rail', 'bus', 'block', 'run', 'the bus', 'the block', 'the run', 'trolley', 'zero', 'and', 'number', 'run number', 'bus number', 'block number', 'alternate', '[unk]');
+  out.push('rail', 'bus', 'block', 'run', 'the bus', 'the block', 'the run', 'yes', 'trolley', 'zero', 'and', 'number', 'run number', 'bus number', 'block number', 'alternate', '[unk]');
   return out;
 }
 
@@ -35,6 +35,6 @@ export function clean(text) {
   const NUM = '(?:oh|zero|' + [...ONES, ...TEENS, ...TENS, 'hundred'].join('|') + ')';
   return (' ' + text + ' ').replace(/\[unk\]/g, ' ').replace(/\s+/g, ' ')
     .replace(new RegExp('(?<= ' + NUM + ' )(?:when|what|run)(?= ' + NUM + ' )', 'g'), 'one')
-    .replace(new RegExp('^ (?:one|when)(?= ' + NUM + ' )'), ' run')       // a question never starts with a loose "one"
+    .replace(new RegExp('^ (?:when|what)(?= ' + NUM + ' )'), ' one')             // "one twelve": parseQuestion knows it can be "run twelve"
     .replace(/ pulling $/, ' pull in ').trim();
 }

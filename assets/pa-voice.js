@@ -397,6 +397,8 @@ function typeInstead(text) {
 
 /** Answer what was asked, together with an open follow-up. */
 async function ask(p) {
+  // "Yes" to "Did you say run 112?".
+  if (p.yes && !p.runs.length && !p.bus && !p.block && pending && pending.options.length === 1) p = pending.options[0].set;
   const my = ++turn, asked = merge(pending && pending.asked, p);
   stopListening(); hush();
   show('<div class="pav-eg">Looking it up…</div>');

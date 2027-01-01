@@ -128,6 +128,13 @@ export function parseQuestion(text) {
   // The run.
   s = s.replace(/\b(\d{1,2}):(\d{2})\b/g, '$1$2');
   const tk = s.trim().split(/\s+/);
+  // "one twelve" is how people say 112. But "run" and "one" sound alike, so it may have
+  // been "run twelve": `maybe` keeps that. With four digits it was "run" ("one two oh four").
+  if (tk[0] === 'one' && isNum(tk[1] || '')) {
+    const [d] = readNumber(tk, 0, false), [m] = readNumber(tk, 1, false);
+    if (d.length > 3) tk[0] = 'run';
+    else if (runNumber(m) && runNumber(m) !== runNumber(d)) out.maybe = runNumber(m);
+  }
   // "block 9510": four digits. "what block 411" is about run 411.
   for (let i = 0; i < tk.length; i++) {
     if (!/^blocks?$/.test(tk[i])) continue;
@@ -172,6 +179,8 @@ export function parseQuestion(text) {
   // "Bus" or "block" with no number yet: the number may follow in the next answer.
   if (!out.runs.length && !out.bus && !out.block) { const w = s.match(/\b(bus|block|run)\b/); if (w) out.want = w[1]; }
   if (out.bus) out.block = '';
+  if (out.runs.length !== 1) delete out.maybe;
+  if (/\b(yes|yeah|yep|correct)\b/.test(s)) out.yes = true;
   return out;
 }
 
@@ -190,6 +199,8 @@ export function merge(asked, more) {
     depot, day: b.day || a.day || null, version: b.version || a.version || '',
     bus: b.bus || (b.runs && b.runs.length ? '' : a.bus) || '',
     block: b.block || (b.runs && b.runs.length ? '' : a.block) || '',
+    // Answering "Run 154 or run 54?", "one fifty four" is 154.
+    ...(b.maybe ? { maybe: b.maybe, sure: !!(b.sure || was.either) } : {}),
     bare: !!(b.bus ? b.bare : a.bare), want: b.bus || b.block || (b.runs && b.runs.length) ? '' : b.want || a.want || ''
   };
 }
@@ -631,6 +642,15 @@ async function find(asked, ctx) {
   if (!pool.length) return question('Which depot?', districts.map(d => ({ label: d.label, set: { depot: { label: d.label, kinds: [] } } })), { ...q, depot: null });
   const have = (await Promise.all(pool.map(load))).filter(x => x.row);
   const name = said && said.family && pool.length > 1 ? dayLabel(said.family) : pool.length === 1 ? pool[0].label : 'Any depot';
+  // Heard "run 12" or "one fifty one", which this depot doesn't have, but it has the number
+  // that sounds like it: ask, don't guess.
+  const sounds = q.maybe && q.maybe !== runNo ? q.maybe : +runNo >= 10 && +runNo < 100 ? '1' + runNo : '';
+  if (sounds && (!have.length || (q.maybe && !q.sure))) {
+    const there = (await Promise.all(pool.map(d => loadPaddle(d.slug, typeOf(d), iso || undefined)))).some(m => m.has(sounds));
+    const pick = n => ({ label: 'Run ' + n, set: { runs: [n] } }), left = { ...q, runs: [], maybe: '', either: true };
+    if (there && !have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Did you say run ' + sounds + '?', [pick(sounds)], left);
+    if (there) return question('Run ' + runNo + ' or run ' + sounds + '?', [pick(runNo), pick(sounds)], left);
+  }
   if (!have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Which run number?', [], { ...q, runs: [] });
   const own = said && !said.kinds.length && selected && have.find(x => x.d === selected);
   if (have.length > 1 && !own) {

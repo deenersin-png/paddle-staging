@@ -178,6 +178,21 @@ if (process.env.BLOCKS) process.exit(0);
   assert.deepEqual(x.routes, ['42']);
 }
 
+// "One twelve" is 112; "run 12" where there is only 112 asks; "one fifty four" alone could be either.
+{ const C2 = { today: '2027-01-04', depot: 'Callowhill Bus' }, go = (t, asked) => answer(merge(asked, P(t)), C2);
+  let x = await go('one twelve'); assert.equal(x.run, '112', x.say);
+  x = await go('one one two'); assert.equal(x.run, '112', x.say);
+  x = await go('run one twelve'); assert.equal(x.run, '112', x.say);
+  x = await go('run twelve'); assert.match(x.say, /no run 12 today\. Did you say run 112\?/); assert.deepEqual(x.options.map(o => o.label), ['Run 112']);
+  let y = await go('one twelve', x.asked); assert.equal(y.run, '112'); assert.ok(P('yes').yes);
+  y = await answer(merge(x.asked, x.options[0].set), C2); assert.equal(y.run, '112');
+  // A depot with both 1xx and xx.
+  const S = { today: '2027-01-04', depot: 'Victory Bus' }, at = (t, asked) => answer(merge(asked, P(t)), S);
+  x = await at('one eighty two'); assert.equal(x.say, 'Run 182 or run 82?');
+  assert.equal((await at('one eighty two', x.asked)).run, '182'); assert.equal((await at('run eighty two', x.asked)).run, '82');
+  x = await go('one two oh four'); assert.equal(x.run, '204');
+}
+
 // Every run, every day type: each time said is one the paddle file prints.
 let n = 0;
 for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json', ROOT))).districts) for (const day of ['weekday', 'saturday', 'sunday']) {
