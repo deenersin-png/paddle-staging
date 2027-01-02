@@ -195,6 +195,8 @@ h2.k{margin-bottom:10px}
 .differ-note[hidden]{display:none}
 .differ-note div + div{margin-top:6px}
 .at-bus.stale{opacity:.75}
+#cur-bus{align-self:center;font-family:var(--mono);font-size:13px;font-weight:700;line-height:16.5px}
+#cur-bus.unknown{font-size:12px;font-weight:500}
 </style>
 <style>
 /* My pick(s): Fill a whole pick */
@@ -331,7 +333,7 @@ import * as C from './assets/pa-live-cards.js';
 import * as RC from './assets/pa-run-card.js';
 import { mountLF } from './assets/pa-lf-view.js';
 import * as MT from './assets/pa-my-trips.js';
-import { dayListHtml, detoursHtml, detourNoteHtml } from './assets/pa-day-list.js';
+import { dayListHtml, stopName, detoursHtml, detourNoteHtml } from './assets/pa-day-list.js';
 import { mockFromUrl } from './assets/pa-lf-feed.js';
 import { loadProfile, loadProfileSafe, ensureUser } from './assets/pa-store.js';
 import * as N from './assets/pa-notify.js';
@@ -932,6 +934,8 @@ function checkPush(force) {
 function currentPiece(c) {
   const ps = (c.run && c.run.pieces) || [];
   if (!ps.length) return null;
+  // The piece the countdown is on, so a route change switches both together.
+  if (c.mode === 'live' && c.st && ps.includes(c.st.piece)) return c.st.piece;
   const now = typeof c.nowMin === 'number' ? c.nowMin : null;
   return ps.find(p => now != null && p.startMin != null && p.endMin != null && now >= p.startMin - 5 && now <= p.endMin + 5)
       || ps.find(p => p.endMin == null || now == null || p.endMin >= now)
@@ -1034,9 +1038,17 @@ function paintLead() {
   const box = $('cur-lead');
   if (box) box.innerHTML = ctx.curLeadHtml;
 }
-function curNote() {
+// The operator's own bus: next to the route/block tag of the piece being
+// worked now (between pieces, the next one), under Start / Finish / Pay (deen).
+function putOwnBus(cardEl, c, p) {
+  const seg = cardEl.querySelectorAll('.prc-seg')[c.run.pieces.indexOf(p)];
+  const blk = seg && seg.querySelector('.pa-blk, .prc-seg-block');
+  if (!blk || !busPhase(c)) return;
+  const b = el('span', 'at-bus unknown'); b.id = 'cur-bus';
+  b.innerHTML = BUS_TAG_ICO + ' Bus #: n/a';
+  blk.after(b);
   const n = el('div', 'prc-cur-note'); n.id = 'cur-bus-note'; n.hidden = true;
-  return n;
+  seg.querySelector('.prc-seg-body').appendChild(n);
 }
 function curBusKept(c, p) {
   const kept = busPhase(c) === 'under_way' ? runBusGet(runBusKey(c, p)) : null;
@@ -1108,9 +1120,9 @@ function renderToday() {
     const rows = [];
     // Report and pull-out are over by now: not shown. "Departure", not
     // "Departed": the bus may still be at the stop after its time (deen).
-    rows.push(['Departure', S.fmtClock(t.s) + (t.first ? ' · ' + t.first : '')]);
-    rows.push(['Arrives', S.fmtClock(t.e) + (t.last ? ' · ' + t.last : '')]);
-    if (nx) rows.push(['Next departure', S.fmtClock(nx.s) + (nx.first ? ' · ' + nx.first : '')]);
+    rows.push(['Departure', S.fmtClock(t.s) + (t.first ? ' · ' + stopName(t.first) : '')]);
+    rows.push(['Arrives', S.fmtClock(t.e) + (t.last ? ' · ' + stopName(t.last) : '')]);
+    if (nx) rows.push(['Next departure', S.fmtClock(nx.s) + (nx.first ? ' · ' + stopName(nx.first) : '')]);
     const box = el('div', 'prc-cd-trip');
     rows.forEach(([k, v]) => box.append(el('span', 'k', k), el('span', 'v', v)));
     top.appendChild(box);
@@ -1148,13 +1160,13 @@ function renderToday() {
     const hBot = cardEl.querySelector('.prc-head-bottom'); if (hBot) hBot.remove();   // routes are already on the line above
     const p = currentPiece(c);
     hTop.prepend(curLabel(p));
-    hTop.after(curNote());
-    // The bus is only known for a run that is on now. For the next run (a
-    // later day) the block's bus right now belongs to someone else: "—".
-    if (p && c.mode === 'live') { curBusKept(c, p); curBus(p); }
   }
   if (r.runNo && run && !run.synthetic) attachPaddleLink(cardEl, r, run, c.date);
   body.appendChild(RC.stack(top, cardEl, dayType));
+  // The bus is only known for a run that is on now. For the next run (a
+  // later day) the block's bus right now belongs to someone else: no tag.
+  const own = c.mode === 'live' && run ? currentPiece(c) : null;
+  if (own) { putOwnBus(cardEl, c, own); curBusKept(c, own); curBus(own); }
   if (run && !run.synthetic) {
     const dn = el('div', 'differ-note');
     dn.id = 'differ-note'; dn.hidden = true;
@@ -1236,7 +1248,9 @@ function statusLine(c) {
   const rep = m => 'Report ' + S.fmtClock(m) + (m < 0 ? ' the night before' : '');
   if (c.mode === 'next') {
     const onVac = A.resolve(S.todayIso(), ctx.overrides).source === 'vacation';
-    return (onVac ? 'On vacation · Next run ' : c.doneToday ? 'Done for today · Next run ' : 'Next run · ')
+    // "the night before" makes it long: the first part goes, so it stays one line.
+    const night = run && run.reportMin != null && run.reportMin < 0;
+    return (night ? 'Next run ' : onVac ? 'On vacation · Next run ' : c.doneToday ? 'Done for today · Next run ' : 'Next run · ')
       + S.fmtDate(c.date) + (run && run.reportMin != null ? ' · ' + rep(run.reportMin) : '');
   }
   const st = c.st;

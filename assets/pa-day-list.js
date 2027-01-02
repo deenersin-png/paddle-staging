@@ -13,7 +13,8 @@ import { fmtClock, fmtDur, diffText } from './pa-schedule.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Stop names without SEPTA's stop codes ("- MBNS", "- FS"), as on the printed paddle.
-const stop = n => esc(String(n || '—').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').replace(/Trans(it|portation) Center/i, 'TC').trim());
+export const stopName = n => String(n || '—').replace(/\s*-\s*(FS|NS|MBFS|MBNS|MB)\b.*$/i, '').replace(/Trans(it|portation) Center/i, 'TC').trim();
+const stop = n => esc(stopName(n));
 const row = (t, body, tail) => '<span class="dl-t">' + fmtClock(t) + '</span><span class="dl-dot"></span><span class="dl-body">' + body + '</span>' + (tail || '');
 
 // lead: undefined = still loading, null = no bus ahead, { unknown } or the leader.
@@ -92,14 +93,31 @@ function when(t) {
   const m = /^(\d{1,2})\/(\d{1,2})\/\d{4}\s*(.*)$/.exec(t || '');
   return m && MON[m[1] - 1] ? MON[m[1] - 1] + ' ' + Number(m[2]) + (m[3] ? ', ' + m[3].trim() : '') : String(t || '');
 }
+/**
+ * SEPTA's detour text as lines (deen): the days and dates first, then the
+ * direction and street ("SB via 17th"), then every left and right turn on its
+ * own line. "Reg Rt" ends the detour: it and what follows stay on the last
+ * turn's line. A text with no "via" and no turns stays one line.
+ */
+export function detourLines(msg) {
+  const NL = '\n';
+  const clean = s => s.replace(/^[\s,]+|[\s,]+$/g, '');
+  const text = String(msg || '').replace(/\s+/g, ' ');
+  const turns = s => s
+    .replace(/(^|[\s,/])(L|R|Left|Right) ?-+ ?(?=\S)/gi, (m, a, t) => NL + t.charAt(0).toUpperCase() + ' - ')
+    .replace(/[\s,/]+((?:turn|bare|bear) (?:left|right)\b)/gi, NL + '$1');
+  const via = /(?:\b[NSEW]\/?B )?\bvia\b/i.exec(text);
+  const head = via ? text.slice(0, via.index) : '', way = via ? text.slice(via.index) : text;
+  return [head, ...turns(way).split(NL)].map(clean).filter(Boolean);
+}
 const detourRow = d => {
   const place = [d.startLocation && 'From ' + d.startLocation, d.endLocation && 'to ' + d.endLocation].filter(Boolean).join(' ');
   const dates = [d.startDate && 'From ' + when(d.startDate), d.endDate && 'until ' + when(d.endDate)].filter(Boolean).join(' ');
   return '<div class="dl-row dl-detour"><div class="dl-main"><span class="dl-t">' + esc(d.routeId + ' ' + d.direction) + '</span><span class="dl-dot"></span><span class="dl-body">' +
     '<span class="dl-loc">' + esc(d.reason || 'Detour') + '</span>' +
     (place ? '<span class="dl-lead">' + esc(place.charAt(0).toUpperCase() + place.slice(1)) + '</span>' : '') +
-    (d.message ? '<span class="dl-msg">' + esc(d.message.replace(/\s+/g, ' ')) + '</span>' : '') +
-    (dates ? '<span class="dl-lead">' + esc(dates.charAt(0).toUpperCase() + dates.slice(1)) + '</span>' : '') + '</span></div></div>';
+    (dates ? '<span class="dl-lead">' + esc(dates.charAt(0).toUpperCase() + dates.slice(1)) + '</span>' : '') +
+    detourLines(d.message).map(l => '<span class="dl-msg' + (/^[LR] - /.test(l) ? ' dl-turn' : '') + '">' + esc(l) + '</span>').join('') + '</span></div></div>';
 };
 export const detoursHtml = cards => cards.map(detourRow).join('');
 export const detourNoteHtml = (text, bad) => '<div class="dl-row dl-note' + (bad ? ' dl-bad' : '') + '">' + esc(text) + '</div>';

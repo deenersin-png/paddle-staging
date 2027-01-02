@@ -72,7 +72,9 @@
 .prc-stack > .prc-top + .prc{border-top:none;border-radius:0 0 6px 6px}
 
 /* My Run: status line + countdown */
-.prc-cd-status{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mid);line-height:1.5}
+/* Always one line (deen): narrow letters, and assets/pa-fit.js makes them smaller
+   when the text is still too long for the phone. */
+.prc-cd-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--mid);line-height:1.5}
 .prc-stack.day-Sunday .prc-cd-status{color:var(--green)}
 .prc-stack.day-Weekday .prc-cd-status{color:var(--amber)}
 .prc-stack.day-Saturday .prc-cd-status{color:var(--blue)}
@@ -80,9 +82,9 @@
 .prc-cd-digits{font-family:var(--mono);font-size:48px;font-weight:700;letter-spacing:.02em;color:var(--bright);line-height:1.1;margin-top:4px;font-variant-numeric:tabular-nums}
 .prc-cd-digits.soon{color:var(--amber)}
 .prc-cd-digits.now{color:var(--red)}
-.prc-cd-trip{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-family:var(--mono);font-size:12px;line-height:1.4;margin-top:8px;text-align:left}
-.prc-cd-trip .k{color:var(--mid);text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:600;padding-top:2px}
-.prc-cd-trip .v{color:var(--bright);font-weight:600;min-width:0;overflow-wrap:anywhere}
+.prc-cd-trip{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-family:var(--sans);font-size:14px;line-height:1.4;margin-top:8px;text-align:left}
+.prc-cd-trip .k{color:var(--mid);text-transform:uppercase;letter-spacing:.03em;font-size:.8em;font-weight:600;padding-top:.2em;white-space:nowrap}
+.prc-cd-trip .v{color:var(--bright);font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 @media (max-width:768px), screen and (min-width:769px) and (min-height:500px){
   .prc-head{display:flex;flex-direction:column}
@@ -135,6 +137,6 @@
 .prc-seg-sched{font-size:clamp(12px,3.4cqi,14px);font-weight:600}
 .prc-seg-times{font-size:clamp(12px,3.6cqi,15px);font-weight:600}
 .prc-seg-time-tag{font-size:clamp(10px,2.9cqi,12px)}
-.prc-cd-status{font-size:clamp(12px,3.4cqi,14px)}
+.prc-cd-status{font-size:14px}
 .prc-routes{font-size:clamp(11px,3.4cqi,14px)}
 .prc-paddle{font-size:clamp(11px,3cqi,13px);font-weight:700}

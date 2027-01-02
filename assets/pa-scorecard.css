@@ -219,6 +219,7 @@ button.dl-main:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .dl-detour .dl-dot::before{display:none}
 .dl-detour .dl-t{white-space:normal}
 .dl-detour .dl-lead{margin-right:0}
+.dl-turn{padding-left:22px;text-indent:-22px} /* a long street wraps under its name */
 .dl-msg{font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere}
 .dl-gap:first-child{border-top:0}
 .dl-note{padding:12px;font-size:13px;line-height:20px;color:var(--mid);text-align:center}
