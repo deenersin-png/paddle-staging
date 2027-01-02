@@ -32,7 +32,7 @@
 //  - A page may not speak before it is touched, so an answer opened by a link
 //    can stay silent: the button then says "Hear it".
 // ==========================================================================
-import { parseQuestion, merge, answer, questionFromUrl, depotNumbers } from './pa-voice-core.js';
+import { parseQuestion, merge, answer, questionFromUrl, depotNumbers, kindsOf } from './pa-voice-core.js';
 import * as ear from './pa-ear.js';
 import { sound, load as warm } from './pa-say.js';
 
@@ -377,9 +377,28 @@ function build() {
 }
 
 const box = () => $('pav-form').querySelector('input');
-/** Which of Run, Bus and Block the typed number can be: only those can be tapped. */
+/** Which of Run, Bus and Block the typed number can be: only those can be tapped (deen: not
+ *  a block or bus there isn't). Looked up; if that takes long, by its length alone. */
 const FITS = { run: /^(?=.*[1-9])\d{1,3}$/, bus: /^\d{3,4}$/, block: /^\d{4}$/ };
-const kinds = () => panel.querySelectorAll('[data-pav="kind"]').forEach(b => { b.disabled = !FITS[b.dataset.k].test(box().value); });
+const SLOW_MS = 2500, UNKNOWN = 'I don’t recognize this number';
+let kindsTurn = 0;
+function kinds() {
+  const my = ++kindsTurn, n = box().value, hint = $('pav-hint');
+  const can = k => panel.querySelectorAll('[data-pav="kind"]').forEach(b => { b.disabled = !k[b.dataset.k]; });
+  const byLength = Object.fromEntries(Object.entries(FITS).map(([k, re]) => [k, re.test(n)]));
+  if (hint.textContent === UNKNOWN) hint.textContent = voice() ? 'Or tap the mic and ask' : '';
+  can({});
+  if (!n) return;
+  const slow = setTimeout(() => { if (my === kindsTurn) can(byLength); }, SLOW_MS);
+  kindsOf(n, context()).catch(() => byLength).then(async k => {
+    clearTimeout(slow);
+    if (my !== kindsTurn) return;
+    can(k);
+    if (k.run || k.bus || k.block) return;
+    await wait(n.length < 4 ? 900 : 0);                // more digits may come
+    if (my === kindsTurn && !$('pav-form').hidden) hint.textContent = UNKNOWN;
+  });
+}
 /** A typed number. Without a kind (the Go key of some phones) the app asks when it is unclear. */
 function typed(kind) {
   const n = box().value;
@@ -412,6 +431,7 @@ function showForm(on, focus = on) {
   $('pav-form').hidden = !on; panel.querySelector('[data-pav="type"]').hidden = on;
   panel.classList.toggle('typing', on);
   box().value = ''; kinds();
+  if (on) kindsOf('1000', context()).catch(() => {});      // has the numbers ready before the first one is typed
   if (focus) box().focus({ preventScroll: true });
 }
 function show(html, hint) {
