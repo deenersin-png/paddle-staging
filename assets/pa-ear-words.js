@@ -40,6 +40,13 @@ export function sentences(mine = {}) {
   ENDS.forEach(e => out.push(e));
   runs.forEach((r, i) => { if (i % 36 === 0) out.push('what time does run ' + r + ' ' + ['pull out', 'pull in', 'finish'][i / 36 % 3], 'what route is run ' + r + ' on', 'what block is run ' + r + ' on'); });
   fours.forEach((f, i) => { if (i % 20 === 0) out.push('where is bus ' + f, 'what run is bus ' + f + ' on', 'what bus is on block ' + f); });
+  // A depot first, to switch to another one: "callow hill four oh two" (deen). Every depot with every way a number begins.
+  DEPOTS.forEach((d, i) => {
+    for (let h = 0; h < 10; h++) { const n = h * 100 + (i * 37 + h * 11) % 99 + 1; out.push(d + ' ' + say(n), d + ' run ' + say(n), 'run ' + say(n) + ' ' + d); }
+    out.push(d, 'what about ' + d, 'show me ' + d, 'okay ' + d);
+  });
+  // A follow-up about the same run on another day.
+  for (const d of [...DAYS, 'alternate', 'weekday schedule', 'saturday schedule', 'sunday schedule', 'alternate schedule']) out.push(d, 'pull up ' + d, 'okay pull up ' + d, 'pull up the ' + d, 'what about ' + d, 'show me ' + d, 'on ' + d);
   for (const n of mine.runs || []) if (n > 0 && n < 1000) { const r = say(+n); for (let i = 0; i < 2; i++) out.push('run ' + r, r, 'run ' + r); }
   for (const n of mine.blocks || []) if (n > 999 && n < 10000) out.push('block ' + four(+n));
   out.push('rail', 'bus', 'block', 'run', 'the bus', 'the block', 'the run', 'yes', 'trolley', 'zero', 'and', 'number', 'run number', 'bus number', 'block number', 'alternate', '[unk]');
@@ -55,6 +62,8 @@ export function clean(text) {
     .replace(new RegExp('^(?: ' + NUM + ')+(?= (?:bus|block) )'), '')
     .replace(new RegExp('^(?: ' + NUM + ')+(?= run ' + NUM + ' ' + NUM + ' )'), '')
     .replace(new RegExp('(?<= ' + DIGIT + ' oh )on(?= )', 'g'), 'one')            // "nine oh one"
+    // The first part of a depot's name is easily lost while the mic opens: "hill four oh two" is Callowhill.
+    .replace(/(?<! callow)(?: oh)? hill(?= )/g, ' callow hill').replace(/(?<! mid) vale(?= )/g, ' mid vale')
     // "Twelve" heard as "pull": only "out" or "in" can follow a real one.
     .replace(new RegExp('(?<= ' + DIGIT + ' )pull(?= (?!out |in |pulling ))', 'g'), 'twelve')
     .replace(new RegExp('(?<= ' + DIGIT + ' )pull $'), 'twelve ')

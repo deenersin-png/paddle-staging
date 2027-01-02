@@ -283,6 +283,24 @@ for (const d of JSON.parse(fs.readFileSync(new URL('data/manifest-fall-2026.json
 for (const t of ['I don’t recognize bus 9 9 9 9. Please check the number.', 'I don’t recognize this number, 9 9 9 9. Please check it.', 'Bus 3 5 5 5 is currently offline. I don’t know where it last ran.', 'There is no block 9 9 9 9 on any paddle this pick. Which block number?',
   ...['today', 'on Monday', 'on the saturday schedule', 'on the alternate weekday schedule'].flatMap(w => ['does not run', 'is not on the paddle'].map(x => 'Block 3 5 5 5 ' + x + ' ' + w + '. Bus 3 1 6 0 is on it now, on time.')),
   ...['weekdays', 'regular weekdays and Sundays', 'alternate weekdays', 'weekdays, Saturdays and Sundays', 'Saturdays and Sundays', 'Sundays'].map(d => 'It runs on ' + d + ', run 655, Midvale.')]) assert.ok(plan(t, k => clips.has(k), phrases), t);
+// Switching depots and days by voice (deen, Jan 2027).
+{ const { followUp } = await import('../assets/pa-voice-core.js'), V = { today: '2027-01-01', depot: 'Victory Bus', onlineBuses: async () => [] };      // a Sunday schedule
+  let x = await answer(merge(null, P('run 402')), V);
+  assert.equal(x.say, 'Victory has no run 402 today. It runs on weekdays and Saturdays.'); assert.deepEqual(x.options.map(o => o.label), ['Weekday', 'Saturday']); assert.ok(voiced(x.say)); assert.ok(!x.searched);
+  let y = await answer(followUp(x.asked, null, P('ok pull up weekday')), V); assert.equal(y.depot + y.run, 'Victory Bus402'); assert.match(y.when, /Weekday/);
+  y = await answer(followUp(x.asked, null, x.options[1].set), V); assert.match(y.when, /Saturday/);
+  for (const t of ['callowhill 402', 'run 402 callowhill', 'callowhill', clean('hill four oh two'), clean('oh hill four oh two')]) { y = await answer(followUp(x.asked, null, P(t)), V); assert.equal(y.depot, 'Callowhill Bus', t + y.say); assert.equal(y.searched, 'Callowhill Bus'); }
+  y = await answer(merge(null, P('402')), { ...V, again: '402' }); assert.match(y.say, /^Victory has no run 402 today\. Which depot\?$/); assert.ok(y.options.some(o => o.label === 'Callowhill Bus') && !y.options.some(o => /Victory/.test(o.label)));
+  assert.equal((await answer(followUp(y.asked, null, P('callowhill')), V)).run, '402');
+  // Without a number, it is about the last run or block.
+  const last = merge(null, { runs: ['402'], depot: { label: 'Callowhill Bus', kinds: [] } });
+  y = await answer(followUp(null, last, P('pull up weekday')), V); assert.equal(y.depot + y.run, 'Callowhill Bus402'); assert.match(y.when, /Weekday/);
+  y = await answer(followUp(null, last, P('what about victory saturday')), V); assert.equal(y.depot + y.run, 'Victory Bus402');
+  y = followUp(null, last, P('run 411')); assert.equal(y.depot, null); assert.deepEqual(y.runs, ['411']);
+  assert.deepEqual(followUp(null, last, P('')).runs, []); assert.deepEqual(followUp(null, null, P('weekday')).runs, []);
+  y = await answer(merge(null, P('block 3555')), { ...V, findOnBlock: async () => ({ ok: true, buses: [] }) }); assert.deepEqual(y.options.map(o => o.label), ['Weekday']);
+  y = await answer(followUp(y.asked, null, P('weekday')), V); assert.equal(y.kind, 'answer'); assert.equal(y.block, '3555');
+  y = await answer(merge(null, P('run 999 victory')), V); assert.equal(y.say, 'Victory has no run 999 on any paddle this pick. Which run number?'); assert.equal(clean('mid vale run four'), 'mid vale run four'); assert.equal(clean('callow hill four oh two'), 'callow hill four oh two'); }
 // Nothing is guessed when a download fails (a new day's file, not one already loaded).
 broken = 'saturday.csv'; 
 const { clearCaches } = await import('../assets/pa-schedule.js'); clearCaches();

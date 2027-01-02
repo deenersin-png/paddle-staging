@@ -205,6 +205,14 @@ export function merge(asked, more) {
   };
 }
 
+/** A question without a number ("ok, pull up weekday", "what about Callowhill?", "when does it pull in?")
+ *  is about the last run or block: `last` = what was asked then. */
+export function followUp(pending, last, p) {
+  const q = merge(pending, p), number = x => x && (x.runs.length || x.block);
+  if (q.runs.length || q.bus || q.block || p.want || /bus|block/.test(q.want) || !number(last) || !(p.day || (p.asks || []).length || (p.depot && p.depot.family))) return q;
+  return merge(last, p);
+}
+
 /** The question in a link: ?run=411 (everything), ?run=411&ask=pullout, ?bus=3160, ?block=9510, also &depot=Callowhill Bus and
  *  &day=saturday. `ask` can be a whole sentence. null when there is none. */
 export function questionFromUrl(search) {
@@ -529,7 +537,7 @@ async function findTheBus(vid, ctx) {
 // ---- a block number --------------------------------------------------------
 
 /** Every run and block number of a pick, over all its day types:
- *  { runs: Map depot -> Set, blocks: Map block -> { on: Set of day types, runs: Map } }. Kept; throws if a file is missing. */
+ *  { runs: Map depot -> Map run -> Set of day types, blocks: Map block -> { on: Set of day types, runs: Map } }. Kept; throws if a file is missing. */
 const picks = new Map();
 function numbersOf(season, man) {
   if (!picks.has(season.manifest)) picks.set(season.manifest, (async () => {
@@ -540,17 +548,20 @@ function numbersOf(season, man) {
       if (type === 'alternate' && !alts.has(label)) return;
       const rows = await loadPaddle(x.name, type);
       if (!rows.size) throw new Error('no paddle ' + x.name + ' ' + type);
-      if (!runs.has(label)) runs.set(label, new Set());
+      if (!runs.has(label)) runs.set(label, new Map());
       for (const row of rows.values()) {
         const run = String(row.runno).trim();
-        runs.get(label).add(run);
+        const r = runs.get(label);
+        if (!r.has(run)) r.set(run, new Set());
+        r.get(run).add(type);
+        if (type === 'weekday' && !alts.has(label)) r.get(run).add('alternate');   // this depot's weekday paddle is for both
         for (let i = 1; i <= 10; i++) {
           const b = String(row['b' + i] || '').trim();
           if (!b) continue;
           if (!blocks.has(b)) blocks.set(b, { on: new Set(), runs: new Map() });
           const e = blocks.get(b);
           e.on.add(type); e.runs.set(label + '|' + run, { run, depot: label });
-          if (type === 'weekday' && !alts.has(label)) e.on.add('alternate');       // this depot's weekday paddle is for both
+          if (type === 'weekday' && !alts.has(label)) e.on.add('alternate');
         }
       }
     })));
@@ -558,12 +569,14 @@ function numbersOf(season, man) {
   })().catch(e => { picks.delete(season.manifest); throw e; }));
   return picks.get(season.manifest);
 }
+/** Day types in words, and a button for each: a follow-up like "pull up weekday" answers it, too. */
+const daysText = on => [on.has('weekday') ? (on.has('alternate') ? 'weekdays' : 'regular weekdays') : on.has('alternate') && 'alternate weekdays', on.has('saturday') && 'Saturdays', on.has('sunday') && 'Sundays'].filter(Boolean);
+const dayPicks = on => ['weekday', 'alternate', 'saturday', 'sunday'].filter(t => on.has(t) && !(t === 'alternate' && on.has('weekday'))).map(t => ({ label: dayLabel(t), set: { day: { type: t } } }));
 /** When a block runs that is not on the asked day's paddles:
- *  { days: ['weekdays', 'Saturdays'], runs: [{ run, depot }] }; no days = on no paddle of the pick. */
+ *  { on, days: ['weekdays', 'Saturdays'], runs: [{ run, depot }] }; no days = on no paddle of the pick. */
 async function blockDays(block, season, man) {
   const e = (await numbersOf(season, man)).blocks.get(block), on = e ? e.on : new Set();
-  const days = [on.has('weekday') ? (on.has('alternate') ? 'weekdays' : 'regular weekdays') : on.has('alternate') && 'alternate weekdays', on.has('saturday') && 'Saturdays', on.has('sunday') && 'Sundays'].filter(Boolean);
-  return { days, runs: e ? [...e.runs.values()] : [] };
+  return { on, days: daysText(on), runs: e ? [...e.runs.values()] : [] };
 }
 
 /** Is there such a bus: on the live feed, seen before or in the fleet's numbers. Yes when that can't be checked. */
@@ -632,7 +645,7 @@ async function findTheBlock(asked, ctx) {
     }
     const text = num => 'Block ' + num(block) + (buses.length ? ' is not on the paddle ' : ' does not run ') + which + '.' + on(num) +
       ' It runs on ' + list(other.days) + (other.runs.length === 1 ? ', run ' + other.runs[0].run + ', ' + other.runs[0].depot : '') + '.';
-    return { ...message(text(String)), aloud: text(sayBlock), days: other.days, real: true };
+    return { ...question(text(String), dayPicks(other.on), merge(null, { block })), aloud: text(sayBlock), days: other.days, real: true };
   }
   await Promise.all(hits.map(h => h.sure && nameRoutes(h.run, h, h.type, iso, iso === today ? now : null, buses)));
   let rest = null;
@@ -757,7 +770,21 @@ async function find(asked, ctx) {
       name = dayLabel(part);
     }
   }
-  if (!have.length) return question(name + ' has no run ' + runNo + ' ' + dayName(typeOf(pool[0])) + '. Which run number?', [], { ...q, runs: [] });
+  // `searched`: the depot of a question that named one; the next questions are about it, too (deen).
+  const named = said && (said.family || said.label), searched = x => named ? { searched: x.label } : {};
+  if (!have.length) {
+    const no = name + ' has no run ' + runNo + ' ', part = words(pool[0].label)[0];
+    const all = await numbersOf(season, man).catch(() => null), on = new Set();
+    if (all) for (const d of districts) if (pool.includes(d) || words(d.label)[0] === part) for (const t of (all.runs.get(d.label) || new Map()).get(runNo) || []) on.add(t);
+    // The same again: the depot was not understood, or it is the wrong one. Ask for it (deen).
+    if (ctx.again === runNo) {
+      const at = (await Promise.all(districts.map(load))).filter(x => x.row);
+      if (at.length) return { ...question(no + dayName(typeOf(pool[0])) + '. Which depot?', at.map(x => ({ label: x.d.label, set: { depot: { label: x.d.label, kinds: [] } } })), { ...q, depot: null }), none: runNo };
+    }
+    // It runs, but not that day: say when, and "pull up weekday" is about this run.
+    if (on.size) return { ...question(no + dayName(typeOf(pool[0])) + '. It runs on ' + list(daysText(on)) + '.', dayPicks(on), { ...q, day: null }), ...searched(pool[0]), none: runNo };
+    return { ...question(no + (all ? 'on any paddle this pick' : dayName(typeOf(pool[0]))) + '. Which run number?', [], { ...q, runs: [] }), ...searched(pool[0]), none: runNo };
+  }
   const own = said && !said.kinds.length && selected && have.find(x => x.d === selected);
   if (have.length > 1 && !own) {
     return question('Run ' + runNo + ' is at more than one depot. Which one?', have.map(x => ({ label: x.d.label, set: { depot: { label: x.d.label, kinds: [] } } })), q);
@@ -792,7 +819,7 @@ async function find(asked, ctx) {
   const when = [iso ? (iso === today ? 'Today, ' : '') + fmtDate(iso) : '', q.version && !iso ? q.version : '', DAY_TITLE[type], other ? season.label : ''].filter(Boolean).join(' · ');
   const lead = 'Run ' + runNo + ', ' + d.label + (iso === today ? (type === 'alternate' ? ', alternate schedule' : '') : ', ' + dayName(type)) + ', ';
   return {
-    kind: 'answer', run: runNo, depot: d.label, when, facts, all,
+    kind: 'answer', run: runNo, depot: d.label, when, facts, all, ...searched(d),
     say: lead + (facts.length ? facts.map(f => f.say).join('. It ') : all.say) + '.',
     differs: other ? [] : await runDiffers(d.slug, type, runNo).catch(() => []),
     paddle: other ? '' : printPaddleUrl(d.slug, runNo, type, iso)

@@ -34,6 +34,8 @@ for (const m of ['January', 'February', 'March', 'April', 'May', 'June', 'July',
 // Depots and routes.
 const LETTERS = s => s.split('').join(' ');
 for (const d of read('data/manifest-fall-2026.json').districts) add(d.label, d.label.replace('D1/D2', 'D one, D two') + '.');
+for (const d of ['Victory', 'Callowhill', 'Frankford']) add(d, d + '.');       // all parts of a depot at once
+add('any depot', 'Any depot.');
 const W = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const sayRoute = r => r === 'BLVDDIR' || r === 'BLVD' ? 'Boulevard Direct' : r === 'LUCY' ? 'Lucy' : r.replace(/OWL/, 'Owl').replace(/^(\d+)([A-Z]+)$/, (m, a, b) => a.split('').map(x => W[x]).join(' ') + ' ' + LETTERS(b)).replace(/^([A-Z]{2,4})(?=$| )/, m => LETTERS(m)).replace(/\d/g, x => ' ' + W[x] + ' ').replace(/\s+/g, ' ').trim();
 const routes = new Set(['LUCY', 'BSO', 'NHSL']);

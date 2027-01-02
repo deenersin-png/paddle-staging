@@ -32,7 +32,7 @@
 //  - A page may not speak before it is touched, so an answer opened by a link
 //    can stay silent: the button then says "Hear it".
 // ==========================================================================
-import { parseQuestion, merge, answer, questionFromUrl, depotNumbers, kindsOf } from './pa-voice-core.js';
+import { parseQuestion, merge, answer, questionFromUrl, depotNumbers, kindsOf, followUp } from './pa-voice-core.js';
 import * as ear from './pa-ear.js';
 import { sound, load as warm } from './pa-say.js';
 
@@ -49,8 +49,23 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 let panel = null, pending = null, turn = 0, lastSay = '';
 const $ = c => panel.querySelector('.' + c);
 
-/** The depot picked in the app, and the pick when the page shows another one. */
+// A depot named in a question stays for the next ones (deen), until another is named, the app's
+// own depot is changed or the app is closed. The app's depot itself is not touched.
+const STICK_KEY = 'pa_voice_depot';
+function stick(label) {
+  const c = appContext();
+  try { sessionStorage.setItem(STICK_KEY, JSON.stringify({ label, of: [c.depot, c.season || ''] })); } catch (_) {}
+}
 function context() {
+  const c = appContext();
+  try {
+    const s = JSON.parse(sessionStorage.getItem(STICK_KEY));
+    if (s && s.label && s.of[0] === c.depot && s.of[1] === (c.season || '')) return { ...c, depot: s.label };
+  } catch (_) {}
+  return c;
+}
+/** The depot picked in the app, and the pick when the page shows another one. */
+function appContext() {
   const D = document.documentElement.dataset, other = D.paPickOld === '1' || D.paPickOld === 'new';
   const pick = document.getElementById('season-select'), depot = document.getElementById('district-select');
   let label = '';
@@ -446,14 +461,20 @@ function typeInstead(text) {
 }
 
 /** Answer what was asked, together with an open follow-up. */
+let last = null, none = '';            // the last run or block asked about; the run it just said the depot doesn't have
 async function ask(p, spoken) {
   // "Yes" to "Did you say run 112?".
   if (p.yes && !p.runs.length && !p.bus && !p.block && pending && pending.options.length === 1) p = pending.options[0].set;
-  const my = ++turn, asked = merge(pending && pending.asked, p);
+  const my = ++turn, asked = followUp(pending && pending.asked, last, p);
   stopListening(); hush();
   show('<div class="pav-eg">Looking it up…</div>');
-  const a = await answer(asked, context());
+  const a = await answer(asked, { ...context(), again: p.depot || p.day ? '' : none });
   if (my !== turn) return;
+  none = a.none || '';
+  if (a.searched) { stick(a.searched); aim(); }
+  if (asked.block) last = asked;
+  else if (a.run && a.depot) last = merge(asked, { runs: [a.run], depot: { label: a.depot, kinds: [] } });
+  else if (asked.runs.length === 1) last = asked;
   if (a.kind !== 'question') autos = 0;
   pending = a.kind === 'question' ? { ...a, spoken } : null;
   if (spoken && a.kind === 'answer') count('voice_search_answer');
