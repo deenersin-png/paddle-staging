@@ -183,7 +183,7 @@
    under the run scorecard (no heading between them). */
 .live-sect.mt-box{margin-top:-4px}
 /* My Run > Today: the day's departures as one list (assets/pa-day-list.js). */
-.dl{border:1px solid var(--line2);border-radius:4px;background:var(--ink2);overflow:hidden}
+.dl{--sans:'IBM Plex Sans Condensed',sans-serif;--mono:'IBM Plex Mono',monospace;font-family:var(--sans);border:1px solid var(--line2);border-radius:4px;background:var(--ink2);overflow:hidden}
 .dl-row + .dl-row{border-top:1px solid var(--line)}
 .dl-main{position:relative;display:flex;align-items:flex-start;gap:8px;width:100%;padding:10px 12px;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
 button.dl-main{cursor:pointer}

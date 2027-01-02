@@ -151,15 +151,8 @@ body.has-bar #content{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 
 /* DETOURS PAGE */
 .detours-page{padding-bottom:8px}
+/* The detours: the same box and rows as My Run (pa-scorecard.css). */
 .detour-list{padding:6px 16px 20px}
-.detour-card{background:var(--card);border:1px solid var(--border-light);border-left:3px solid var(--yellow);border-radius:12px;padding:12px 14px;margin-bottom:10px}
-.detour-header{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:9px;min-width:0}
-.detour-badge{font-size:12px;font-weight:800;padding:2px 8px;border-radius:5px;background:var(--accent-dim);color:var(--accent);white-space:nowrap}
-.detour-dir{font-size:11px;font-weight:800;padding:2px 8px;border-radius:4px;background:var(--yellow-dim);color:var(--yellow);letter-spacing:.03em;white-space:nowrap;flex-shrink:0}
-.detour-title{font-size:14px;font-weight:700;color:var(--text);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.detour-body{display:flex;flex-direction:column;gap:9px}
-.detour-slabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-faint);margin-bottom:2px}
-.detour-scontent{font-size:13px;line-height:1.5;color:var(--text-dim);word-break:break-word}
 
 /* TIMELINE */
 .timeline-wrap{padding:18px 16px 24px;will-change:transform;-webkit-overflow-scrolling:touch}
@@ -357,7 +350,6 @@ a.run-chip:active{opacity:.7}
 <script src="assets/pa-holiday.js"></script>
 <script src="assets/pa-trip-num.js"></script>
 <script src="assets/pa-trip-stops.js"></script>
-<script src="assets/pa-fit.js"></script>
 </head>
 <body>
 
@@ -539,6 +531,8 @@ const state = { route: '', status: 'idle', lastUpdate: null, bus: '', busBlock: 
 // groups), shown on the swipeable "Detours" page. Loaded per route change.
 let routeDetours = [];
 let detourReqId  = 0;
+let detourStatus = 'loading';   // 'loading' | 'ok' | 'failed'
+let dayListMod   = null;        // assets/pa-day-list.js, loaded with the first detours
 
 // ── SCHEDULE DATA (SEPTA GTFS, via septa-gtfs pipeline) ───────
 const sched = { blockTrips: new Map(), loaded: false, schedOrderByRoute: new Map(), observed: new Map(), recoveryBlocks: new Map(), dirNames: {} };
@@ -1167,12 +1161,13 @@ function getObservedStart(block, tripId) {
 // different run; both run numbers are collected. Loaded once, all districts.
 // Fetch active detours for `route` (via JSONP) and flatten the API's
 // route_info groups into simple detour-card objects. Guarded by a request id
-// so a stale in-flight load can't clobber a newer route's detours. Best-effort
-// — network failure just leaves the Detours page empty.
+// so a stale in-flight load can't clobber a newer route's detours. When SEPTA
+// can't be reached the view says so, never "no detours".
 async function loadDetours(route) {
   const reqId = ++detourReqId;
-  routeDetours = [];
+  routeDetours = []; detourStatus = 'loading';
   if (!route) return;
+  let answered = false;
   const cards = [];
   const seen = new Set();
   for (const name of getAliases(route)) {
@@ -1180,6 +1175,7 @@ async function loadDetours(route) {
       const data = await new Promise((resolve, reject) =>
         tryJSONP(name, DETOUR_ENDPOINTS, 0, resolve, reject, raw => raw));
       if (!Array.isArray(data)) continue;
+      answered = true;
       for (const group of data) {
         const rid = String(group.route_id || name);
         for (const d of (group.route_info || [])) {
@@ -1201,8 +1197,10 @@ async function loadDetours(route) {
       }
     } catch (e) { /* alias failed — try the next */ }
   }
+  try { dayListMod = dayListMod || await import('./assets/pa-day-list.js'); } catch (e) { answered = false; }
   if (reqId !== detourReqId) return; // a newer route change superseded us
-  routeDetours = cards;
+  routeDetours = answered ? cards : [];
+  detourStatus = answered ? 'ok' : 'failed';
   // Re-render so the freshly-loaded detours show without waiting a full tick.
   if (state.route && !ticking) { lastHTML = ''; tick(); }
 }
@@ -4251,45 +4249,14 @@ function buildAllTripsList(anim) {
 }
 
 // The Detours view: every active detour on this route, both directions in one
-// list (mirrors the standalone septa-scheduler detours app).
+// list, in the rows My Run and the Detours page use (assets/pa-day-list.js).
 function buildDetoursPage(anim) {
-  let h = '<div class="detours-page">';
-  h += '<div class="section-label' + (anim ? ' fade-in' : '') + '">⚠ Detours · ' + routeDetours.length + '</div>';
-  if (!routeDetours.length) {
-    h += '<div class="msg"><div class="icon">✅</div><div class="main">No active detours</div>' +
-         '<div class="sub">Route ' + esc(state.route) + ' is running its regular route</div></div>';
-  } else {
-    h += '<div class="detour-list">';
-    routeDetours.forEach(d => { h += detourCardHtml(d); });
-    h += '</div>';
-  }
-  return h + '</div>';
-}
-
-function detourCardHtml(d) {
-  let h = '<div class="detour-card">';
-  h += '<div class="detour-header">';
-  if (d.direction) h += '<span class="detour-dir">' + esc(d.direction) + '</span>';
-  h += '<span class="detour-badge">Route ' + esc(d.routeId) + '</span>';
-  h += '<span class="detour-title">' + esc(d.reason || 'Bus Route Detour') + '</span>';
-  h += '</div>';
-  h += '<div class="detour-body">';
-  if (d.startLocation || d.endLocation) {
-    h += '<div class="detour-section"><div class="detour-slabel">Location</div><div class="detour-scontent">';
-    if (d.startLocation) h += 'From: ' + esc(d.startLocation) + (d.endLocation ? '<br>' : '');
-    if (d.endLocation)   h += 'To: ' + esc(d.endLocation);
-    h += '</div></div>';
-  }
-  if (d.message) {
-    h += '<div class="detour-section"><div class="detour-slabel">Details</div><div class="detour-scontent">' + esc(d.message) + '</div></div>';
-  }
-  if (d.startDate || d.endDate) {
-    h += '<div class="detour-section"><div class="detour-slabel">Timeline</div><div class="detour-scontent">';
-    if (d.startDate) h += 'Start: ' + esc(d.startDate) + (d.endDate ? '<br>' : '');
-    if (d.endDate)   h += 'End: ' + esc(d.endDate);
-    h += '</div></div>';
-  }
-  return h + '</div></div>';
+  const wrap = body => '<div class="detours-page' + (anim ? ' fade-in' : '') + '"><div class="detour-list">' + body + '</div></div>';
+  const note = (text, bad) => wrap('<div class="dl"><div class="dl-row dl-note' + (bad ? ' dl-bad' : '') + '">' + esc(text) + '</div></div>');
+  if (detourStatus === 'loading') return note('Loading detours…');
+  if (detourStatus === 'failed') return note('Could not load detours for Route ' + state.route, true);
+  if (!routeDetours.length) return note('No detours right now on Route ' + state.route);
+  return wrap(dayListMod.detourBoxHtml(routeDetours, 'Detours · Route ' + state.route));
 }
 
 // Scheduled departure (trip start) & arrival (trip end) minutes for the trip a

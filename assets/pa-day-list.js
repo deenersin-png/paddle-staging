@@ -86,7 +86,8 @@ export function dayListHtml(cards, leaders) {
   return '<div class="dl" data-k="list">' + h + '</div>';
 }
 
-// ---- detours on the run's routes (cards of pa-live fetchDetours) -----------
+// ---- detours (cards of pa-live fetchDetours): one look for My Run, the
+// Detours page and Live's Detours view (deen) ------------------------------
 // SEPTA's "12/18/2026  12:30 PM" -> "Dec 18, 12:30 PM"; anything else as it is.
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function when(t) {
@@ -120,4 +121,7 @@ const detourRow = d => {
     detourLines(d.message).map(l => '<span class="dl-msg' + (/^[LR] - /.test(l) ? ' dl-turn' : '') + '">' + esc(l) + '</span>').join('') + '</span></div></div>';
 };
 export const detoursHtml = cards => cards.map(detourRow).join('');
+/** A boxed list with its heading, for the Detours page and Live's Detours
+ *  (My Run builds the same box itself). */
+export const detourBoxHtml = (cards, title) => '<div class="dl"><div class="dl-gap">' + esc(title) + '</div>' + detoursHtml(cards) + '</div>';
 export const detourNoteHtml = (text, bad) => '<div class="dl-row dl-note' + (bad ? ' dl-bad' : '') + '">' + esc(text) + '</div>';

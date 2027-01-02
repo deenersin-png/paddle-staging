@@ -1,15 +1,13 @@
 // ==========================================================================
-// pa-fit.js — one-line detour headers: direction · route · reason on one
-// line; a reason too long for it gets smaller letters (down to 9 px), never
-// a second line. Watches the page, so any detour card drawn later (Detours,
-// Live's Detours view, My Run) is fitted too, and again when the screen turns.
-// The same for the lines in My Run's countdown box: the status line, and the
-// departure / arrival rows together, so those keep one size.
+// pa-fit.js — My Run's countdown box: every line stays one line. Text too long
+// for the phone gets smaller letters (down to 9 px), never a second line. The
+// departure / arrival rows shrink together, so they keep one size. Watches the
+// page, so a box drawn later is fitted too, and again when the screen turns.
 // ==========================================================================
 (function () {
   'use strict';
   const MIN = 9;
-  const SEL = '.detour-title, .prc-cd-status, .prc-cd-trip';
+  const SEL = '.prc-cd-status, .prc-cd-trip';
   const over = el => el.scrollWidth > el.clientWidth + 1;
   function fit(el) {
     el.style.fontSize = '';
