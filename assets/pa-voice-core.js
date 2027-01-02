@@ -250,6 +250,7 @@ export async function depotNumbers(ctx = {}) {
 
 const question = (say, options, asked) => ({ kind: 'question', say, options, asked });
 const message = (say, asked) => ({ kind: 'message', say, asked: asked || null });
+const noPaddles = (label, asked) => ({ ...message('There are no paddles for ' + label + ' in the app yet.', asked), aloud: 'There are no paddles for that pick in the app yet.' });
 const NO_DATA = 'I couldn’t load the schedule. Check your signal and try again.';
 
 // A file that must be there. pa-schedule's own loaders answer a failed download
@@ -309,7 +310,8 @@ const near = min => min >= 1440 ? ' the next day' : min < 0 ? ' the evening befo
 const clock = min => fmtClock(min) + near(min);
 // "9101" out loud as four digits, "21-42", when it is not known which, as "21 or 42".
 const sayBlock = b => String(b).split('').join(' ');
-const sayRoute = r => String(r).replace(/[-\/]/g, isPair(r) ? ' or ' : ' and ').replace(/([A-Z])(\d)/g, '$1 $2');
+// The tracker writes "M1_BUS", an old pick "L1OWL".
+const sayRoute = r => String(r).replace(/_/g, ' ').replace(/(\d)OWL$/, '$1 OWL').replace(/[-\/]/g, isPair(r) ? ' or ' : ' and ').replace(/([A-Z])(\d)/g, '$1 $2');
 
 // ---- two routes on one paddle line -------------------------------------------
 // "21-42": the paddle doesn't say which of the two. The live bus on the block does,
@@ -511,7 +513,7 @@ async function findTheBus(vid, ctx) {
       const tail = off === null && seen ? ' It is most likely not in service.' : '';     // undefined: the schedule didn't load
       return { kind: 'message', say: 'Bus ' + vid + ' is currently offline.',
         aloud: 'Bus ' + n + ' is currently offline.' + (seen ? ' It was last seen ' + day + 'on route ' + sayRoute(seen.route) + ', block ' + sayBlock(seen.block) + '.' + tail : ''),
-        note: seen ? 'Last seen ' + day + 'on ' + on + seen.route + ', block ' + seen.block + '.' + tail : '', asked: null };
+        note: seen ? 'Last seen ' + day + 'on ' + on + String(seen.route).replace(/_/g, ' ').replace(/ BUS$/, ' bus').replace(/ OWL$/, ' Owl') + ', block ' + seen.block + '.' + tail : '', asked: null };
     }
     bus = { route: off.nextRoute || seen.route, block: seen.block, late: 0 };
   }
@@ -612,7 +614,7 @@ async function findTheBlock(asked, ctx) {
   const iso = other ? null : day.iso, season = other || seasonFor(seasons, day.iso || today);
   if (!season) return message('No pick in the app covers that day.');
   const man = await need(season.manifest);
-  if (!man) return message('There are no paddles for ' + season.label + ' in the app yet.');
+  if (!man) return noPaddles(season.label);
   const alts = new Set(((day.alt && !other && await need(season.manifest.replace(/^manifest[-_]/, 'manifest-alternate-')) || {}).districts || []).map(d => d.label));
   const live = iso === today ? (ctx.findOnBlock || findOnBlock)(block).catch(() => ({ ok: false, buses: [] })) : null;
   const hits = [];
@@ -727,7 +729,7 @@ async function find(asked, ctx) {
   const season = other || seasonFor(seasons, day.iso || today);
   if (!season) return message('No pick in the app covers that day.', { ...q, day: null });
   const man = await need(season.manifest);
-  if (!man) return message('There are no paddles for ' + season.label + ' in the app yet.', q);
+  if (!man) return noPaddles(season.label, q);
   const districts = man.districts.map(d => ({ slug: d.name, label: d.label || d.name }));
 
   // Alternate paddles: only depots that have them, as on My Run.

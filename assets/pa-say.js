@@ -4,7 +4,7 @@
 // model (Apache 2.0, voice af_heart). assets/say/clips-*.bin holds them back to back,
 // clips.json says which is where; only the few an answer needs are fetched.
 //
-// A text with one unknown word gives null and the phone's own voice reads it all:
+// A text with one unknown word gives null and the phone's own voice reads it all (pa-voice.js picks a woman's):
 // never two voices in one answer, never a word left out.
 
 const BASE = new URL('say/', import.meta.url);
@@ -12,7 +12,7 @@ const BASE = new URL('say/', import.meta.url);
 const pad = n => String(n).padStart(2, '0');
 /** A 1-4 digit number as clip keys: 411 "four eleven", 9510 "ninety-five ten". */
 function number(s) {
-  if (!/^[1-9]\d{0,3}$/.test(s)) return null;
+  if (!/^[1-9]\d{0,3}$/.test(s)) return [...s].map(d => +d ? 'n' + d : 'zero');      // longer, or from 0: digit by digit
   const n = +s;
   if (n < 1000 || n % 1000 === 0) return ['n' + n];
   const lo = n % 100;
@@ -48,7 +48,7 @@ export function plan(text, has, phrases) {
 
 let index = null;           // { file, at: Map key -> [offset, length], phrases }
 export function load() {
-  return index = index || fetch(new URL('clips.json', BASE)).then(r => { if (!r.ok) throw new Error('clips ' + r.status); return r.json(); }).then(j => {
+  return index = index || fetch(new URL('clips.json', BASE), { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('clips ' + r.status); return r.json(); }).then(j => {
     const at = new Map();
     let p = 0;
     for (const [k, n] of j.clips) { at.set(k, [p, n]); p += n; }
@@ -58,14 +58,23 @@ export function load() {
 
 const RATE = 24000;
 const clips = new Map();    // key -> Promise of its samples
+/** One part of the recordings. A weak signal gets a second try. */
+async function part(x, from, n) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(x.file, { headers: { Range: `bytes=${from}-${from + n - 1}` } });
+      if (!r.ok) throw Object.assign(new Error('clip ' + r.status), { gone: r.status === 404 });
+      let b = await r.arrayBuffer();
+      if (r.status !== 206) b = b.slice(from, from + n);
+      if (b.byteLength !== n) throw new Error('clip cut off');
+      return b;
+    } catch (e) { if (e.gone || i) throw e; await new Promise(ok => setTimeout(ok, 300)); }
+  }
+}
 function clip(x, key) {
   if (!clips.has(key)) clips.set(key, (async () => {
     const [from, n] = x.at.get(key);
-    const r = await fetch(x.file, { headers: { Range: `bytes=${from}-${from + n - 1}` } });
-    if (!r.ok) throw new Error('clip ' + r.status);
-    let b = await r.arrayBuffer();
-    if (r.status !== 206) b = b.slice(from, from + n);
-    if (b.byteLength !== n) throw new Error('clip cut off');
+    const b = await part(x, from, n);
     const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;       // decodes only: the mic's sound is left alone
     const a = (await new AC(1, 1, RATE).decodeAudioData(b)).getChannelData(0);
     let i = 0, e = a.length;                                // the format adds silence at both ends
@@ -76,8 +85,16 @@ function clip(x, key) {
   return clips.get(key);
 }
 
-/** The whole text as one sound file (a Blob), or null if a word has no clip. */
+/** The words nearly every answer has, before the first one is needed. */
+const OFTEN = ['run', 'starts at', 'finishes at', 'pay', 'route', 'routes', 'block', 'bus', 'pull out', 'pull in', 'route change', 'relief', 'from', 'and', 'on time', 'minutes late', 'is on route', 'by the paddle, this is run', 'it starts at', 'is currently offline', 'has no run', 'today', 'which run number'];
+export const ready = depot => load().then(x => Promise.all([...OFTEN, String(depot || '').toLowerCase()].filter(k => x.at.has(k)).map(k => clip(x, k).catch(() => {}))));
+
+/** The whole text as one sound file (a Blob), or null if a word has no clip. An app left open over an
+ *  update asks for recordings that are gone by then: it gets the new list and tries again. */
 export async function sound(text) {
+  try { return await make(text); } catch (e) { if (!e.gone) throw e; index = null; return make(text); }
+}
+async function make(text) {
   const x = await load(), p = plan(text, k => x.at.has(k), x.phrases);
   if (!p) return null;
   const parts = await Promise.all(p.map(k => typeof k === 'number' ? new Float32Array(Math.round(k * RATE)) : clip(x, k)));

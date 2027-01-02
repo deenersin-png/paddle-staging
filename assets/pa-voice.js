@@ -6,7 +6,7 @@
 // kept. The answers come from pa-voice-core.js (the app's paddle data only).
 //
 // The answer is read out with the app's own recorded American voice (pa-say.js;
-// deen, Jan 2027); only a text it has no clips for goes to the phone's voice.
+// deen, Jan 2027); the phone's voice (a woman's) only when the recordings can't be loaded at all.
 // Listening is the browser's own speech recognition: no server, no key. iPhones use the app's own listener instead
 // (pa-ear.js): the first tap on the mic gets it in the background, without a
 // word about it (deen), and it goes on over page changes. Meanwhile, or without a mic,
@@ -34,7 +34,7 @@
 // ==========================================================================
 import { parseQuestion, merge, answer, questionFromUrl, depotNumbers, kindsOf, followUp } from './pa-voice-core.js';
 import * as ear from './pa-ear.js';
-import { sound, load as warm } from './pa-say.js';
+import { sound, ready as warm } from './pa-say.js';
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = window.speechSynthesis || null;
@@ -76,7 +76,7 @@ function appContext() {
 
 // ---- reading out loud -----------------------------------------------------
 
-const WAYS = ['playback', 'auto', 'transient', 'phone'];        // navigator.audioSession types for the answer; 'phone': the phone's own voice
+const WAYS = ['playback', 'auto', 'transient'];        // navigator.audioSession types for the answer. The phone's own voice is no choice here: one voice (deen)
 const WAY_KEY = 'pa_voice_sound';
 let way = 0;
 try { way = Math.max(0, WAYS.indexOf(localStorage.getItem(WAY_KEY))); } catch (_) {}
@@ -94,10 +94,14 @@ const HUSHED = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AA
 function unlock() { if (canPlay) return; canPlay = true; player.src = HUSHED; player.load(); }
 /** The text's sound file, or null: then the phone's voice reads it. Made while the mic closes. */
 function soundOf(text) {
-  if (toPlay.text !== text) { toPlay.file && toPlay.file.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); }); toPlay = { text, file: Promise.race([sound(text), wait(6000)]).then(b => b ? URL.createObjectURL(b) : null).catch(() => null).then(u => { if (!u) toPlay.text = null; return u; }) }; }
+  if (toPlay.text !== text) { toPlay.file && toPlay.file.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); }); toPlay = { text, file: Promise.race([sound(text), wait(12000)]).then(b => b ? URL.createObjectURL(b) : null).catch(() => null).then(u => { if (!u) toPlay.text = null; return u; }) }; }
   return toPlay.file;
 }
 
+// The phone's own voice is only the last resort. Then a woman's, like ours: many phones have a man's as their first.
+const WOMEN = /samantha|\bava\b|allison|susan|\bzoe\b|nicky|joelle|noelle|\baria\b|\bjenny\b|michelle|\bzira\b|google us english|female|en-us-x-(sfg|tpf|tpc|iob|iog)/i;
+const woman = () => { const all = synth.getVoices().filter(v => /^en[-_]us/i.test(v.lang)); return all.find(v => WOMEN.test(v.name + ' ' + v.voiceURI)) || null; };
+if (synth) synth.getVoices();            // the list comes late: asked for once before it is needed
 let voiceNow = null, line = null;        // kept: browsers drop a line whose object is gone
 function speak(text, done) {
   let over = false;
@@ -107,6 +111,7 @@ function speak(text, done) {
   if (synth.paused) synth.resume();
   const u = line = new SpeechSynthesisUtterance(text);
   u.lang = 'en-US'; u.volume = 1;
+  const w = woman(); if (w) u.voice = w;
   u.onend = u.onerror = end;
   synth.speak(u);
   return u;
@@ -149,11 +154,11 @@ function readOut(text, listenAfter) {
 /** Speak the answer over the speaker; the audio session goes back after it. */
 function sayAnswer(done) {
   hush();
-  audio(WAYS[way] === 'phone' ? 'playback' : WAYS[way]);
+  audio(WAYS[way]);
   const text = lastSay, u = voiceNow = { started: false };
   let over = false;
   const end = () => { if (over) return; over = true; if (voiceNow === u) audio('auto'); if (done) done(); };
-  (WAYS[way] === 'phone' ? Promise.resolve(null) : soundOf(text)).then(url => {
+  soundOf(text).then(url => {
     if (voiceNow !== u) return;
     if (!url) { const s = speak(text, end); if (s) s.onstart = () => { u.started = true; }; return; }
     player.onplaying = () => { u.started = true; };
@@ -206,7 +211,7 @@ function listen(auto) {
   stopListening();
   const my = ++turn;
   tapped = !auto;
-  if (!auto) { autos = 0; bellReady(); unlock(); warm().catch(() => {}); }
+  if (!auto) { autos = 0; bellReady(); unlock(); warm(context().depot).catch(() => {}); }
   hush(); audio('auto');
   if (auto) $('pav-hint').textContent = 'Get ready…';       // the question and its buttons stay
   else show(`<div class="pav-say">${pending ? esc(pending.say) : 'Ask about a run, bus or block'}</div>${pending ? '' : EXAMPLES}`, !IOS ? 'Get ready…' : here ? 'If your iPhone asks, tap Allow' : ' ');

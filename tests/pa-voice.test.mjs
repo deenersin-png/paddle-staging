@@ -318,4 +318,4 @@ assert.equal((await ask('run 411 pull out saturday')).kind, 'message');
   }
 }
 console.log('ok,', n, 'runs checked');
-if (mute.size) console.log('The phone\'s voice reads', mute.size, 'answers (record them: tools/voice/), e.g.', [...mute][0]);
+assert.equal(mute.size, 0, 'no recording for: ' + [...mute].slice(0, 5).join(' / ') + ' (tools/voice/)');       // one voice only (deen)
